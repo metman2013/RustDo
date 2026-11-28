@@ -2431,9 +2431,6 @@ impl TodoApp {
     }
 
     fn notification_menu_items(&mut self, ui: &mut egui::Ui) {
-        if cfg!(target_os = "android") {
-            return;
-        }
         ui.label(RichText::new(tr("Notifications")).strong());
         if ui
             .checkbox(&mut self.store.settings.notifications, tr("Notify me about reminders"))
@@ -2442,7 +2439,9 @@ impl TodoApp {
             self.dirty = true;
             self.helper_handled = false; // start or stop the Windows reminder helper
         }
-        let note = if cfg!(windows) {
+        let note = if cfg!(target_os = "android") {
+            tr("Shown as a notification at the reminder time, even when RustDo is closed. While RustDo is open, it shows its own pop-up.")
+        } else if cfg!(windows) {
             tr("Windows shows them at the reminder time, even after you close RustDo (a small background helper starts with Windows).")
         } else if cfg!(target_arch = "wasm32") {
             tr("Shown while this app is open (browsers can't notify a closed web page).")
@@ -2450,6 +2449,22 @@ impl TodoApp {
             tr("Shown while RustDo is running (minimized is fine).")
         };
         ui.label(RichText::new(note).weak().small());
+        #[cfg(target_os = "android")]
+        if self.store.settings.notifications {
+            if !platform::android_notifications_allowed() {
+                ui.label(RichText::new(tr("Android isn't allowing RustDo's notifications, so reminders only show while RustDo is open.")).color(DANGER).small());
+                if ui.button(tr("Allow notifications")).clicked() {
+                    platform::android_ask_notifications(true);
+                }
+            } else if !platform::android_exact_alarms_allowed() {
+                ui.label(RichText::new(tr("Reminders may arrive a few minutes late. To get them on the minute, allow \"Alarms & reminders\" for RustDo.")).weak().small());
+                if ui.button(tr("Allow exact times…")).clicked() {
+                    platform::android_open_exact_alarm_settings();
+                }
+            }
+            // Coming back from Android's settings: show the new state.
+            ui.ctx().request_repaint_after(StdDuration::from_secs(1));
+        }
         if cfg!(target_arch = "wasm32") && self.store.settings.notifications {
             match notify::web_permission() {
                 "default" => {
@@ -4591,6 +4606,8 @@ impl TodoApp {
                                             task.reminder = Some(when);
                                             task.reminder_fired = false;
                                             changed = true;
+                                            // Android: the first reminder asks for permission to notify.
+                                            ui.ctx().data_mut(|d| d.insert_temp(Id::new("reminder_set"), true));
                                         }
                                     }
                                 });
@@ -4990,6 +5007,13 @@ impl eframe::App for TodoApp {
         // First what was done elsewhere (pinned list cards, the Android widget, reminders
         // already shown as notifications), so it isn't shown or done twice.
         self.pinned_tick(ctx, now);
+        // Android: a reminder was just set; ask to notify if RustDo may not yet.
+        if ctx.data_mut(|d| d.remove_temp::<bool>(Id::new("reminder_set"))).is_some() {
+            #[cfg(target_os = "android")]
+            if self.store.settings.notifications && !platform::android_notifications_allowed() {
+                platform::android_ask_notifications(false);
+            }
+        }
         let fired = self.store.fire_due_reminders(now);
         if !fired.is_empty() {
             for id in fired {

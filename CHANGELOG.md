@@ -10,6 +10,12 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.5.1 - 2026-11-28
+
+### Fixed
+- Android: Settings › Reminders was empty. It now has "Notify me about reminders", and says when Android isn't allowing RustDo's notifications or exact reminder times, with a button to allow them.
+- Android: right after updating to 0.5.0, RustDo could stay on its opening screen until it was force-stopped. RustDo no longer asks for permission to notify while it starts; it asks the first time you set a reminder (or from Settings › Reminders).
+
 ## 0.5.0 - 2026-11-28
 
 ### New

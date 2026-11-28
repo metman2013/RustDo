@@ -161,6 +161,20 @@ mod android {
         }
     }
 
+    pub fn call_bool(name: &str) -> bool {
+        with_env(|env, activity| env.call_method(activity, name, "()Z", &[])?.z()).unwrap_or(true)
+    }
+
+    pub fn call_void(name: &str) {
+        with_env(|env, activity| env.call_method(activity, name, "()V", &[]).map(|_| ()));
+    }
+
+    pub fn ask_notifications(from_settings: bool) {
+        with_env(|env, activity| {
+            env.call_method(activity, "askNotifications", "(Z)V", &[JValue::Bool(from_settings as u8)]).map(|_| ())
+        });
+    }
+
     /// The tasks file changed: the widget redraws and reminders are scheduled again.
     pub fn data_changed() {
         with_env(|env, activity| env.call_method(activity, "dataChanged", "()V", &[]).map(|_| ()));
@@ -251,6 +265,31 @@ pub fn android_pick_photo() -> bool {
 #[cfg(target_os = "android")]
 pub fn android_picked_photo() -> Picked {
     android::picked_photo()
+}
+
+/// Android: whether reminder notifications can be shown (permission and system setting).
+#[cfg(target_os = "android")]
+pub fn android_notifications_allowed() -> bool {
+    android::call_bool("notificationsAllowed")
+}
+
+/// Android: asks for permission to notify; from Settings, opens the system page if Android
+/// no longer asks.
+#[cfg(target_os = "android")]
+pub fn android_ask_notifications(from_settings: bool) {
+    android::ask_notifications(from_settings)
+}
+
+/// Android: whether reminders can go off on the minute ("Alarms & reminders").
+#[cfg(target_os = "android")]
+pub fn android_exact_alarms_allowed() -> bool {
+    android::call_bool("exactAlarmsAllowed")
+}
+
+/// Android: opens the "Alarms & reminders" page for RustDo.
+#[cfg(target_os = "android")]
+pub fn android_open_exact_alarm_settings() {
+    android::call_void("openExactAlarmSettings")
 }
 
 /// Android: the tasks were saved; the widget and the scheduled reminders catch up.

@@ -3,6 +3,12 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.5.1 - 2026-11-28
+
+### Correcciones
+- Android: Configuración › Recordatorios estaba vacío. Ahora tiene «Avisarme de los recordatorios» e indica cuándo Android no permite las notificaciones de RustDo o las horas exactas de los recordatorios, con un botón para permitirlas.
+- Android: justo después de actualizar a 0.5.0, RustDo podía quedarse en la pantalla de inicio hasta forzar su cierre. RustDo ya no pide permiso para notificar al abrirse; lo pide la primera vez que pones un recordatorio (o desde Configuración › Recordatorios).
+
 ## 0.5.0 - 2026-11-28
 
 ### Novedades

@@ -1,7 +1,9 @@
 package io.github.metman2013.rustdo;
 
 import android.Manifest;
+import android.app.AlarmManager;
 import android.app.NativeActivity;
+import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -13,6 +15,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import android.provider.Settings;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -66,10 +69,9 @@ public class MainActivity extends NativeActivity {
 
     // ------------------------------------------------------------------ called from Rust
 
-    /** The Rust app saved tasks.json. */
+    /** The Rust app saved tasks.json. (Off the app's thread: it shouldn't wait for this.) */
     public void dataChanged() {
-        refresh();
-        runOnUiThread(this::askForNotificationsOnce);
+        new Thread(this::refresh).start();
     }
 
     private void refresh() {
@@ -78,14 +80,63 @@ public class MainActivity extends NativeActivity {
         Reminders.reschedule(this);
     }
 
-    /** Android 13+: reminders need permission to notify. Asked once, when there are any. */
-    private void askForNotificationsOnce() {
-        if (Build.VERSION.SDK_INT < 33 || !Reminders.hasUpcoming(this)) return;
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
-        SharedPreferences prefs = getSharedPreferences("rustdo", MODE_PRIVATE);
-        if (prefs.getBoolean("asked_notifications", false)) return;
-        prefs.edit().putBoolean("asked_notifications", true).apply();
-        requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTIFICATIONS);
+    /** Whether Android lets RustDo show notifications (Android 13+ asks; anyone can turn them off). */
+    public boolean notificationsAllowed() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            return false;
+        }
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        return nm == null || nm.areNotificationsEnabled();
+    }
+
+    /**
+     * Asks for permission to notify (a reminder was just set, or the button in Settings).
+     * Only while RustDo is on screen; once Android stops asking, opens RustDo's
+     * notification settings instead (from Settings only).
+     */
+    public void askNotifications(boolean fromSettings) {
+        runOnUiThread(() -> {
+            if (!resumed || notificationsAllowed()) return;
+            SharedPreferences prefs = getSharedPreferences("rustdo", MODE_PRIVATE);
+            boolean asked = prefs.getBoolean("asked_notifications", false);
+            boolean canAsk = Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    && (!asked || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS));
+            if (canAsk) {
+                prefs.edit().putBoolean("asked_notifications", true).apply();
+                requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTIFICATIONS);
+            } else if (fromSettings && Build.VERSION.SDK_INT >= 26) {
+                openSettings(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+            }
+        });
+    }
+
+    /** Whether reminders can go off on the minute ("Alarms & reminders", Android 12+). */
+    public boolean exactAlarmsAllowed() {
+        if (Build.VERSION.SDK_INT < 31) return true;
+        AlarmManager am = getSystemService(AlarmManager.class);
+        return am == null || am.canScheduleExactAlarms();
+    }
+
+    /** Opens Android's "Alarms & reminders" page for RustDo. */
+    public void openExactAlarmSettings() {
+        if (Build.VERSION.SDK_INT < 31) return;
+        runOnUiThread(() -> openSettings(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + getPackageName()))));
+    }
+
+    private void openSettings(Intent intent) {
+        try {
+            startActivity(intent);
+        } catch (RuntimeException e) {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == ASK_NOTIFICATIONS) new Thread(this::refresh).start();
     }
 
     /** Opens Android's photo picker (no permission needed). */

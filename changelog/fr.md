@@ -3,6 +3,12 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.5.1 - 2026-11-28
+
+### Corrections
+- Android : Paramètres › Rappels était vide. On y trouve maintenant « Me notifier des rappels », et RustDo indique quand Android n'autorise pas ses notifications ou les heures exactes des rappels, avec un bouton pour les autoriser.
+- Android : juste après la mise à jour vers 0.5.0, RustDo pouvait rester bloqué sur son écran de démarrage jusqu'à un arrêt forcé. RustDo ne demande plus l'autorisation de notifier au démarrage ; il la demande la première fois que vous ajoutez un rappel (ou depuis Paramètres › Rappels).
+
 ## 0.5.0 - 2026-11-28
 
 ### Nouveautés
