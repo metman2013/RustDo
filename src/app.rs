@@ -53,8 +53,8 @@ const DISCORD_BLUE: Color32 = Color32::from_rgb(0x58, 0x65, 0xF2);
 /// Import is offered where we can pick a file: desktop and web, not the Android build.
 /// The sidebar's "Import from Microsoft To Do" (signing in works everywhere).
 const CAN_IMPORT: bool = true;
-/// Importing an export file (Android has no file picker here).
-const CAN_IMPORT_FILE: bool = cfg!(not(target_os = "android"));
+/// Importing an export file (every platform: Android uses its system file picker).
+const CAN_IMPORT_FILE: bool = true;
 
 /// Built at runtime from `update::REPO` (like the other GitHub links) so the binary never
 /// contains "/RustDo/", which tools/build-release.ps1 treats as a leaked local path.
@@ -290,6 +290,9 @@ pub struct TodoApp {
     /// Android: RustDo's own photo picker, while it's open.
     #[cfg(target_os = "android")]
     photo_picker: Option<crate::photos::PhotoPicker>,
+    /// Android: waiting for the system file picker (imports and backups).
+    #[cfg(target_os = "android")]
+    picking_file: bool,
     /// Notes changes up to here are already known to the account sync.
     account_notes_seen: Option<Instant>,
     /// The "What's new" dialog: the releases to describe, newest first.
@@ -445,6 +448,8 @@ impl TodoApp {
             bg_forget: Vec::new(),
             #[cfg(target_os = "android")]
             photo_picker: None,
+            #[cfg(target_os = "android")]
+            picking_file: false,
             bg_style: None,
             account_notes_seen: None,
             whats_new,
@@ -478,8 +483,11 @@ impl TodoApp {
         self.pick_import_file(ctx);
     }
 
+    /// Android: a backup file from the system file picker.
     #[cfg(target_os = "android")]
-    fn pick_restore_file(&mut self, _ctx: &egui::Context) {}
+    fn pick_restore_file(&mut self, ctx: &egui::Context) {
+        self.pick_import_file(ctx);
+    }
 
     #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
     fn read_picked_file(&mut self, path: &std::path::Path) {
@@ -527,8 +535,51 @@ impl TodoApp {
         });
     }
 
+    /// Android: the system file picker; the answer is collected by `picked_file_tick`.
     #[cfg(target_os = "android")]
-    fn pick_import_file(&mut self, _ctx: &egui::Context) {}
+    fn pick_import_file(&mut self, ctx: &egui::Context) {
+        if platform::android_pick_file() {
+            self.picking_file = true;
+            ctx.request_repaint_after(StdDuration::from_millis(300));
+        } else {
+            self.notify(tr("Couldn't open Android's file picker."));
+        }
+    }
+
+    /// Android: a file picked for importing or restoring. A Takeout zip is read straight
+    /// from the copy (it can be large); anything else goes the usual way.
+    #[cfg(target_os = "android")]
+    fn picked_file_tick(&mut self, ctx: &egui::Context) {
+        if !self.picking_file {
+            return;
+        }
+        match platform::android_picked_file() {
+            platform::PickedFile::Waiting => ctx.request_repaint_after(StdDuration::from_millis(300)),
+            platform::PickedFile::Cancelled => self.picking_file = false,
+            platform::PickedFile::Failed => {
+                self.picking_file = false;
+                self.notify(tr("Couldn't read that file."));
+            }
+            platform::PickedFile::File { path, name } => {
+                self.picking_file = false;
+                let is_zip = std::fs::File::open(&path)
+                    .and_then(|mut f| {
+                        let mut head = [0u8; 2];
+                        std::io::Read::read_exact(&mut f, &mut head).map(|_| head == *b"PK")
+                    })
+                    .unwrap_or(false);
+                if is_zip {
+                    self.finish_keep_import(keep::parse_file(&path, Local::now().naive_local()));
+                } else {
+                    match std::fs::read(&path) {
+                        Ok(bytes) => self.load_import(&name, &bytes),
+                        Err(e) => self.notify(trf("Couldn't read {path}: {e}", &[("path", &name), ("e", &e)])),
+                    }
+                }
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
 
     /// Google Keep: a Takeout zip (or one note's .json).
     #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
@@ -558,7 +609,9 @@ impl TodoApp {
     }
 
     #[cfg(target_os = "android")]
-    fn pick_keep_file(&mut self, _ctx: &egui::Context) {}
+    fn pick_keep_file(&mut self, ctx: &egui::Context) {
+        self.pick_import_file(ctx);
+    }
 
     /// Whether a list has a card showing (on the desktop, or on the wall).
     fn list_card_showing(&self, list: Uuid) -> bool {
@@ -647,7 +700,11 @@ impl TodoApp {
 
     /// Adds the notes from a Google Keep export to the sticky notes.
     fn import_keep(&mut self, bytes: &[u8]) {
-        match keep::parse(bytes, Local::now().naive_local()) {
+        self.finish_keep_import(keep::parse(bytes, Local::now().naive_local()));
+    }
+
+    fn finish_keep_import(&mut self, parsed: Result<keep::KeepImport, String>) {
+        match parsed {
             Ok(found) => {
                 let total = found.notes.len();
                 let added = notes_ui::lock(&self.notes).import(found.notes);
@@ -1627,7 +1684,7 @@ impl TodoApp {
                     });
                 }
             }
-            if (CAN_IMPORT_FILE || cfg!(target_os = "android")) && ui.add(egui::Button::new(tr("+ Picture…")).min_size(size)).on_hover_text(tr("Use your own picture (JPG or PNG)")).clicked() {
+            if CAN_IMPORT_FILE && ui.add(egui::Button::new(tr("+ Picture…")).min_size(size)).on_hover_text(tr("Use your own picture (JPG or PNG)")).clicked() {
                 pick = true;
             }
         });
@@ -2528,12 +2585,11 @@ impl TodoApp {
             let ctx = ui.ctx().clone();
             self.export_backup(&ctx, now);
         }
-        if cfg!(target_os = "android") {
-            if ui.button(tr("Restore from pasted backup…")).clicked() {
-                self.close_settings(ui);
-                self.paste_restore = Some(String::new());
-            }
-        } else if ui.button(tr("Restore from backup…")).clicked() {
+        if cfg!(target_os = "android") && ui.button(tr("Restore from pasted backup…")).clicked() {
+            self.close_settings(ui);
+            self.paste_restore = Some(String::new());
+        }
+        if ui.button(tr("Restore from backup…")).clicked() {
             self.close_settings(ui);
             let ctx = ui.ctx().clone();
             self.pick_restore_file(&ctx);
@@ -5108,6 +5164,8 @@ impl eframe::App for TodoApp {
         self.scan_pictures();
         #[cfg(target_os = "android")]
         self.photo_picker_dialog(ctx);
+        #[cfg(target_os = "android")]
+        self.picked_file_tick(ctx);
         let showing = self.paint_background(ctx);
         self.apply_background_style(ctx, showing);
         self.background_dialog(ctx);

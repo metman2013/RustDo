@@ -3,6 +3,12 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.5.2 - 2026-11-28
+
+### Novedades
+- Android: importa también tus notas de Google Keep (Notas rápidas › Más › Importar de Google Keep). Elige el zip de Takeout en el selector de archivos de Android; no hace falta descomprimirlo.
+- Android: Restaurar desde copia de seguridad… elige el archivo con el selector de archivos de Android (pegar una copia sigue funcionando), y en la importación de Microsoft To Do también se puede elegir un archivo de exportación.
+
 ## 0.5.1 - 2026-11-28
 
 ### Novedades

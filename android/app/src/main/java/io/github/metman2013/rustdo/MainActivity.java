@@ -36,8 +36,13 @@ public class MainActivity extends NativeActivity {
     static final String TAG = "RustDo";
     private static final int PICK_PHOTO = 4711;
     private static final int ASK_NOTIFICATIONS = 4712;
+    private static final int PICK_FILE = 4713;
     /** Longest side of a picked photo, in pixels. */
     private static final int MAX_SIDE = 1920;
+
+    // The file picker's answer (same codes); the file is copied to pickedFilePath().
+    private volatile int fileState = 2;
+    private volatile String fileName = "";
 
     // The photo picker's answer: 0 waiting, 1 a photo, 2 cancelled, 3 failed.
     private volatile int pickState = 2;
@@ -173,6 +178,59 @@ public class MainActivity extends NativeActivity {
         return true;
     }
 
+    /** Opens Android's file picker (imports and backups). No permission needed. */
+    public boolean pickFile() {
+        fileState = 0;
+        runOnUiThread(() -> {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+            try {
+                startActivityForResult(intent, PICK_FILE);
+            } catch (RuntimeException e) {
+                fileState = 3;
+            }
+        });
+        return true;
+    }
+
+    public int pickedFileState() {
+        return fileState;
+    }
+
+    /** Where the picked file was copied (RustDo's cache; RustDo deletes it when done). */
+    public String pickedFilePath() {
+        return new java.io.File(getCacheDir(), "picked-file").getPath();
+    }
+
+    public String pickedFileName() {
+        return fileName;
+    }
+
+    /** RustDo has the file: back to "nothing picked". */
+    public void pickedFileTaken() {
+        fileState = 2;
+    }
+
+    private void copyPicked(Uri uri) {
+        String name = "";
+        try (android.database.Cursor c = getContentResolver().query(uri, new String[] {android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) name = c.getString(0);
+        } catch (RuntimeException ignored) {
+            // No name: the import goes by the contents.
+        }
+        try (InputStream in = getContentResolver().openInputStream(uri);
+                java.io.OutputStream out = new java.io.FileOutputStream(pickedFilePath())) {
+            if (in == null) throw new IOException("no data");
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            fileName = name == null ? "" : name;
+            fileState = 1;
+        } catch (IOException | RuntimeException e) {
+            Log.w(TAG, "couldn't copy the picked file", e);
+            fileState = 3;
+        }
+    }
+
     public int pickedPhotoState() {
         return pickState;
     }
@@ -188,6 +246,15 @@ public class MainActivity extends NativeActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == PICK_FILE) {
+            Uri file = data != null ? data.getData() : null;
+            if (resultCode != RESULT_OK || file == null) {
+                fileState = 2;
+            } else {
+                new Thread(() -> copyPicked(file)).start();
+            }
+            return;
+        }
         if (requestCode != PICK_PHOTO) return;
         Uri uri = data != null ? data.getData() : null;
         if (resultCode != RESULT_OK || uri == null) {
