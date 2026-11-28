@@ -10,6 +10,15 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.5.1 - 2026-11-28
+
+### New
+- Android: Settings › About › Copy diagnostic info, with RustDo's recent log (also from before it was last closed), to send with a problem report.
+
+### Fixed
+- Android: Settings › Reminders was empty. It now has "Notify me about reminders", and says when Android isn't allowing RustDo's notifications or exact reminder times, with a button to allow them.
+- Android: right after updating to 0.5.0, RustDo could stay on its opening screen until it was force-stopped. RustDo now does less while it starts: it asks for permission to notify the first time you set a reminder (or from Settings › Reminders), and the widget and reminders catch up in the background. If it ever happens again, force-stop RustDo, open it, and send the diagnostic info (Settings › About).
+
 ## 0.5.0 - 2026-11-28
 
 ### New

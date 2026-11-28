@@ -309,6 +309,7 @@ pub struct TodoApp {
 
 impl TodoApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        log::info!(target: "rustdo", "starting RustDo {}", update::CURRENT_VERSION);
         let (storage, moved_notice) = Storage::for_platform();
         let bg_images = backgrounds::load(storage.folder().as_deref());
         let mut loaded = storage.load();
@@ -1198,6 +1199,24 @@ impl TodoApp {
                     }
                 }
             });
+        }
+        #[cfg(target_os = "android")]
+        {
+            ui.separator();
+            ui.label(RichText::new(tr("Help")).strong());
+            ui.add(
+                egui::Label::new(
+                    RichText::new(tr("Something not working? Copy the diagnostic info and send it with your report. It includes RustDo's recent log, also from the time before it was last closed."))
+                        .weak()
+                        .small(),
+                )
+                .wrap(),
+            );
+            if ui.button(tr("Copy diagnostic info")).clicked() {
+                platform::copy_text(ui.ctx(), android_diagnostic_report());
+                self.close_settings(ui);
+                self.notify(tr("Diagnostic info copied. Paste it into your message or the Discord."));
+            }
         }
         let _ = ui;
     }
@@ -2431,9 +2450,6 @@ impl TodoApp {
     }
 
     fn notification_menu_items(&mut self, ui: &mut egui::Ui) {
-        if cfg!(target_os = "android") {
-            return;
-        }
         ui.label(RichText::new(tr("Notifications")).strong());
         if ui
             .checkbox(&mut self.store.settings.notifications, tr("Notify me about reminders"))
@@ -2442,7 +2458,9 @@ impl TodoApp {
             self.dirty = true;
             self.helper_handled = false; // start or stop the Windows reminder helper
         }
-        let note = if cfg!(windows) {
+        let note = if cfg!(target_os = "android") {
+            tr("Shown as a notification at the reminder time, even when RustDo is closed. While RustDo is open, it shows its own pop-up.")
+        } else if cfg!(windows) {
             tr("Windows shows them at the reminder time, even after you close RustDo (a small background helper starts with Windows).")
         } else if cfg!(target_arch = "wasm32") {
             tr("Shown while this app is open (browsers can't notify a closed web page).")
@@ -2450,6 +2468,22 @@ impl TodoApp {
             tr("Shown while RustDo is running (minimized is fine).")
         };
         ui.label(RichText::new(note).weak().small());
+        #[cfg(target_os = "android")]
+        if self.store.settings.notifications {
+            if !platform::android_notifications_allowed() {
+                ui.label(RichText::new(tr("Android isn't allowing RustDo's notifications, so reminders only show while RustDo is open.")).color(DANGER).small());
+                if ui.button(tr("Allow notifications")).clicked() {
+                    platform::android_ask_notifications(true);
+                }
+            } else if !platform::android_exact_alarms_allowed() {
+                ui.label(RichText::new(tr("Reminders may arrive a few minutes late. To get them on the minute, allow \"Alarms & reminders\" for RustDo.")).weak().small());
+                if ui.button(tr("Allow exact times…")).clicked() {
+                    platform::android_open_exact_alarm_settings();
+                }
+            }
+            // Coming back from Android's settings: show the new state.
+            ui.ctx().request_repaint_after(StdDuration::from_secs(1));
+        }
         if cfg!(target_arch = "wasm32") && self.store.settings.notifications {
             match notify::web_permission() {
                 "default" => {
@@ -4591,6 +4625,8 @@ impl TodoApp {
                                             task.reminder = Some(when);
                                             task.reminder_fired = false;
                                             changed = true;
+                                            // Android: the first reminder asks for permission to notify.
+                                            ui.ctx().data_mut(|d| d.insert_temp(Id::new("reminder_set"), true));
                                         }
                                     }
                                 });
@@ -4987,9 +5023,19 @@ impl eframe::App for TodoApp {
         let now = Local::now().naive_local();
         let today = now.date();
 
+        if ctx.cumulative_pass_nr() == 0 {
+            log::info!(target: "rustdo", "first frame");
+        }
         // First what was done elsewhere (pinned list cards, the Android widget, reminders
         // already shown as notifications), so it isn't shown or done twice.
         self.pinned_tick(ctx, now);
+        // Android: a reminder was just set; ask to notify if RustDo may not yet.
+        if ctx.data_mut(|d| d.remove_temp::<bool>(Id::new("reminder_set"))).is_some() {
+            #[cfg(target_os = "android")]
+            if self.store.settings.notifications && !platform::android_notifications_allowed() {
+                platform::android_ask_notifications(false);
+            }
+        }
         let fired = self.store.fire_due_reminders(now);
         if !fired.is_empty() {
             for id in fired {
@@ -5826,6 +5872,35 @@ fn diagnostic_report() -> String {
         let lines: Vec<&str> = text.lines().collect();
         let tail = &lines[lines.len().saturating_sub(60)..];
         out.push_str(&format!("\n--- {} (last {} lines) ---\n{}\n", path.display(), tail.len(), tail.join("\n")));
+    }
+    out
+}
+
+/// Android: version, device and RustDo's recent log lines. Android lets an app read its
+/// own log entries, which also covers the previous run (e.g. one that got stuck).
+#[cfg(target_os = "android")]
+fn android_diagnostic_report() -> String {
+    let prop = |name: &str| {
+        std::process::Command::new("getprop")
+            .arg(name)
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default()
+    };
+    let mut out = format!(
+        "RustDo diagnostic info\nversion {} · Android {} (API {}) · {} {}\n",
+        update::CURRENT_VERSION,
+        prop("ro.build.version.release"),
+        prop("ro.build.version.sdk"),
+        prop("ro.product.manufacturer"),
+        prop("ro.product.model"),
+    );
+    match std::process::Command::new("logcat").args(["-d", "-v", "time", "-t", "500"]).output() {
+        Ok(o) => {
+            out.push_str("\n--- log (last 500 lines) ---\n");
+            out.push_str(&String::from_utf8_lossy(&o.stdout));
+        }
+        Err(e) => out.push_str(&format!("\n(couldn't read the log: {e})\n")),
     }
     out
 }

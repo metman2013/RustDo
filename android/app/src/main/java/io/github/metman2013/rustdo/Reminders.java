@@ -174,6 +174,7 @@ final class Reminders {
     public static class Restore extends BroadcastReceiver {
         @Override
         public void onReceive(Context c, Intent intent) {
+            android.util.Log.i(MainActivity.TAG, "restoring reminders after " + intent.getAction());
             PendingResult result = goAsync();
             new Thread(() -> {
                 try {
