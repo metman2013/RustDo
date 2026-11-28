@@ -25,4 +25,12 @@ if (-not $re.IsMatch($text)) { throw "No version line in homeassistant/rustdo_hu
 $text = $re.Replace($text, "version: `"$Version`"", 1)
 [System.IO.File]::WriteAllText($ha, $text, (New-Object System.Text.UTF8Encoding $false))
 Write-Host "homeassistant/rustdo_hub/config.yaml -> $Version"
+# The Home Assistant integration (custom_components/rustdo) goes out with each release too.
+$manifest = Join-Path $root 'custom_components/rustdo/manifest.json'
+$text = [System.IO.File]::ReadAllText($manifest)
+$re = [regex]'"version": "\d+\.\d+\.\d+"'
+if (-not $re.IsMatch($text)) { throw "No version in custom_components/rustdo/manifest.json" }
+$text = $re.Replace($text, "`"version`": `"$Version`"", 1)
+[System.IO.File]::WriteAllText($manifest, $text, (New-Object System.Text.UTF8Encoding $false))
+Write-Host "custom_components/rustdo/manifest.json -> $Version"
 Write-Host "Now commit, then: git tag v$Version; git push origin main --tags"

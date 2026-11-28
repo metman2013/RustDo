@@ -3,6 +3,24 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.5.0 - 2026-11-28
+
+### Novedades
+- Listas fijadas: 📌 en la cabecera de una lista (o Fijar lista con clic derecho) muestra la lista como una tarjeta. En Windows y Linux es su propia ventanita en el escritorio; en la web y en Android está en tu muro de notas rápidas. Marca, destaca y agrega tareas ahí mismo.
+- Notas rápidas: secciones (Compras, Tecnología, …), fijar una nota arriba y filtrar por sección. Las notas pueden ser listas de control, y puedes convertir una nota en tarea o una tarea en nota. Archiva las notas que ya no necesitas y recupéralas después.
+- Importa tus notas de Google Keep desde una exportación de Google Takeout (Notas rápidas › Más › Importar de Google Keep). Se traen las listas de control, los colores, las notas fijadas, las etiquetas y las notas archivadas.
+- Windows: importa las notas de Microsoft Sticky Notes de tu PC (Notas rápidas › Más).
+- Desliza en teléfonos y tabletas: desliza una tarea a la derecha para completarla o a la izquierda para eliminarla, y desliza una nota para archivarla. Cada deslizamiento se puede deshacer.
+- La configuración se abre como un panel junto a tus tareas, con pestañas: Apariencia, Recordatorios, Sincronizar y compartir, Copias de seguridad y Acerca de.
+- La aplicación web también puede compartir listas con tu familia (allí el hub necesita una dirección https://).
+- Home Assistant: tus listas de RustDo como listas de tareas de Home Assistant, para paneles, voz y automatizaciones. Instala la integración RustDo con HACS (ver docs/home-assistant.md).
+- Android: un widget para la pantalla de inicio con Mi día, Importante o una de tus listas, para marcar tareas sin abrir RustDo.
+- Android: los recordatorios llegan como notificaciones aunque RustDo esté cerrado.
+
+### Mejoras
+- Android: las imágenes se eligen con el selector de fotos de Android, así que RustDo ya no pide acceso a tus fotos.
+- Android: preparado para Android 16 y para Google Play.
+
 ## 0.4.15 - 2026-11-28
 
 ### Novedades

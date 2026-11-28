@@ -3,6 +3,24 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.5.0 - 2026-11-28
+
+### Neu
+- Angeheftete Listen: 📌 im Kopf einer Liste (oder Liste anheften per Rechtsklick) zeigt die Liste als Karte. Unter Windows und Linux ist das ein eigenes kleines Fenster auf dem Desktop, im Web und unter Android liegt sie an deiner Haftnotiz-Wand. Aufgaben direkt dort abhaken, markieren und hinzufügen.
+- Haftnotizen: Bereiche (Einkaufen, Technik, …), Notizen oben anpinnen und nach Bereich filtern. Notizen können Checklisten sein, und du kannst eine Notiz in eine Aufgabe verwandeln oder eine Aufgabe in eine Notiz. Erledigte Notizen ins Archiv legen und später zurückholen.
+- Deine Google-Notizen (Keep) aus einem Google-Takeout-Export importieren (Haftnotizen › Mehr › Aus Google Notizen importieren). Checklisten, Farben, angepinnte Notizen, Labels und archivierte Notizen kommen mit.
+- Windows: die Notizen aus Microsoft Kurznotizen auf deinem PC importieren (Haftnotizen › Mehr).
+- Wischen auf Handys und Tablets: eine Aufgabe nach rechts wischen erledigt sie, nach links löscht sie, und eine Haftnotiz wischen legt sie ins Archiv. Jedes Wischen lässt sich rückgängig machen.
+- Die Einstellungen öffnen sich als Bereich neben deinen Aufgaben, mit Reitern: Darstellung, Erinnerungen, Synchronisieren & Teilen, Sicherungen und Info.
+- Auch die Web-App kann Listen mit deiner Familie teilen (der Hub braucht dort eine https://-Adresse).
+- Home Assistant: deine RustDo-Listen als To-do-Listen in Home Assistant, für Dashboards, Sprachsteuerung und Automationen. Installiere die RustDo-Integration mit HACS (siehe docs/home-assistant.md).
+- Android: ein Widget für den Startbildschirm mit Mein Tag, Wichtig oder einer deiner Listen, um Aufgaben abzuhaken, ohne RustDo zu öffnen.
+- Android: Erinnerungen kommen als Benachrichtigung, auch wenn RustDo geschlossen ist.
+
+### Verbessert
+- Android: Bilder wählst du mit der Fotoauswahl von Android, RustDo fragt also nicht mehr nach Zugriff auf deine Fotos.
+- Android: für Android 16 gebaut und bereit für Google Play.
+
 ## 0.4.15 - 2026-11-28
 
 ### Neu
