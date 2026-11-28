@@ -51,25 +51,42 @@ struct KeepLabel {
 
 /// Reads a Takeout zip, or one note's JSON file.
 pub fn parse(bytes: &[u8], now: NaiveDateTime) -> Result<KeepImport, String> {
-    let mut out = KeepImport::default();
     if bytes.starts_with(b"PK") {
-        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
-        for i in 0..zip.len() {
-            let mut file = zip.by_index(i).map_err(|e| e.to_string())?;
-            let name = file.name().replace('\\', "/");
-            if !name.ends_with(".json") || !name.to_lowercase().contains("keep/") {
-                continue;
-            }
-            let mut text = String::new();
-            if file.read_to_string(&mut text).is_err() {
-                continue;
-            }
-            add(&mut out, &text, now);
-        }
-    } else {
-        let text = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
-        add(&mut out, text, now);
+        return parse_zip(std::io::Cursor::new(bytes), now);
     }
+    let mut out = KeepImport::default();
+    let text = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
+    add(&mut out, text, now);
+    finish(out)
+}
+
+/// Reads a Takeout zip from a file, one note at a time (a Takeout zip with pictures
+/// can be large).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn parse_file(path: &std::path::Path, now: NaiveDateTime) -> Result<KeepImport, String> {
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    parse_zip(std::io::BufReader::new(file), now)
+}
+
+fn parse_zip<R: std::io::Read + std::io::Seek>(reader: R, now: NaiveDateTime) -> Result<KeepImport, String> {
+    let mut out = KeepImport::default();
+    let mut zip = zip::ZipArchive::new(reader).map_err(|e| e.to_string())?;
+    for i in 0..zip.len() {
+        let mut file = zip.by_index(i).map_err(|e| e.to_string())?;
+        let name = file.name().replace('\\', "/");
+        if !name.ends_with(".json") || !name.to_lowercase().contains("keep/") {
+            continue;
+        }
+        let mut text = String::new();
+        if file.read_to_string(&mut text).is_err() {
+            continue;
+        }
+        add(&mut out, &text, now);
+    }
+    finish(out)
+}
+
+fn finish(out: KeepImport) -> Result<KeepImport, String> {
     if out.notes.is_empty() && out.trashed == 0 {
         return Err(trf("No Google Keep notes found. Choose the zip from takeout.google.com (with Keep selected).", &[]));
     }
@@ -206,6 +223,15 @@ mod tests {
         assert_eq!(notes.import(parse(&takeout_zip(), now()).unwrap().notes), 2);
         assert_eq!(notes.import(parse(&takeout_zip(), now()).unwrap().notes), 0);
         assert_eq!(notes.notes.len(), 2);
+    }
+
+    #[test]
+    fn reads_a_takeout_zip_from_a_file() {
+        let path = std::env::temp_dir().join(format!("rustdo-keep-{}.zip", uuid::Uuid::new_v4()));
+        std::fs::write(&path, takeout_zip()).unwrap();
+        let imp = parse_file(&path, now());
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(imp.unwrap().notes.len(), 2);
     }
 
     #[test]

@@ -10,6 +10,12 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.5.2 - 2026-11-28
+
+### New
+- Android: import your Google Keep notes too (Sticky notes › More › Import from Google Keep). Choose the Takeout zip in Android's file picker; it can stay zipped.
+- Android: Restore from backup… picks a backup file with Android's file picker (pasting a backup still works), and choosing an export file for the Microsoft To Do import works too.
+
 ## 0.5.1 - 2026-11-28
 
 ### New

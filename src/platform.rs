@@ -175,6 +175,33 @@ mod android {
         });
     }
 
+    pub fn pick_file() -> bool {
+        with_env(|env, activity| env.call_method(activity, "pickFile", "()Z", &[])?.z()).unwrap_or(false)
+    }
+
+    /// The file picker's answer; a picked file is handed over once.
+    pub fn picked_file() -> super::PickedFile {
+        let state = with_env(|env, activity| env.call_method(activity, "pickedFileState", "()I", &[])?.i()).unwrap_or(3);
+        let string = |name: &str| {
+            with_env(|env, activity| {
+                let s = env.call_method(activity, name, "()Ljava/lang/String;", &[])?.l()?;
+                Ok(env.get_string(&jni::objects::JString::from(s))?.into())
+            })
+            .unwrap_or_default()
+        };
+        match state {
+            0 => super::PickedFile::Waiting,
+            1 => {
+                let path = PathBuf::from(string("pickedFilePath"));
+                let name = string("pickedFileName");
+                call_void("pickedFileTaken");
+                super::PickedFile::File { path, name }
+            }
+            2 => super::PickedFile::Cancelled,
+            _ => super::PickedFile::Failed,
+        }
+    }
+
     /// The tasks file changed: the widget redraws and reminders are scheduled again.
     pub fn data_changed() {
         with_env(|env, activity| env.call_method(activity, "dataChanged", "()V", &[]).map(|_| ()));
@@ -290,6 +317,28 @@ pub fn android_exact_alarms_allowed() -> bool {
 #[cfg(target_os = "android")]
 pub fn android_open_exact_alarm_settings() {
     android::call_void("openExactAlarmSettings")
+}
+
+/// Android's file picker: what came back so far.
+#[cfg(target_os = "android")]
+pub enum PickedFile {
+    Waiting,
+    Cancelled,
+    /// A copy of the picked file in RustDo's cache (delete it when done) and its name.
+    File { path: std::path::PathBuf, name: String },
+    Failed,
+}
+
+/// Android: opens the system file picker (imports and backups).
+#[cfg(target_os = "android")]
+pub fn android_pick_file() -> bool {
+    android::pick_file()
+}
+
+/// Android: the file picker's answer.
+#[cfg(target_os = "android")]
+pub fn android_picked_file() -> PickedFile {
+    android::picked_file()
 }
 
 /// Android: the tasks were saved; the widget and the scheduled reminders catch up.

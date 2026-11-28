@@ -1016,9 +1016,7 @@ fn page_header(ui: &mut egui::Ui, phone: bool, can_tidy: bool, page_action: &mut
                     *page_action = PageAction::Restore;
                     ui.close_menu();
                 }
-                // Android can't pick files yet.
-                if !cfg!(target_os = "android")
-                    && ui
+                if ui
                         .button(tr("Import from Google Keep…"))
                         .on_hover_text(tr("Your Keep notes from a Google Takeout zip (takeout.google.com)"))
                         .clicked()

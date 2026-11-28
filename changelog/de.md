@@ -3,6 +3,12 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.5.2 - 2026-11-28
+
+### Neu
+- Android: Auch hier kannst du deine Google-Notizen importieren (Haftnotizen › Mehr › Aus Google Notizen importieren). Wähle die Takeout-ZIP-Datei in der Dateiauswahl von Android; entpacken ist nicht nötig.
+- Android: „Aus Sicherung wiederherstellen…“ wählt eine Sicherungsdatei mit der Dateiauswahl von Android (Einfügen geht weiterhin), und auch beim Import aus Microsoft To Do lässt sich eine Exportdatei wählen.
+
 ## 0.5.1 - 2026-11-28
 
 ### Neu
