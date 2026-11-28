@@ -64,6 +64,7 @@ pub fn web_start() {
 #[no_mangle]
 fn android_main(app: winit::platform::android::activity::AndroidApp) {
     android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info));
+    log::info!(target: "rustdo", "android_main: native code started");
     platform::android_init(app.clone());
     i18n::set(i18n::Language::Automatic);
 

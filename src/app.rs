@@ -309,6 +309,7 @@ pub struct TodoApp {
 
 impl TodoApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        log::info!(target: "rustdo", "starting RustDo {}", update::CURRENT_VERSION);
         let (storage, moved_notice) = Storage::for_platform();
         let bg_images = backgrounds::load(storage.folder().as_deref());
         let mut loaded = storage.load();
@@ -1198,6 +1199,24 @@ impl TodoApp {
                     }
                 }
             });
+        }
+        #[cfg(target_os = "android")]
+        {
+            ui.separator();
+            ui.label(RichText::new(tr("Help")).strong());
+            ui.add(
+                egui::Label::new(
+                    RichText::new(tr("Something not working? Copy the diagnostic info and send it with your report. It includes RustDo's recent log, also from the time before it was last closed."))
+                        .weak()
+                        .small(),
+                )
+                .wrap(),
+            );
+            if ui.button(tr("Copy diagnostic info")).clicked() {
+                platform::copy_text(ui.ctx(), android_diagnostic_report());
+                self.close_settings(ui);
+                self.notify(tr("Diagnostic info copied. Paste it into your message or the Discord."));
+            }
         }
         let _ = ui;
     }
@@ -5004,6 +5023,9 @@ impl eframe::App for TodoApp {
         let now = Local::now().naive_local();
         let today = now.date();
 
+        if ctx.cumulative_pass_nr() == 0 {
+            log::info!(target: "rustdo", "first frame");
+        }
         // First what was done elsewhere (pinned list cards, the Android widget, reminders
         // already shown as notifications), so it isn't shown or done twice.
         self.pinned_tick(ctx, now);
@@ -5850,6 +5872,35 @@ fn diagnostic_report() -> String {
         let lines: Vec<&str> = text.lines().collect();
         let tail = &lines[lines.len().saturating_sub(60)..];
         out.push_str(&format!("\n--- {} (last {} lines) ---\n{}\n", path.display(), tail.len(), tail.join("\n")));
+    }
+    out
+}
+
+/// Android: version, device and RustDo's recent log lines. Android lets an app read its
+/// own log entries, which also covers the previous run (e.g. one that got stuck).
+#[cfg(target_os = "android")]
+fn android_diagnostic_report() -> String {
+    let prop = |name: &str| {
+        std::process::Command::new("getprop")
+            .arg(name)
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default()
+    };
+    let mut out = format!(
+        "RustDo diagnostic info\nversion {} · Android {} (API {}) · {} {}\n",
+        update::CURRENT_VERSION,
+        prop("ro.build.version.release"),
+        prop("ro.build.version.sdk"),
+        prop("ro.product.manufacturer"),
+        prop("ro.product.model"),
+    );
+    match std::process::Command::new("logcat").args(["-d", "-v", "time", "-t", "500"]).output() {
+        Ok(o) => {
+            out.push_str("\n--- log (last 500 lines) ---\n");
+            out.push_str(&String::from_utf8_lossy(&o.stdout));
+        }
+        Err(e) => out.push_str(&format!("\n(couldn't read the log: {e})\n")),
     }
     out
 }

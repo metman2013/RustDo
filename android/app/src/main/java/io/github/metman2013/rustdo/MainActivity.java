@@ -16,6 +16,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.MediaStore;
 import android.provider.Settings;
+import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -32,6 +33,7 @@ public class MainActivity extends NativeActivity {
     /** RustDo is on screen: it shows reminders itself. */
     static volatile boolean resumed;
 
+    static final String TAG = "RustDo";
     private static final int PICK_PHOTO = 4711;
     private static final int ASK_NOTIFICATIONS = 4712;
     /** Longest side of a picked photo, in pixels. */
@@ -43,6 +45,7 @@ public class MainActivity extends NativeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        Log.i(TAG, "onCreate (restoring: " + (savedInstanceState != null) + ")");
         alive = true;
         super.onCreate(savedInstanceState);
     }
@@ -50,11 +53,13 @@ public class MainActivity extends NativeActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        Log.i(TAG, "onResume");
         resumed = true;
     }
 
     @Override
     protected void onPause() {
+        Log.i(TAG, "onPause");
         resumed = false;
         super.onPause();
         // Leaving RustDo: the widget and the scheduled reminders catch up with any changes.
@@ -62,7 +67,14 @@ public class MainActivity extends NativeActivity {
     }
 
     @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        Log.i(TAG, "window focus: " + hasFocus);
+        super.onWindowFocusChanged(hasFocus);
+    }
+
+    @Override
     protected void onDestroy() {
+        Log.i(TAG, "onDestroy");
         alive = false;
         super.onDestroy();
     }

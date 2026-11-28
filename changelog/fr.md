@@ -5,9 +5,12 @@ traduites. Les versions absentes ici s'affichent en anglais.
 
 ## 0.5.1 - 2026-11-28
 
+### Nouveautés
+- Android : Paramètres › À propos › Copier les infos de diagnostic, avec le journal récent de RustDo (y compris d'avant sa dernière fermeture), à joindre à un signalement.
+
 ### Corrections
 - Android : Paramètres › Rappels était vide. On y trouve maintenant « Me notifier des rappels », et RustDo indique quand Android n'autorise pas ses notifications ou les heures exactes des rappels, avec un bouton pour les autoriser.
-- Android : juste après la mise à jour vers 0.5.0, RustDo pouvait rester bloqué sur son écran de démarrage jusqu'à un arrêt forcé. RustDo ne demande plus l'autorisation de notifier au démarrage ; il la demande la première fois que vous ajoutez un rappel (ou depuis Paramètres › Rappels).
+- Android : juste après la mise à jour vers 0.5.0, RustDo pouvait rester bloqué sur son écran de démarrage jusqu'à un arrêt forcé. RustDo en fait moins au démarrage : il demande l'autorisation de notifier la première fois que vous ajoutez un rappel (ou depuis Paramètres › Rappels), et le widget et les rappels se mettent à jour en arrière-plan. Si cela se reproduit, forcez l'arrêt de RustDo, rouvrez-le et envoyez les infos de diagnostic (Paramètres › À propos).
 
 ## 0.5.0 - 2026-11-28
 

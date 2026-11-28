@@ -429,6 +429,7 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("Smaller", "Kleiner"),
     ("Snooze:", "Später erinnern:"),
     ("Something not working? Copy the diagnostic info and send it with your report.", "Funktioniert etwas nicht? Kopiere die Diagnoseinfos und schicke sie mit deiner Meldung."),
+    ("Something not working? Copy the diagnostic info and send it with your report. It includes RustDo's recent log, also from the time before it was last closed.", "Funktioniert etwas nicht? Kopiere die Diagnoseinfos und schick sie mit deiner Meldung. Sie enthalten RustDos letztes Protokoll, auch aus der Zeit, bevor es zuletzt geschlossen wurde."),
     ("Sort", "Sortieren"),
     ("Sort: {order}", "Sortierung: {order}"),
     ("Star tasks to see them here.", "Markiere Aufgaben mit einem Stern, um sie hier zu sehen."),

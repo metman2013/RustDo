@@ -5,9 +5,12 @@
 
 ## 0.5.1 - 2026-11-28
 
+### Neu
+- Android: Einstellungen › Info › Diagnoseinfos kopieren, mit RustDos letztem Protokoll (auch von vor dem letzten Schließen), zum Mitschicken bei einer Fehlermeldung.
+
 ### Behoben
 - Android: Einstellungen › Erinnerungen war leer. Dort gibt es jetzt „Benachrichtigungen für Erinnerungen“, und RustDo zeigt an, wenn Android keine Benachrichtigungen oder keine genauen Erinnerungszeiten erlaubt, mit einer Schaltfläche zum Erlauben.
-- Android: Direkt nach dem Update auf 0.5.0 konnte RustDo auf dem Startbildschirm hängen bleiben, bis man es beendete. RustDo fragt beim Start nicht mehr nach der Erlaubnis für Benachrichtigungen, sondern wenn du zum ersten Mal eine Erinnerung setzt (oder unter Einstellungen › Erinnerungen).
+- Android: Direkt nach dem Update auf 0.5.0 konnte RustDo auf dem Startbildschirm hängen bleiben, bis man es beendete. RustDo tut jetzt weniger beim Start: Es fragt nach der Erlaubnis für Benachrichtigungen, wenn du zum ersten Mal eine Erinnerung setzt (oder unter Einstellungen › Erinnerungen), und Widget und Erinnerungen werden im Hintergrund aktualisiert. Sollte es wieder passieren: RustDo beenden, öffnen und die Diagnoseinfos schicken (Einstellungen › Info).
 
 ## 0.5.0 - 2026-11-28
 
