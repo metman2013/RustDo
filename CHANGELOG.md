@@ -10,6 +10,24 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.5.0 - 2026-11-28
+
+### New
+- Pinned lists: 📌 in a list's header (or Pin list when you right-click it) shows the list as a card. On Windows and Linux it's its own small window on your desktop; on the web and Android it sits on your sticky notes wall. Tick, star and add tasks right there.
+- Sticky notes: sections (Shopping, Tech, …), pin a note to the top, and filter by section. Notes can be checklists, and you can turn a note into a task or a task into a note. Archive notes you're done with and bring them back later.
+- Import your Google Keep notes from a Google Takeout export (Sticky notes › More › Import from Google Keep). Checklists, colours, pinned notes, labels and archived notes come across.
+- Windows: import the notes from Microsoft Sticky Notes on your PC (Sticky notes › More).
+- Swipe on phones and tablets: swipe a task right to complete it or left to delete it, and swipe a sticky note to archive it. Each swipe can be undone.
+- Settings opens as a panel beside your tasks, in tabs: Appearance, Reminders, Sync & sharing, Backups and About.
+- The web app can share lists with your family too (the hub needs an https:// address there).
+- Home Assistant: your RustDo lists as Home Assistant to-do lists, for dashboards, voice and automations. Install the RustDo integration with HACS (see docs/home-assistant.md).
+- Android: a home-screen widget with My Day, Important or one of your lists, to tick tasks off without opening RustDo.
+- Android: reminders arrive as notifications even when RustDo is closed.
+
+### Improved
+- Android: pictures are chosen with Android's own photo picker, so RustDo no longer asks to see your photos.
+- Android: built for Android 16, and ready for Google Play.
+
 ## 0.4.15 - 2026-11-28
 
 ### New

@@ -3,6 +3,24 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.5.0 - 2026-11-28
+
+### Nouveautés
+- Listes épinglées : 📌 dans l'en-tête d'une liste (ou Épingler la liste par clic droit) affiche la liste sous forme de carte. Sous Windows et Linux, c'est une petite fenêtre sur votre bureau ; sur le web et Android, elle se trouve sur votre mur de pense-bêtes. Cochez, marquez et ajoutez des tâches directement.
+- Pense-bêtes : sections (Courses, Technique, …), épingler une note en haut et filtrer par section. Les notes peuvent être des listes de contrôle, et vous pouvez transformer une note en tâche ou une tâche en note. Archivez les notes terminées et récupérez-les plus tard.
+- Importez vos notes Google Keep depuis un export Google Takeout (Pense-bêtes › Plus › Importer depuis Google Keep). Les listes de contrôle, couleurs, notes épinglées, libellés et notes archivées sont repris.
+- Windows : importez les notes de Microsoft Pense-bêtes de votre PC (Pense-bêtes › Plus).
+- Balayage sur téléphones et tablettes : balayez une tâche vers la droite pour la terminer ou vers la gauche pour la supprimer, et balayez un pense-bête pour l'archiver. Chaque balayage peut être annulé.
+- Les paramètres s'ouvrent dans un panneau à côté de vos tâches, avec des onglets : Apparence, Rappels, Synchronisation et partage, Sauvegardes et À propos.
+- L'application web peut aussi partager des listes avec votre famille (le hub y a besoin d'une adresse https://).
+- Home Assistant : vos listes RustDo comme listes de tâches Home Assistant, pour les tableaux de bord, la voix et les automatisations. Installez l'intégration RustDo avec HACS (voir docs/home-assistant.md).
+- Android : un widget pour l'écran d'accueil avec Ma journée, Important ou une de vos listes, pour cocher des tâches sans ouvrir RustDo.
+- Android : les rappels arrivent en notifications même quand RustDo est fermé.
+
+### Améliorations
+- Android : les images se choisissent avec le sélecteur de photos d'Android, RustDo ne demande donc plus l'accès à vos photos.
+- Android : conçu pour Android 16 et prêt pour Google Play.
+
 ## 0.4.15 - 2026-11-28
 
 ### Nouveautés
