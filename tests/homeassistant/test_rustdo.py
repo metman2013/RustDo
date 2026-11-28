@@ -118,9 +118,11 @@ async def test_shared_list_shows_up(hass: HomeAssistant, hub_url):
         items = [{"kind": "list", "id": shared, "modified": 1, "data": {"name": "Family"}},
                  {"kind": "task", "id": "7c1f2b8e-0000-4000-8000-0000000000b1", "modified": 1,
                   "data": {k: v for k, v in task("Pick up Sam").items() if k not in ("list_id", "my_day")}}]
-        await s.post(f"{hub_url}/api/sync", json={"code": code, "since": 0, "changes": items})
+        async with s.post(f"{hub_url}/api/sync", json={"code": code, "since": 0, "changes": items}) as r:
+            assert r.status == 200
         share = {"kind": "share", "id": shared, "modified": 2, "data": {"hub": hub_url, "code": code, "name": "Family"}}
-        await s.post(f"{hub_url}/api/account/sync", json={"key": key, "since": 0, "changes": [share]})
+        async with s.post(f"{hub_url}/api/account/sync", json={"key": key, "since": 0, "changes": [share]}) as r:
+            assert r.status == 200
     await setup(hass, hub_url, key)
     assert hass.states.get("todo.rustdo_family").state == "1"
     await hass.services.async_call(TODO, "add_item", {"item": "Bake a cake"},
