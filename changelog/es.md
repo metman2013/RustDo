@@ -3,6 +3,15 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.5.5 - 2026-11-29
+
+### Novedades
+- Android, web y Linux: Importar de Microsoft Sticky Notes (Notas rápidas › Más). Sticky Notes guarda sus notas en un PC con Windows, así que una breve guía explica las dos formas: importar en RustDo en ese PC y dejar que Sincronizar mis dispositivos las traiga, o copiar su archivo de notas (plum.sqlite) a este dispositivo y elegirlo.
+- Pliega notas también en el muro (la app web y el muro en la ventana de RustDo): el ▾ de la barra superior de una nota, o un doble clic en la barra, la pliega hasta su primera línea. También funciona con las listas fijadas.
+
+### Correcciones
+- Tras importar en el muro, el mensaje ya no te pide mostrar notas que ya se ven.
+
 ## 0.5.4 - 2026-11-29
 
 ### Novedades

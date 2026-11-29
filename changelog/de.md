@@ -3,6 +3,15 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.5.5 - 2026-11-29
+
+### Neu
+- Android, Web und Linux: Import aus Microsoft Kurznotizen (Haftnotizen › Mehr). Kurznotizen speichert seine Notizen auf einem Windows-PC, deshalb erklärt eine kurze Anleitung die zwei Wege: in RustDo auf diesem PC importieren und „Meine Geräte synchronisieren“ bringt sie herüber, oder die Notizdatei (plum.sqlite) auf dieses Gerät kopieren und auswählen.
+- Haftnotizen auch an der Wand einklappen (Web-App und die Wand im RustDo-Fenster): Das ▾ in der oberen Leiste einer Notiz oder ein Doppelklick auf die Leiste klappt sie auf ihre erste Zeile zusammen. Das gilt auch für angeheftete Listen.
+
+### Behoben
+- Nach einem Import an der Wand fordert dich die Meldung nicht mehr auf, Notizen anzuzeigen, die schon zu sehen sind.
+
 ## 0.5.4 - 2026-11-29
 
 ### Neu

@@ -3,6 +3,15 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.5.5 - 2026-11-29
+
+### Nouveautés
+- Android, web et Linux : Importer depuis Microsoft Pense-bêtes (Pense-bêtes › Plus). Pense-bêtes garde ses notes sur un PC Windows, donc un court guide explique les deux façons : importer dans RustDo sur ce PC et laisser Synchroniser mes appareils les apporter, ou copier son fichier de notes (plum.sqlite) sur cet appareil et le choisir.
+- Repliez aussi les notes sur le mur (l'application web et le mur dans la fenêtre RustDo) : le ▾ de la barre du haut d'une note, ou un double-clic sur la barre, la replie sur sa première ligne. Cela marche aussi pour les listes épinglées.
+
+### Corrections
+- Après un import sur le mur, le message ne vous demande plus d'afficher des notes déjà visibles.
+
 ## 0.5.4 - 2026-11-29
 
 ### Nouveautés
