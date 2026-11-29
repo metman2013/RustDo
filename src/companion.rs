@@ -532,8 +532,8 @@ mod process {
                 }
                 TrayCommand::NewNote => {
                     let mut s = notes_ui::lock(&self.notes);
-                    let near = s.notes.notes.iter().rev().find(|n| n.open).and_then(|n| n.pos);
-                    s.new_note(near);
+                    let near = s.notes.notes.iter().rev().find(|n| n.open).and_then(|n| n.window_pos);
+                    s.new_desktop_note(near);
                     s.save_if_due(true);
                 }
                 TrayCommand::ShowAll => notes_ui::lock(&self.notes).set_all_open(true),
@@ -561,8 +561,7 @@ mod process {
                 self.poll(ctx);
             }
             if self.full() {
-                // Notes on a wall in the RustDo window (Settings): no note windows here.
-                crate::notes::set_wall_on_desktop(self.settings.notes_wall);
+                notes_ui::lock(&self.notes).move_to_wall_once(self.settings.notes_wall);
                 self.pinned_tick(ctx);
                 notes_ui::show_windows(ctx, &self.notes);
             }

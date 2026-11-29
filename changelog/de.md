@@ -3,11 +3,21 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.5.6 - 2026-11-29
+
+### Neu
+- Windows und Linux: Deine Haftnotizen hängen jetzt an einer Wand im RustDo-Fenster, wie in der Web-App, mit Einklappen, Bereichen und angehefteten Notizen. Um eine Notiz als eigenes Fenster auf dem Desktop zu behalten, klicke auf ihr 🖥; ein erneuter Klick (oder das Schließen des Fensters) nimmt sie wieder weg. Notizen landen nie von selbst auf dem Desktop: weder neue noch importierte noch solche von deinen anderen Geräten. Notizen, die schon auf deinem Desktop waren, bleiben dort, wo sie waren.
+- Haftnotizen › Mehr › Alle vom Desktop nehmen schließt alle Notizfenster auf einmal.
+
+### Behoben
+- An der Wand brauchte das Löschen einer Notiz (oder ein anderer Knopf) manchmal einen zweiten Klick oder traf die Notiz daneben.
+- Eine neue Notiz an der Wand konnte unter angehefteten Notizen landen. Die Notiz, die du gerade erstellt oder angeklickt hast, liegt jetzt immer oben.
+
 ## 0.5.5 - 2026-11-29
 
 ### Neu
 - Android, Web und Linux: Import aus Microsoft Kurznotizen (Haftnotizen › Mehr). Kurznotizen speichert seine Notizen auf einem Windows-PC, deshalb erklärt eine kurze Anleitung die zwei Wege: in RustDo auf diesem PC importieren und „Meine Geräte synchronisieren“ bringt sie herüber, oder die Notizdatei (plum.sqlite) auf dieses Gerät kopieren und auswählen.
-- Haftnotizen auch an der Wand einklappen (Web-App und die Wand im RustDo-Fenster): Das ▾ in der oberen Leiste einer Notiz oder ein Doppelklick auf die Leiste klappt sie auf ihre erste Zeile zusammen. Das gilt auch für angeheftete Listen.
+- Haftnotizen auch an der Wand einklappen (Web-App und die Wand im RustDo-Fenster): Der Pfeil links in der oberen Leiste einer Notiz oder ein Doppelklick auf die Leiste klappt sie auf ihre erste Zeile zusammen. Das gilt auch für angeheftete Listen.
 
 ### Behoben
 - Nach einem Import an der Wand fordert dich die Meldung nicht mehr auf, Notizen anzuzeigen, die schon zu sehen sind.
@@ -16,7 +26,7 @@
 
 ### Neu
 - Windows und Linux: Wähle, wo Haftnotizen erscheinen (Einstellungen › Darstellung › Haftnotizen): auf dem Desktop, jede in einem eigenen Fenster, oder an einer Wand im RustDo-Fenster, wie in der Web-App.
-- Klappe ein Haftnotiz- oder angeheftetes Listenfenster mit dem ▾ in der Ecke auf die Titelleiste zusammen (oder doppelklicke auf die Titelleiste); ▸ klappt es wieder auf. Auf dem Handy und im Web tippst du auf eine Überschrift wie 📍 Angeheftet oder einen Bereich, um dessen Notizen einzuklappen.
+- Klappe ein Haftnotiz- oder angeheftetes Listenfenster mit dem Pfeil links in der Titelleiste zusammen (oder doppelklicke auf die Titelleiste); der Pfeil klappt es wieder auf. Auf dem Handy und im Web tippst du auf eine Überschrift wie 📍 Angeheftet oder einen Bereich, um dessen Notizen einzuklappen.
 - Der Import aus Microsoft Kurznotizen beginnt jetzt mit einer kurzen Anleitung: wie deine Notizen auf den PC kommen, ob Kurznotizen gefunden wurde, Import von einem anderen PC und was übernommen wird.
 
 ### Behoben

@@ -31,7 +31,7 @@ use uuid::Uuid;
 /// Task fields that stay on each device.
 const DEVICE_TASK_FIELDS: [&str; 1] = ["reminder_fired"];
 /// Sticky note fields that stay on each device.
-const DEVICE_NOTE_FIELDS: [&str; 4] = ["pos", "open", "on_top", "collapsed"];
+const DEVICE_NOTE_FIELDS: [&str; 5] = ["pos", "window_pos", "open", "on_top", "collapsed"];
 /// Settings that sync (the rest, like backups and the background companion, are per device).
 const SYNCED_SETTINGS: [&str; 6] = ["sort", "theme", "clock_24h", "background", "background_dim", "list_backgrounds"];
 const SETTINGS_ID: &str = "settings";
@@ -287,14 +287,7 @@ pub struct Applied {
     pub notes: usize,
     /// Shared lists this device joined because another of the person's devices is in them.
     pub joined: usize,
-    /// New sticky notes from other devices left hidden on this desktop (too many at once,
-    /// e.g. an import, or opening them is turned off).
-    pub notes_hidden: usize,
 }
-
-/// More new notes than this in one sync stay hidden on the desktop instead of each opening
-/// as its own window.
-const MAX_NOTES_OPENED: usize = 3;
 
 /// Applies the hub's answer. If you edited something while the request was on its way,
 /// your edit is kept (it goes out next round, as the newest change).
@@ -316,18 +309,6 @@ pub fn apply(
     // Settings name the default list, so they're applied last, once the lists are here.
     // Whether they were edited here is judged by how they were before this round.
     let settings_before = local_fingerprint(store, notes.as_deref(), images.as_deref(), "settings", SETTINGS_ID);
-    // New notes from other devices open on this desktop, unless that's turned off or a
-    // whole batch arrives at once (an import on the phone shouldn't flood the screen).
-    let new_notes = resp
-        .changes
-        .iter()
-        .filter(|i| i.kind == "note" && !i.deleted)
-        .filter(|i| {
-            let id = Uuid::parse_str(&i.id).ok();
-            notes.as_deref().is_some_and(|n| id.is_some_and(|id| n.get(id).is_none()))
-        })
-        .count();
-    let open_new = store.settings.open_synced_notes && new_notes <= MAX_NOTES_OPENED;
     let mut items: Vec<&Item> = resp.changes.iter().filter(|i| i.kind != "settings").collect();
     // Where incoming lists go in the menu.
     let mut list_pos: HashMap<Uuid, f64> = HashMap::new();
@@ -451,7 +432,7 @@ pub fn apply(
                     applied.notes += 1;
                     continue;
                 }
-                let Some(note) = incoming_note(notes, id, &item.data, open_new) else { continue };
+                let Some(note) = incoming_note(notes, id, &item.data) else { continue };
                 let fp = fingerprint(&note_data(&note));
                 match notes.notes.iter_mut().find(|n| n.id == id) {
                     Some(existing) if *existing == note => {}
@@ -460,9 +441,6 @@ pub fn apply(
                         applied.notes += 1;
                     }
                     None => {
-                        if !note.open {
-                            applied.notes_hidden += 1;
-                        }
                         notes.notes.push(note);
                         applied.notes += 1;
                     }
@@ -541,8 +519,8 @@ fn incoming_task(store: &Store, id: Uuid, data: &Value) -> Option<Task> {
 }
 
 /// The local note from the hub's copy, keeping where it sits on this device. A note new
-/// to this device shows straight away (and finds itself a place).
-fn incoming_note(notes: &Notes, id: Uuid, data: &Value, open_new: bool) -> Option<StickyNote> {
+/// to this device goes on the wall (and finds itself a place there), not the desktop.
+fn incoming_note(notes: &Notes, id: Uuid, data: &Value) -> Option<StickyNote> {
     let mut data = data.clone();
     let obj = data.as_object_mut()?;
     obj.insert("id".into(), serde_json::to_value(id).ok()?);
@@ -556,7 +534,7 @@ fn incoming_note(notes: &Notes, id: Uuid, data: &Value, open_new: bool) -> Optio
             }
         }
         None => {
-            obj.insert("open".into(), Value::Bool(open_new));
+            obj.insert("open".into(), Value::Bool(false));
         }
     }
     serde_json::from_value(data).ok()
@@ -698,31 +676,24 @@ mod tests {
     }
 
     #[test]
-    fn a_batch_of_new_notes_stays_hidden_on_other_desktops() {
+    fn notes_from_other_devices_go_on_the_wall_not_the_desktop() {
         let mut hub = FakeHub::default();
         let mut phone = Device::new();
         let mut pc = Device::new();
         pc.round(&mut hub, 1);
-        // One new note on the phone: it opens on the PC.
         let one = phone.notes.add(now(), None);
+        phone.notes.get_mut(one).unwrap().open = true;
         phone.round(&mut hub, 2);
-        let got = pc.round(&mut hub, 3);
-        assert_eq!(got.notes_hidden, 0);
-        assert!(pc.notes.get(one).unwrap().open);
-        // An import of five on the phone: they stay hidden on the PC.
-        for _ in 0..5 {
-            phone.notes.add(now(), None);
-        }
+        pc.round(&mut hub, 3);
+        assert!(!pc.notes.get(one).unwrap().open);
+        // Put on the PC's desktop there: a later edit on the phone doesn't take it off.
+        pc.notes.get_mut(one).unwrap().open = true;
+        phone.notes.get_mut(one).unwrap().text = "edited".into();
+        phone.notes.get_mut(one).unwrap().updated = now() + chrono::Duration::seconds(5);
         phone.round(&mut hub, 4);
-        let got = pc.round(&mut hub, 5);
-        assert_eq!(got.notes_hidden, 5);
-        assert_eq!(pc.notes.notes.iter().filter(|n| n.open).count(), 1);
-        // And none open when that's turned off.
-        pc.store.settings.open_synced_notes = false;
-        let lone = phone.notes.add(now(), None);
-        phone.round(&mut hub, 6);
-        pc.round(&mut hub, 7);
-        assert!(!pc.notes.get(lone).unwrap().open);
+        pc.round(&mut hub, 5);
+        let n = pc.notes.get(one).unwrap();
+        assert_eq!((n.text.as_str(), n.open), ("edited", true));
     }
 
     #[test]
@@ -751,7 +722,7 @@ mod tests {
         assert!(b.store.settings.clock_24h);
         let note = &b.notes.notes[0];
         assert_eq!(note.text, "Wi-Fi password");
-        assert!(note.open, "a new note shows on this device");
+        assert!(!note.open, "a new note goes on the wall here, not the desktop");
         assert_eq!(note.pos, None, "where it sits on A's screen stays on A");
         // Nothing left to send either way.
         assert!(outgoing(&b.store, Some(&b.notes), Some(&b.images), &b.account, 3).request.changes.is_empty());

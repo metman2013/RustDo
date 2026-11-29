@@ -620,9 +620,9 @@ impl TodoApp {
         self.pick_import_file(ctx);
     }
 
-    /// Whether a list has a card showing (on the desktop, or on the wall).
+    /// Whether a list has a card on the sticky notes wall (not archived).
     fn list_card_showing(&self, list: Uuid) -> bool {
-        notes_ui::lock(&self.notes).notes.card_for(list).is_some_and(|n| !n.archived && (n.open || notes::wall()))
+        notes_ui::lock(&self.notes).notes.card_for(list).is_some_and(|n| !n.archived)
     }
 
     /// 📌: pins a list (or shows its hidden card), or unpins it.
@@ -633,11 +633,7 @@ impl TodoApp {
             self.notify(trf("Unpinned “{list}”.", &[("list", &name)]));
         } else {
             notes_ui::pin_list(&self.notes, list, &name);
-            self.notify(if notes::wall() {
-                trf("Pinned “{list}” to your sticky notes.", &[("list", &name)])
-            } else {
-                trf("Pinned “{list}” to your desktop.", &[("list", &name)])
-            });
+            self.notify(trf("Pinned “{list}” to your sticky notes.", &[("list", &name)]));
         }
     }
 
@@ -865,12 +861,7 @@ impl TodoApp {
                 } else if added == 0 {
                     tr("Nothing new to import: you already have these Sticky Notes.").to_string()
                 } else {
-                    let mut msg = plural(added, "Imported {n} note from Microsoft Sticky Notes.", "Imported {n} notes from Microsoft Sticky Notes.");
-                    // As windows, imported notes wait on the page to be shown; a wall shows them.
-                    if !notes::wall() {
-                        msg = format!("{msg} {}", tr("Show them from this page."));
-                    }
-                    msg
+                    plural(added, "Imported {n} note from Microsoft Sticky Notes.", "Imported {n} notes from Microsoft Sticky Notes.")
                 });
             }
             Err(e) => self.notify(trf("Couldn't read Sticky Notes: {e}", &[("e", &e)])),
@@ -893,11 +884,7 @@ impl TodoApp {
                 } else if added == 0 {
                     tr("Nothing new to import: you already have these Keep notes.").to_string()
                 } else {
-                    let mut msg = plural(added, "Imported {n} note from Google Keep.", "Imported {n} notes from Google Keep.");
-                    if !notes::wall() {
-                        msg = format!("{msg} {}", tr("Show them from this page."));
-                    }
-                    msg
+                    plural(added, "Imported {n} note from Google Keep.", "Imported {n} notes from Google Keep.")
                 });
             }
             Err(e) => self.notify(e),
@@ -1315,42 +1302,20 @@ impl TodoApp {
                 .small(),
             );
         }
-        // Desktop: sticky notes as their own windows, or on a wall in this window.
+        // Desktop: where sticky notes are, and how one gets onto the desktop.
         if notes::SUPPORTED {
             ui.separator();
             ui.label(RichText::new(tr("Sticky notes")).strong());
-            let mut wall = self.store.settings.notes_wall;
-            let a = ui.radio_value(&mut wall, false, tr("On the desktop, each in its own window"));
-            let b = ui.radio_value(&mut wall, true, tr("On a wall in the RustDo window (like the web app)"));
-            if a.changed() || b.changed() {
-                self.store.settings.notes_wall = wall;
-                notes::set_wall_on_desktop(wall);
-                if wall {
-                    // Places on the screen mean little on the wall: the notes are laid out
-                    // there afresh, side by side (and stay where you put them from then on).
-                    let mut s = notes_ui::lock(&self.notes);
-                    for n in &mut s.notes.notes {
-                        n.pos = None;
-                    }
-                    s.changed();
-                }
-                self.dirty = true;
-            }
-            ui.label(
-                RichText::new(tr("On the wall, notes stay inside RustDo and don't float over other windows. Either way they're the same notes, synced and backed up."))
+            ui.add(
+                egui::Label::new(
+                    RichText::new(tr(
+                        "Your notes are on the Sticky notes wall in this window. To keep one on your desktop as its own window, click 🖥 on it; closing that window puts it back on the wall only. Notes never go on the desktop by themselves.",
+                    ))
                     .weak()
                     .small(),
+                )
+                .wrap(),
             );
-            if !wall {
-                if ui.checkbox(&mut self.store.settings.open_synced_notes, tr("Open notes made on my other devices")).changed() {
-                    self.dirty = true;
-                }
-                ui.label(
-                    RichText::new(tr("A few at a time: when many arrive at once (like an import on your phone), they stay hidden, and you can show the ones you want from the Sticky notes page."))
-                        .weak()
-                        .small(),
-                );
-            }
         }
     }
 
@@ -2306,18 +2271,6 @@ impl TodoApp {
                         if joining {
                             self.account_dialog = None;
                             self.notify(tr("Sync is on. This device now has your lists and notes."));
-                        } else if applied.notes_hidden > 0 && notes::SUPPORTED && !notes::wall() {
-                            // A batch of new notes (say, an import on the phone) didn't open
-                            // as windows: say where they are.
-                            self.notify(format!(
-                                "{} {}",
-                                plural(
-                                    applied.notes_hidden,
-                                    "{n} new sticky note came from your other devices.",
-                                    "{n} new sticky notes came from your other devices."
-                                ),
-                                tr("Show the ones you want from the Sticky notes page.")
-                            ));
                         }
                     }
                     Err(e) => {
@@ -3420,8 +3373,7 @@ impl TodoApp {
             self.notes_page = true;
             self.notify(match (added, updated) {
                 (0, 0) => tr("Nothing to restore: you already have these notes.").to_string(),
-                (a, 0) if notes::wall() => plural(a, "Restored {n} sticky note.", "Restored {n} sticky notes."),
-                (a, 0) => format!("{} {}", plural(a, "Restored {n} sticky note.", "Restored {n} sticky notes."), tr("Show them from this page.")),
+                (a, 0) => plural(a, "Restored {n} sticky note.", "Restored {n} sticky notes."),
                 (a, u) => trf("Restored {a} sticky notes and updated {u}.", &[("a", &a), ("u", &u)]),
             });
         }
@@ -4113,14 +4065,12 @@ impl TodoApp {
                         (tr("STICKY NOTES"), tr("Sticky notes, kept on this phone"))
                     } else if notes::WALL {
                         (tr("STICKY NOTES"), tr("A wall of sticky notes, kept in this browser"))
-                    } else if notes::wall() {
-                        (tr("STICKY NOTES"), tr("A wall of sticky notes, kept on this computer"))
                     } else {
-                        (tr("DESKTOP NOTES"), tr("Notes on your desktop, kept on this computer"))
+                        (tr("STICKY NOTES"), tr("A wall of sticky notes, kept on this computer"))
                     };
                     ui.label(RichText::new(heading).small().weak());
-                    // Desktop: notes showing; web: all of them (they're all on the wall).
-                    let shown = notes_ui::lock(&self.notes).notes.notes.iter().filter(|n| !n.archived && (n.open || notes::wall())).count();
+                    // The notes on the wall (not archived).
+                    let shown = notes_ui::lock(&self.notes).notes.notes.iter().filter(|n| !n.archived).count();
                     if nav_row(ui, self.notes_page, "📝", tr("Sticky notes"), shown)
                         .on_hover_text(tip)
                         .clicked()
@@ -4328,17 +4278,14 @@ impl TodoApp {
                         self.show_list = Some(self.view);
                     }
                 }
-                // 📌 Pin: the list as a card on the desktop (or the sticky notes wall).
+                // 📌 Pin: the list as a card on the sticky notes wall (and from there, if you
+                // like, on the desktop).
                 if let (View::List(list), false, true) = (self.view, searching, notes::AVAILABLE) {
                     let pinned = self.list_card_showing(list);
                     let pin = egui::Button::new(RichText::new("📌").size(if narrow { 20.0 } else { 16.0 }))
                         .selected(pinned)
                         .min_size(Vec2::splat(if touch { 44.0 } else if narrow { 32.0 } else { 0.0 }));
-                    let tip = match (pinned, notes::wall()) {
-                        (true, _) => tr("Unpin this list"),
-                        (false, true) => tr("Pin this list to your sticky notes"),
-                        (false, false) => tr("Pin this list to your desktop"),
-                    };
+                    let tip = if pinned { tr("Unpin this list") } else { tr("Pin this list to your sticky notes") };
                     if ui.add(pin).on_hover_text(tip).clicked() {
                         self.toggle_pin(list);
                     }
@@ -5322,7 +5269,7 @@ impl eframe::App for TodoApp {
         if ctx.cumulative_pass_nr() == 0 {
             log::info!(target: "rustdo", "first frame");
         }
-        notes::set_wall_on_desktop(self.store.settings.notes_wall);
+        notes_ui::lock(&self.notes).move_to_wall_once(self.store.settings.notes_wall);
         // First what was done elsewhere (pinned list cards, the Android widget, reminders
         // already shown as notifications), so it isn't shown or done twice.
         self.pinned_tick(ctx, now);
@@ -5461,9 +5408,12 @@ impl eframe::App for TodoApp {
         self.close_hint_check(ctx);
         // While the companion runs, it shows the notes (they stay up after this window closes).
         if !(self.store.settings.companion && self.companion_running) {
+            // Shown here: the window takes the focus itself.
+            let _ = notes_ui::lock(&self.notes).take_created();
             notes_ui::show_windows(ctx, &self.notes);
         } else if notes::SUPPORTED {
-            // A note made here opens in the companion: save it now and have it come to the front.
+            // A note put on the desktop here opens in the companion: save it now and have it
+            // come to the front.
             let mut s = notes_ui::lock(&self.notes);
             if let Some(id) = s.take_created() {
                 s.save_if_due(true);

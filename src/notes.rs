@@ -1,8 +1,7 @@
-//! Sticky notes on the desktop (Windows and Linux).
-//!
-//! Each note is its own small borderless window. Notes are deliberately local: they live in
-//! `notes.json` next to the task file, separate from the task store, so they are never sent
-//! to a RustDo Hub or included in shared lists.
+//! Sticky notes: a wall of notes in the app (a column on a phone). On Windows and Linux a
+//! note can also go on the desktop as its own small borderless window. Notes live in
+//! `notes.json` next to the task file, separate from the task store: they're never part of
+//! shared lists, and only "Sync my devices" carries them between your own devices.
 
 use crate::i18n::{tr, trf};
 use chrono::NaiveDateTime;
@@ -12,26 +11,13 @@ use uuid::Uuid;
 /// Sticky notes as their own desktop windows (Windows and Linux).
 pub const SUPPORTED: bool = cfg!(not(any(target_os = "android", target_arch = "wasm32")));
 
-/// The web app and the Android app show sticky notes on a wall inside the app instead
-/// (a column of notes on a phone).
+/// The web app and the Android app: notes only on the wall (every platform has the wall,
+/// a column of notes on a phone; Windows and Linux can also put a note on the desktop).
 pub const WALL: bool = cfg!(any(target_arch = "wasm32", target_os = "android"));
 
 /// Sticky notes in any form: desktop windows, or the wall (web, Android).
 pub const AVAILABLE: bool = SUPPORTED || WALL;
 
-/// Desktop: notes on a wall in the RustDo window instead of their own windows
-/// (Settings › Appearance › Sticky notes). Set from the settings every frame.
-static WALL_ON_DESKTOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Whether notes are shown on a wall inside the app right now: always on the web and
-/// Android, and on the desktop when chosen in Settings.
-pub fn wall() -> bool {
-    WALL || (SUPPORTED && WALL_ON_DESKTOP.load(std::sync::atomic::Ordering::Relaxed))
-}
-
-pub fn set_wall_on_desktop(on: bool) {
-    WALL_ON_DESKTOP.store(on, std::sync::atomic::Ordering::Relaxed);
-}
 
 /// Room between notes (and from the wall's edge) when placing them.
 pub const WALL_GAP: f32 = 16.0;
@@ -86,15 +72,19 @@ pub struct StickyNote {
     pub text_color: Option<[u8; 3]>,
     #[serde(default = "default_text_size")]
     pub text_size: f32,
-    /// Shown on the desktop (closing a note hides it; it stays in the list).
+    /// Windows and Linux: also shown on the desktop as its own window (only when asked
+    /// for; closing the window takes it off the desktop, and it stays on the wall).
     #[serde(default)]
     pub open: bool,
     /// Stays above other windows.
     #[serde(default)]
     pub on_top: bool,
-    /// Last position on screen (outer window corner, in points).
+    /// Where it sits on the wall (top-left corner, in points).
     #[serde(default)]
     pub pos: Option<[f32; 2]>,
+    /// Its desktop window's last position on screen (outer corner, in points).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_pos: Option<[f32; 2]>,
     #[serde(default = "default_size")]
     pub size: [f32; 2],
     pub created: NaiveDateTime,
@@ -171,9 +161,10 @@ impl StickyNote {
             color,
             text_color: None,
             text_size: default_text_size(),
-            open: true,
+            open: false,
             on_top: false,
             pos: None,
+            window_pos: None,
             size: DEFAULT_SIZE,
             created: now,
             updated: now,
@@ -275,6 +266,10 @@ pub struct Notes {
     /// Per device: not synced.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub collapsed_groups: Vec<String>,
+    /// Desktop: the notes have been moved to the wall (0.5.6). Before, `pos` was where
+    /// each note's window sat on screen.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wall_layout: bool,
 }
 
 impl Notes {
@@ -304,7 +299,27 @@ impl Notes {
         self.notes.iter_mut().find(|n| n.id == id)
     }
 
-    /// A new note, shown at once. It takes the colour of the newest note (so "+" on a pink
+    /// Desktop, once: notes that were desktop windows keep their screen place as the
+    /// window's place, and are laid out afresh on the wall. `was_wall`: the notes were
+    /// already on a wall (the 0.5.4 setting), so `pos` is a wall place. Returns whether
+    /// anything changed.
+    pub fn move_to_wall(&mut self, was_wall: bool) -> bool {
+        if self.wall_layout {
+            return false;
+        }
+        self.wall_layout = true;
+        if !was_wall {
+            for n in &mut self.notes {
+                if n.window_pos.is_none() {
+                    n.window_pos = n.pos;
+                }
+                n.pos = None;
+            }
+        }
+        true
+    }
+
+    /// A new note on the wall. It takes the colour of the newest note (so "+" on a pink
     /// note makes another pink one), or yellow.
     pub fn add(&mut self, now: NaiveDateTime, near: Option<[f32; 2]>) -> Uuid {
         let color = self.notes.last().map_or(PRESETS[0].1, |n| n.color);
@@ -320,8 +335,8 @@ impl Notes {
         self.notes.retain(|n| n.id != id);
     }
 
-    /// Brings in notes from a backup without losing any here: new notes are added (hidden,
-    /// so a restore doesn't cover the desktop; show them from the Sticky notes page), and a
+    /// Brings in notes from a backup without losing any here: new notes are added (on the
+    /// wall, not the desktop), and a
     /// note that exists in both keeps whichever version was edited last.
     /// Returns (added, updated).
     pub fn merge(&mut self, other: &Notes) -> (usize, usize) {
@@ -330,9 +345,10 @@ impl Notes {
             match self.notes.iter_mut().find(|n| n.id == theirs.id) {
                 Some(ours) => {
                     if theirs.updated > ours.updated {
-                        let open = ours.open;
+                        let (open, window_pos) = (ours.open, ours.window_pos);
                         *ours = theirs.clone();
                         ours.open = open;
+                        ours.window_pos = window_pos;
                         updated += 1;
                     }
                 }
@@ -452,6 +468,9 @@ impl Notes {
             }
             if n.pos.is_some_and(|[x, y]| !(x.is_finite() && y.is_finite())) {
                 n.pos = None;
+            }
+            if n.window_pos.is_some_and(|[x, y]| !(x.is_finite() && y.is_finite())) {
+                n.window_pos = None;
             }
         }
     }
@@ -772,7 +791,26 @@ mod tests {
         let b = notes.notes.iter().find(|n| n.id == b).unwrap();
         assert_eq!(b.color, [1, 2, 3]);
         assert_eq!(b.pos, Some([132.0, 82.0]));
-        assert!(b.open);
+        assert!(!b.open, "new notes go on the wall, not the desktop");
+    }
+
+    #[test]
+    fn desktop_windows_keep_their_place_when_notes_move_to_the_wall() {
+        let mut notes = Notes::default();
+        let a = notes.add(now(), None);
+        notes.get_mut(a).unwrap().pos = Some([1500.0, 300.0]);
+        notes.get_mut(a).unwrap().open = true;
+        assert!(notes.move_to_wall(false));
+        let n = notes.get(a).unwrap();
+        assert_eq!((n.pos, n.window_pos, n.open), (None, Some([1500.0, 300.0]), true));
+        assert!(!notes.move_to_wall(false), "only once");
+
+        // Notes already on the 0.5.4 wall keep their wall places.
+        let mut wall = Notes::default();
+        let b = wall.add(now(), None);
+        wall.get_mut(b).unwrap().pos = Some([16.0, 16.0]);
+        assert!(wall.move_to_wall(true));
+        assert_eq!((wall.get(b).unwrap().pos, wall.get(b).unwrap().window_pos), (Some([16.0, 16.0]), None));
     }
 
     #[test]
