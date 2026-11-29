@@ -19,6 +19,20 @@ pub const WALL: bool = cfg!(any(target_arch = "wasm32", target_os = "android"));
 /// Sticky notes in any form: desktop windows, or the wall (web, Android).
 pub const AVAILABLE: bool = SUPPORTED || WALL;
 
+/// Desktop: notes on a wall in the RustDo window instead of their own windows
+/// (Settings › Appearance › Sticky notes). Set from the settings every frame.
+static WALL_ON_DESKTOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether notes are shown on a wall inside the app right now: always on the web and
+/// Android, and on the desktop when chosen in Settings.
+pub fn wall() -> bool {
+    WALL || (SUPPORTED && WALL_ON_DESKTOP.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+pub fn set_wall_on_desktop(on: bool) {
+    WALL_ON_DESKTOP.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Room between notes (and from the wall's edge) when placing them.
 pub const WALL_GAP: f32 = 16.0;
 
@@ -112,6 +126,9 @@ pub struct StickyNote {
     /// A pinned list's card also shows its completed tasks.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub show_done: bool,
+    /// Desktop: the window is folded up to its title bar (per device, not synced).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub collapsed: bool,
 }
 
 /// Checklist lines are ordinary text starting with these, so older versions (and other
@@ -126,6 +143,17 @@ pub enum Group {
     Section(String),
     /// Notes without a section.
     Other,
+}
+
+impl Group {
+    /// How a folded group is remembered (`Notes::collapsed_groups`).
+    pub fn key(&self) -> String {
+        match self {
+            Group::Pinned => "pinned".into(),
+            Group::Section(name) => format!("section:{}", name.to_lowercase()),
+            Group::Other => "other".into(),
+        }
+    }
 }
 
 /// One line of a checklist note.
@@ -157,6 +185,7 @@ impl StickyNote {
             source_id: None,
             list: None,
             show_done: false,
+            collapsed: false,
         }
     }
 
@@ -242,6 +271,10 @@ impl StickyNote {
 pub struct Notes {
     #[serde(default)]
     pub notes: Vec<StickyNote>,
+    /// Groups folded away in the phone column ("pinned", "section:Shopping", "other").
+    /// Per device: not synced.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub collapsed_groups: Vec<String>,
 }
 
 impl Notes {

@@ -3,6 +3,17 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.5.4 - 2026-11-29
+
+### Novedades
+- Windows y Linux: elige dónde viven las notas rápidas (Configuración › Apariencia › Notas rápidas): en el escritorio, cada una en su ventana, o en un muro dentro de la ventana de RustDo, como en la aplicación web.
+- Pliega una ventana de nota rápida o de lista fijada hasta su barra de título con el ▾ de la esquina (o con doble clic en la barra de título); ▸ la vuelve a abrir. En el teléfono y en la web, toca un encabezado como 📍 Fijadas o una sección para plegar sus notas.
+- Importar de Microsoft Sticky Notes ahora empieza con una guía breve: cómo asegurarte de que tus notas están en el PC, si se encontró Sticky Notes, importar desde otro PC y qué se trae.
+
+### Correcciones
+- Windows: una nota rápida nueva creada en la ventana de RustDo se abría detrás de ella. Ahora pasa al frente, lista para escribir.
+- Las notas creadas en tus otros dispositivos ya no se abren todas a la vez como ventanas: cuando llegan muchas juntas (como una importación de Google Keep en tu teléfono), se quedan ocultas y RustDo te dice cuántas llegaron. Desactiva «Abrir las notas creadas en mis otros dispositivos» para que todas queden ocultas.
+
 ## 0.5.3 - 2026-11-29
 
 ### Mejoras

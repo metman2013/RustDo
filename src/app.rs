@@ -304,6 +304,8 @@ pub struct TodoApp {
     get_apps: bool,
     /// "Import from Google Keep": how to get the export, before picking it.
     keep_help: bool,
+    /// Windows, "Import from Microsoft Sticky Notes": how it works, before importing.
+    ms_notes_help: bool,
     /// The Settings section showing.
     settings_tab: SettingsTab,
     /// Desktop: the one-time "RustDo keeps running in the tray" message (shown instead of
@@ -459,6 +461,7 @@ impl TodoApp {
             whats_new,
             get_apps: false,
             keep_help: false,
+            ms_notes_help: false,
             settings_tab: SettingsTab::default(),
             close_hint: false,
             closing: false,
@@ -619,7 +622,7 @@ impl TodoApp {
 
     /// Whether a list has a card showing (on the desktop, or on the wall).
     fn list_card_showing(&self, list: Uuid) -> bool {
-        notes_ui::lock(&self.notes).notes.card_for(list).is_some_and(|n| !n.archived && (n.open || notes::WALL))
+        notes_ui::lock(&self.notes).notes.card_for(list).is_some_and(|n| !n.archived && (n.open || notes::wall()))
     }
 
     /// 📌: pins a list (or shows its hidden card), or unpins it.
@@ -630,7 +633,7 @@ impl TodoApp {
             self.notify(trf("Unpinned “{list}”.", &[("list", &name)]));
         } else {
             notes_ui::pin_list(&self.notes, list, &name);
-            self.notify(if notes::WALL {
+            self.notify(if notes::wall() {
                 trf("Pinned “{list}” to your sticky notes.", &[("list", &name)])
             } else {
                 trf("Pinned “{list}” to your desktop.", &[("list", &name)])
@@ -660,25 +663,102 @@ impl TodoApp {
         }
     }
 
-    /// Windows: copies the notes from Microsoft Sticky Notes on this PC (or a `plum.sqlite`
-    /// picked by hand, e.g. from another PC's backup).
+    /// Windows, Microsoft Sticky Notes import: what it reads and what comes across, then
+    /// "Import notes" (this PC's Sticky Notes) or a `plum.sqlite` from another PC.
     #[cfg(windows)]
-    fn import_ms_sticky_notes(&mut self) {
-        let path = match crate::msnotes::default_path() {
-            Some(p) => p,
-            None => {
-                self.notify(tr("Sticky Notes wasn't found on this PC (Sticky Notes in OneNote keeps its notes in OneNote). You can also pick a plum.sqlite file."));
-                let Some(p) = rfd::FileDialog::new()
-                    .set_title(tr("Import from Microsoft Sticky Notes"))
-                    .add_filter(tr("Sticky Notes database"), &["sqlite"])
-                    .pick_file()
-                else {
-                    return;
-                };
-                p
-            }
+    fn ms_notes_help_dialog(&mut self, ctx: &egui::Context) {
+        if !self.ms_notes_help {
+            return;
+        }
+        let found = crate::msnotes::default_path();
+        let mut open = true;
+        let mut import = false;
+        let mut pick = false;
+        let mut close = false;
+        dialog_window(ctx, tr("Import from Microsoft Sticky Notes"), self.insets).open(&mut open).show(ctx, |ui| {
+            ui.set_max_width(dialog_width(ui, 460.0));
+            egui::ScrollArea::vertical().max_height(ctx.screen_rect().height() * 0.7).show(ui, |ui| {
+                ui.add(egui::Label::new(tr("RustDo copies the notes the Sticky Notes app keeps on this PC. No sign-in, and Sticky Notes can stay open.")).wrap());
+                ui.add_space(6.0);
+                ui.label(RichText::new(tr("Before you import")).strong());
+                for step in [
+                    tr("1. Open Sticky Notes on this PC and wait until all your notes show up. Notes from your phone, another PC or Outlook arrive through your Microsoft account."),
+                    tr("2. Click Import notes below."),
+                ] {
+                    ui.add(egui::Label::new(step).wrap());
+                }
+                ui.add_space(4.0);
+                if found.is_some() {
+                    ui.label(RichText::new(tr("✔ Sticky Notes found on this PC.")).color(Color32::from_rgb(0x16, 0xA3, 0x4A)).small());
+                } else {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(tr("Sticky Notes wasn't found on this PC. The newer Sticky Notes inside OneNote keeps its notes in OneNote, which RustDo can't read."))
+                                .color(DANGER)
+                                .small(),
+                        )
+                        .wrap(),
+                    );
+                }
+                ui.add_space(8.0);
+                ui.label(RichText::new(tr("From another PC")).strong());
+                ui.add(
+                    egui::Label::new(tr(
+                        "On that PC, copy the file plum.sqlite from %LOCALAPPDATA%\\Packages\\Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe\\LocalState, then choose it here.",
+                    ))
+                    .wrap(),
+                );
+                ui.add_space(8.0);
+                ui.label(RichText::new(tr("What comes across")).strong());
+                ui.add(
+                    egui::Label::new(tr(
+                        "Each note's text, colour and dates. Formatting such as bold or bullet points, and pictures, aren't brought over. Deleted notes are skipped.",
+                    ))
+                    .wrap(),
+                );
+                ui.add(egui::Label::new(RichText::new(tr("Importing again only adds notes you don't have yet.")).weak()).wrap());
+            });
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                let button = egui::Button::new(RichText::new(tr("Import notes")).color(Color32::WHITE)).fill(ACCENT);
+                if ui.add_enabled(found.is_some(), button).clicked() {
+                    import = true;
+                }
+                if ui.button(tr("Choose a plum.sqlite file…")).clicked() {
+                    pick = true;
+                }
+                if ui.button(tr("Cancel")).clicked() {
+                    close = true;
+                }
+            });
+        });
+        if import || pick || close || !open {
+            self.ms_notes_help = false;
+        }
+        let path = if import {
+            found
+        } else if pick {
+            rfd::FileDialog::new()
+                .set_title(tr("Import from Microsoft Sticky Notes"))
+                .add_filter(tr("Sticky Notes database"), &["sqlite"])
+                .pick_file()
+        } else {
+            None
         };
-        match crate::msnotes::read(&path, Local::now().naive_local()) {
+        if let Some(path) = path {
+            self.import_ms_sticky_notes_from(&path);
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn ms_notes_help_dialog(&mut self, _ctx: &egui::Context) {
+        self.ms_notes_help = false;
+    }
+
+    /// Windows: copies the notes from a Sticky Notes `plum.sqlite`.
+    #[cfg(windows)]
+    fn import_ms_sticky_notes_from(&mut self, path: &std::path::Path) {
+        match crate::msnotes::read(path, Local::now().naive_local()) {
             Ok(found) => {
                 let total = found.len();
                 let added = notes_ui::lock(&self.notes).import(found);
@@ -698,9 +778,6 @@ impl TodoApp {
             Err(e) => self.notify(trf("Couldn't read Sticky Notes: {e}", &[("e", &e)])),
         }
     }
-
-    #[cfg(not(windows))]
-    fn import_ms_sticky_notes(&mut self) {}
 
     /// Adds the notes from a Google Keep export to the sticky notes.
     fn import_keep(&mut self, bytes: &[u8]) {
@@ -1134,6 +1211,43 @@ impl TodoApp {
                 .weak()
                 .small(),
             );
+        }
+        // Desktop: sticky notes as their own windows, or on a wall in this window.
+        if notes::SUPPORTED {
+            ui.separator();
+            ui.label(RichText::new(tr("Sticky notes")).strong());
+            let mut wall = self.store.settings.notes_wall;
+            let a = ui.radio_value(&mut wall, false, tr("On the desktop, each in its own window"));
+            let b = ui.radio_value(&mut wall, true, tr("On a wall in the RustDo window (like the web app)"));
+            if a.changed() || b.changed() {
+                self.store.settings.notes_wall = wall;
+                notes::set_wall_on_desktop(wall);
+                if wall {
+                    // Places on the screen mean little on the wall: the notes are laid out
+                    // there afresh, side by side (and stay where you put them from then on).
+                    let mut s = notes_ui::lock(&self.notes);
+                    for n in &mut s.notes.notes {
+                        n.pos = None;
+                    }
+                    s.changed();
+                }
+                self.dirty = true;
+            }
+            ui.label(
+                RichText::new(tr("On the wall, notes stay inside RustDo and don't float over other windows. Either way they're the same notes, synced and backed up."))
+                    .weak()
+                    .small(),
+            );
+            if !wall {
+                if ui.checkbox(&mut self.store.settings.open_synced_notes, tr("Open notes made on my other devices")).changed() {
+                    self.dirty = true;
+                }
+                ui.label(
+                    RichText::new(tr("A few at a time: when many arrive at once (like an import on your phone), they stay hidden, and you can show the ones you want from the Sticky notes page."))
+                        .weak()
+                        .small(),
+                );
+            }
         }
     }
 
@@ -2089,6 +2203,18 @@ impl TodoApp {
                         if joining {
                             self.account_dialog = None;
                             self.notify(tr("Sync is on. This device now has your lists and notes."));
+                        } else if applied.notes_hidden > 0 && notes::SUPPORTED && !notes::wall() {
+                            // A batch of new notes (say, an import on the phone) didn't open
+                            // as windows: say where they are.
+                            self.notify(format!(
+                                "{} {}",
+                                plural(
+                                    applied.notes_hidden,
+                                    "{n} new sticky note came from your other devices.",
+                                    "{n} new sticky notes came from your other devices."
+                                ),
+                                tr("Show the ones you want from the Sticky notes page.")
+                            ));
                         }
                     }
                     Err(e) => {
@@ -3883,12 +4009,14 @@ impl TodoApp {
                         (tr("STICKY NOTES"), tr("Sticky notes, kept on this phone"))
                     } else if notes::WALL {
                         (tr("STICKY NOTES"), tr("A wall of sticky notes, kept in this browser"))
+                    } else if notes::wall() {
+                        (tr("STICKY NOTES"), tr("A wall of sticky notes, kept on this computer"))
                     } else {
                         (tr("DESKTOP NOTES"), tr("Notes on your desktop, kept on this computer"))
                     };
                     ui.label(RichText::new(heading).small().weak());
                     // Desktop: notes showing; web: all of them (they're all on the wall).
-                    let shown = notes_ui::lock(&self.notes).notes.notes.iter().filter(|n| !n.archived && (n.open || notes::WALL)).count();
+                    let shown = notes_ui::lock(&self.notes).notes.notes.iter().filter(|n| !n.archived && (n.open || notes::wall())).count();
                     if nav_row(ui, self.notes_page, "📝", tr("Sticky notes"), shown)
                         .on_hover_text(tip)
                         .clicked()
@@ -4021,7 +4149,7 @@ impl TodoApp {
                 notes_ui::PageAction::ShowLists => self.show_nav = true,
                 notes_ui::PageAction::NoteToTask(id) => self.note_to_task(id),
                 notes_ui::PageAction::ImportKeep => self.keep_help = true,
-                notes_ui::PageAction::ImportMsNotes => self.import_ms_sticky_notes(),
+                notes_ui::PageAction::ImportMsNotes => self.ms_notes_help = true,
                 notes_ui::PageAction::Archived(id) => {
                     let title = notes_ui::lock(&self.notes).notes.get(id).map(|n| n.title().to_string()).unwrap_or_default();
                     self.toast = Some(Toast {
@@ -4102,7 +4230,7 @@ impl TodoApp {
                     let pin = egui::Button::new(RichText::new("📌").size(if narrow { 20.0 } else { 16.0 }))
                         .selected(pinned)
                         .min_size(Vec2::splat(if touch { 44.0 } else if narrow { 32.0 } else { 0.0 }));
-                    let tip = match (pinned, notes::WALL) {
+                    let tip = match (pinned, notes::wall()) {
                         (true, _) => tr("Unpin this list"),
                         (false, true) => tr("Pin this list to your sticky notes"),
                         (false, false) => tr("Pin this list to your desktop"),
@@ -5090,6 +5218,7 @@ impl eframe::App for TodoApp {
         if ctx.cumulative_pass_nr() == 0 {
             log::info!(target: "rustdo", "first frame");
         }
+        notes::set_wall_on_desktop(self.store.settings.notes_wall);
         // First what was done elsewhere (pinned list cards, the Android widget, reminders
         // already shown as notifications), so it isn't shown or done twice.
         self.pinned_tick(ctx, now);
@@ -5229,6 +5358,13 @@ impl eframe::App for TodoApp {
         // While the companion runs, it shows the notes (they stay up after this window closes).
         if !(self.store.settings.companion && self.companion_running) {
             notes_ui::show_windows(ctx, &self.notes);
+        } else if notes::SUPPORTED {
+            // A note made here opens in the companion: save it now and have it come to the front.
+            let mut s = notes_ui::lock(&self.notes);
+            if let Some(id) = s.take_created() {
+                s.save_if_due(true);
+                companion::request_focus_note(id);
+            }
         }
         if notes::AVAILABLE && notes_ui::lock(&self.notes).take_backup_pending() {
             self.backup_pending = true;
@@ -5241,6 +5377,7 @@ impl eframe::App for TodoApp {
         self.whats_new_dialog(ctx);
         self.get_apps_dialog(ctx);
         self.keep_help_dialog(ctx);
+        self.ms_notes_help_dialog(ctx);
         self.hub_guide_dialog(ctx);
         self.account_dialog(ctx);
         self.ms_import_dialog(ctx);

@@ -38,8 +38,11 @@ pub struct Shared {
     /// position it's given changes, so we keep handing it the same one and let the user
     /// drag freely; the live position is saved separately.
     spawn: HashMap<Uuid, (Option<Pos2>, Vec2)>,
-    /// A just-created note whose text box should get the keyboard.
+    /// A just-created note whose text box should get the keyboard (and whose window
+    /// comes to the front).
     focus: Option<Uuid>,
+    /// A note made by `new_note`, for `take_created`.
+    created: Option<Uuid>,
     /// Notes changed since the last automatic backup.
     backup_pending: bool,
     /// When `notes.json` was last written or read by this process: another RustDo process
@@ -96,6 +99,7 @@ impl Shared {
             confirm_delete: None,
             spawn: HashMap::new(),
             focus: None,
+            created: None,
             backup_pending: false,
             file_stamp: None,
             cards: HashMap::new(),
@@ -229,8 +233,22 @@ impl Shared {
     pub fn new_note(&mut self, near: Option<[f32; 2]>) -> Uuid {
         let id = self.notes.add(now(), near);
         self.focus = Some(id);
+        self.created = Some(id);
         self.changed();
         id
+    }
+
+    /// A note made here since this was last asked (the main window tells the companion,
+    /// which shows the note windows, to bring it to the front).
+    pub fn take_created(&mut self) -> Option<Uuid> {
+        self.created.take()
+    }
+
+    /// Brings a note's window to the front, with the cursor in it.
+    pub fn focus_note(&mut self, id: Uuid) {
+        if self.notes.get(id).is_some() {
+            self.focus = Some(id);
+        }
     }
 
     pub fn set_open(&mut self, id: Uuid, open: bool) {
@@ -461,7 +479,8 @@ fn viewport_id(id: Uuid) -> ViewportId {
 
 /// Called every frame by the main window: keeps one window per open note.
 pub fn show_windows(ctx: &egui::Context, shared: &SharedNotes) {
-    if !notes::SUPPORTED {
+    // On a wall in the RustDo window instead (Settings), or no desktop windows at all.
+    if !notes::SUPPORTED || notes::wall() {
         return;
     }
     // Build the window descriptions under the lock, then release it: the windows' own
@@ -477,11 +496,13 @@ pub fn show_windows(ctx: &egui::Context, shared: &SharedNotes) {
             .map(|n| {
                 let (pos, size) =
                     *spawn.entry(n.id).or_insert_with(|| (n.pos.map(Pos2::from), Vec2::from(n.size)));
+                // Folded: just the title bar.
+                let (size, min_h) = if n.collapsed { (Vec2::new(size.x, HEADER_H), HEADER_H) } else { (size, 120.0) };
                 let mut b = ViewportBuilder::default()
                     .with_title(format!("{} - {}", n.title(), tr("Sticky note")))
                     .with_app_id("rustdo")
                     .with_inner_size(size)
-                    .with_min_inner_size([160.0, 120.0])
+                    .with_min_inner_size([160.0, min_h])
                     .with_decorations(false)
                     .with_taskbar(false)
                     .with_window_level(if n.on_top {
@@ -574,7 +595,7 @@ fn note_window(ctx: &egui::Context, shared: &SharedNotes, id: Uuid) {
                 moved = true;
             }
         }
-        if let Some(r) = inner {
+        if let Some(r) = inner.filter(|_| !note.collapsed) {
             let size = [r.width(), r.height()];
             if (note.size[0] - size[0]).abs() > 0.5 || (note.size[1] - size[1]).abs() > 0.5 {
                 note.size = size;
@@ -597,6 +618,10 @@ fn note_window(ctx: &egui::Context, shared: &SharedNotes, id: Uuid) {
     let mut edited = note.clone();
     let confirming = s.confirm_delete == Some(id);
     let focus_text = s.focus == Some(id);
+    if focus_text {
+        // A new note: its window comes to the front (it may have opened behind RustDo's).
+        ctx.send_viewport_cmd(ViewportCommand::Focus);
+    }
 
     egui::CentralPanel::default().frame(egui::Frame::NONE.fill(bg)).show(ctx, |ui| {
         // Readable widgets on any note colour: cursor, selection and buttons follow the ink.
@@ -623,12 +648,30 @@ fn note_window(ctx: &egui::Context, shared: &SharedNotes, id: Uuid) {
         if drag.drag_started() {
             ctx.send_viewport_cmd(ViewportCommand::StartDrag);
         }
+        // Double-click the title bar to fold the window up to it (or open it again).
+        if drag.double_clicked() {
+            action = NoteAction::Fold;
+        }
         let mut bar_ui = ui.new_child(
             UiBuilder::new()
                 .max_rect(bar.shrink2(Vec2::new(4.0, 2.0)))
                 .layout(Layout::left_to_right(Align::Center)),
         );
-        if !is_card && bar_ui.add(egui::Button::new(RichText::new("+").size(18.0).color(ink)).frame(false)).on_hover_text(tr("New note")).clicked() {
+        // ▾ / ▸: fold up to the title bar.
+        {
+            let (r, fold) = bar_ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
+            let fold = fold.on_hover_text(if edited.collapsed { tr("Unfold") } else { tr("Fold up to the title bar") });
+            let old = bar_ui.visuals().widgets.inactive.fg_stroke.color;
+            bar_ui.visuals_mut().widgets.inactive.fg_stroke.color = bar_ink;
+            bar_ui.visuals_mut().widgets.hovered.fg_stroke.color = bar_ink;
+            let icon = fold.clone().with_new_rect(r.shrink(3.0));
+            egui::collapsing_header::paint_default_icon(&mut bar_ui, if edited.collapsed { 0.0 } else { 1.0 }, &icon);
+            bar_ui.visuals_mut().widgets.inactive.fg_stroke.color = old;
+            if fold.clicked() {
+                action = NoteAction::Fold;
+            }
+        }
+        if !is_card && !edited.collapsed && bar_ui.add(egui::Button::new(RichText::new("+").size(18.0).color(ink)).frame(false)).on_hover_text(tr("New note")).clicked() {
             action = NoteAction::New;
         }
         bar_ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -652,8 +695,17 @@ fn note_window(ctx: &egui::Context, shared: &SharedNotes, id: Uuid) {
             }
             if is_card {
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| card_title(ui, card.as_ref(), bar_ink, 15.0));
+            } else if edited.collapsed {
+                // Folded: the note's first line, so you know which it is.
+                let title = edited.title().to_string();
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.add(egui::Label::new(RichText::new(title).color(bar_ink).strong()).truncate().selectable(false));
+                });
             }
         });
+        if edited.collapsed {
+            return;
+        }
 
         // The text.
         let body = egui::Rect::from_min_max(full.min + Vec2::new(0.0, HEADER_H), full.max);
@@ -759,6 +811,17 @@ fn note_window(ctx: &egui::Context, shared: &SharedNotes, id: Uuid) {
         }
         // Only offered in the main window (it makes the task); not in a note window.
         NoteAction::ToTask => {}
+        NoteAction::Fold => {
+            let n = &mut s.notes.notes[index];
+            n.collapsed = !n.collapsed;
+            let size = if n.collapsed { Vec2::new(n.size[0], HEADER_H) } else { Vec2::from(n.size) };
+            // The window description picks the new size up (and egui resizes the window).
+            if let Some(spawned) = s.spawn.get_mut(&id) {
+                spawned.1 = size;
+            }
+            s.changed();
+            s.save_if_due(true);
+        }
     }
     s.save_if_due(false);
     if s.dirty {
@@ -778,6 +841,8 @@ enum NoteAction {
     Archive,
     /// Make a task from the note (the main window only).
     ToTask,
+    /// Fold the window up to its title bar, or open it again.
+    Fold,
 }
 
 /// The 🎨 menu: note colour, text colour and size, keep on top, delete.
@@ -1051,7 +1116,7 @@ fn page_header(ui: &mut egui::Ui, phone: bool, can_tidy: bool, page_action: &mut
 pub fn notes_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction {
     // Test hook (debug builds only): show the web wall in the desktop app.
     let test_wall = cfg!(debug_assertions) && std::env::var_os("RUSTDO_TEST_WALL").is_some();
-    if notes::WALL || test_wall {
+    if notes::wall() || test_wall {
         return wall_page(ui, shared, phone);
     }
     let mut page_action = PageAction::None;
@@ -1064,11 +1129,9 @@ pub fn notes_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageA
         s.new_note(near);
     }
     ui.label(
-        RichText::new(
-            "Notes sit on your desktop as their own little windows while RustDo is running. \
-             They stay on this computer: never synced or shared. They're included in RustDo's \
-             daily backups, and “Back up notes…” saves them to a file of your own.",
-        )
+        RichText::new(tr(
+            "Notes sit on your desktop as their own little windows while RustDo is running. With Sync my devices they reach your other devices too. They're included in RustDo's daily backups, and “Back up notes…” saves them to a file of your own.",
+        ))
         .weak(),
     );
     if let Some(w) = &s.warning {
@@ -1205,7 +1268,13 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
         let near = s.notes.notes.last().and_then(|n| n.pos);
         s.new_note(near.or(Some([-16.0, -16.0])));
     }
-    let kept = if cfg!(target_os = "android") { tr("on this phone") } else { tr("in this browser") };
+    let kept = if cfg!(target_os = "android") {
+        tr("on this phone")
+    } else if notes::SUPPORTED {
+        tr("on this computer")
+    } else {
+        tr("in this browser")
+    };
     let hint = if narrow {
         trf("Notes are kept {kept} and included in your backups.", &[("kept", &kept)])
     } else {
@@ -1292,7 +1361,30 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
                         notes::Group::Other => tr("Other notes").to_string(),
                     };
                     ui.add_space(4.0);
-                    ui.label(RichText::new(title).strong().weak());
+                    // Tap a heading to fold its notes away (or show them again).
+                    let key = group.key();
+                    let folded = s.notes.collapsed_groups.contains(&key);
+                    let label = if folded { format!("{title}  ({})", ids.len()) } else { title };
+                    let row = ui
+                        .horizontal(|ui| {
+                            let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+                            let icon = ui.interact(r, Id::new(("group_icon", &key)), Sense::hover());
+                            egui::collapsing_header::paint_default_icon(ui, if folded { 0.0 } else { 1.0 }, &icon);
+                            ui.add(egui::Label::new(RichText::new(label).strong().weak()).selectable(false));
+                        })
+                        .response;
+                    let row = ui.interact(row.rect, Id::new(("group_heading", &key)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+                    if row.clicked() {
+                        if folded {
+                            s.notes.collapsed_groups.retain(|k| *k != key);
+                        } else {
+                            s.notes.collapsed_groups.push(key);
+                        }
+                        s.changed();
+                    }
+                    if folded {
+                        continue;
+                    }
                 }
                 for id in ids {
                     let Shared { notes, confirm_delete, focus, cards, card_actions, .. } = &mut *s;
