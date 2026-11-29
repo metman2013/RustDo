@@ -3,6 +3,17 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.5.4 - 2026-11-29
+
+### Nouveautés
+- Windows et Linux : choisissez où vivent les pense-bêtes (Paramètres › Apparence › Pense-bêtes) : sur le bureau, chacun dans sa fenêtre, ou sur un mur dans la fenêtre RustDo, comme dans l'application web.
+- Repliez une fenêtre de pense-bête ou de liste épinglée sur sa barre de titre avec le ▾ dans son coin (ou d'un double-clic sur la barre de titre) ; ▸ la rouvre. Sur le téléphone et le web, touchez un titre comme 📍 Épinglées ou une section pour replier ses notes.
+- L'import depuis Microsoft Pense-bêtes commence maintenant par un petit guide : comment s'assurer que vos notes sont sur le PC, si Pense-bêtes a été trouvé, l'import depuis un autre PC et ce qui est repris.
+
+### Corrections
+- Windows : un nouveau pense-bête créé dans la fenêtre RustDo s'ouvrait derrière elle. Il passe maintenant au premier plan, prêt pour la saisie.
+- Les notes créées sur vos autres appareils ne s'ouvrent plus toutes en même temps en fenêtres : quand beaucoup arrivent ensemble (comme un import Google Keep sur votre téléphone), elles restent masquées et RustDo vous dit combien sont arrivées. Désactivez « Ouvrir les notes créées sur mes autres appareils » pour toutes les garder masquées.
+
 ## 0.5.3 - 2026-11-29
 
 ### Améliorations

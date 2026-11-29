@@ -193,6 +193,13 @@ pub struct Settings {
     /// The "RustDo keeps running in the tray" message was shown when closing the window.
     #[serde(default)]
     pub close_hint_seen: bool,
+    /// Desktop: sticky notes on a wall in the RustDo window instead of their own windows.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub notes_wall: bool,
+    /// Desktop: a sticky note made on another device opens here as its own window (a
+    /// few at a time; a whole batch, like an import, stays hidden).
+    #[serde(default = "yes")]
+    pub open_synced_notes: bool,
     /// Windows: the version an automatic update last tried to install. If RustDo starts
     /// again still older than that, the update didn't finish, so don't retry it on its own
     /// (that would close RustDo at every start); offer "Update & restart" instead.
@@ -235,6 +242,8 @@ impl Default for Settings {
             companion_autostart: true,
             background_reminders: true,
             close_hint_seen: false,
+            notes_wall: false,
+            open_synced_notes: true,
             language: crate::i18n::Language::Automatic,
             background: crate::backgrounds::Background::None,
             background_dim: default_dim(),

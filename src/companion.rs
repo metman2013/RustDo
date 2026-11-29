@@ -561,6 +561,8 @@ mod process {
                 self.poll(ctx);
             }
             if self.full() {
+                // Notes on a wall in the RustDo window (Settings): no note windows here.
+                crate::notes::set_wall_on_desktop(self.settings.notes_wall);
                 self.pinned_tick(ctx);
                 notes_ui::show_windows(ctx, &self.notes);
             }

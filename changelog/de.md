@@ -3,6 +3,17 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.5.4 - 2026-11-29
+
+### Neu
+- Windows und Linux: Wähle, wo Haftnotizen erscheinen (Einstellungen › Darstellung › Haftnotizen): auf dem Desktop, jede in einem eigenen Fenster, oder an einer Wand im RustDo-Fenster, wie in der Web-App.
+- Klappe ein Haftnotiz- oder angeheftetes Listenfenster mit dem ▾ in der Ecke auf die Titelleiste zusammen (oder doppelklicke auf die Titelleiste); ▸ klappt es wieder auf. Auf dem Handy und im Web tippst du auf eine Überschrift wie 📍 Angeheftet oder einen Bereich, um dessen Notizen einzuklappen.
+- Der Import aus Microsoft Kurznotizen beginnt jetzt mit einer kurzen Anleitung: wie deine Notizen auf den PC kommen, ob Kurznotizen gefunden wurde, Import von einem anderen PC und was übernommen wird.
+
+### Behoben
+- Windows: Eine neue Haftnotiz aus dem RustDo-Fenster öffnete sich dahinter. Jetzt kommt sie nach vorn, bereit zum Tippen.
+- Notizen von deinen anderen Geräten öffnen sich nicht mehr alle auf einmal als Fenster: Kommen viele zusammen (etwa ein Google-Notizen-Import auf dem Handy), bleiben sie verborgen und RustDo sagt dir, wie viele es sind. Schalte „Notizen von meinen anderen Geräten öffnen“ aus, damit alle verborgen bleiben.
+
 ## 0.5.3 - 2026-11-29
 
 ### Verbessert

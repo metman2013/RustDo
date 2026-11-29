@@ -622,7 +622,7 @@ impl TodoApp {
 
     /// Whether a list has a card showing (on the desktop, or on the wall).
     fn list_card_showing(&self, list: Uuid) -> bool {
-        notes_ui::lock(&self.notes).notes.card_for(list).is_some_and(|n| !n.archived && (n.open || notes::WALL))
+        notes_ui::lock(&self.notes).notes.card_for(list).is_some_and(|n| !n.archived && (n.open || notes::wall()))
     }
 
     /// 📌: pins a list (or shows its hidden card), or unpins it.
@@ -633,7 +633,7 @@ impl TodoApp {
             self.notify(trf("Unpinned “{list}”.", &[("list", &name)]));
         } else {
             notes_ui::pin_list(&self.notes, list, &name);
-            self.notify(if notes::WALL {
+            self.notify(if notes::wall() {
                 trf("Pinned “{list}” to your sticky notes.", &[("list", &name)])
             } else {
                 trf("Pinned “{list}” to your desktop.", &[("list", &name)])
@@ -1211,6 +1211,43 @@ impl TodoApp {
                 .weak()
                 .small(),
             );
+        }
+        // Desktop: sticky notes as their own windows, or on a wall in this window.
+        if notes::SUPPORTED {
+            ui.separator();
+            ui.label(RichText::new(tr("Sticky notes")).strong());
+            let mut wall = self.store.settings.notes_wall;
+            let a = ui.radio_value(&mut wall, false, tr("On the desktop, each in its own window"));
+            let b = ui.radio_value(&mut wall, true, tr("On a wall in the RustDo window (like the web app)"));
+            if a.changed() || b.changed() {
+                self.store.settings.notes_wall = wall;
+                notes::set_wall_on_desktop(wall);
+                if wall {
+                    // Places on the screen mean little on the wall: the notes are laid out
+                    // there afresh, side by side (and stay where you put them from then on).
+                    let mut s = notes_ui::lock(&self.notes);
+                    for n in &mut s.notes.notes {
+                        n.pos = None;
+                    }
+                    s.changed();
+                }
+                self.dirty = true;
+            }
+            ui.label(
+                RichText::new(tr("On the wall, notes stay inside RustDo and don't float over other windows. Either way they're the same notes, synced and backed up."))
+                    .weak()
+                    .small(),
+            );
+            if !wall {
+                if ui.checkbox(&mut self.store.settings.open_synced_notes, tr("Open notes made on my other devices")).changed() {
+                    self.dirty = true;
+                }
+                ui.label(
+                    RichText::new(tr("A few at a time: when many arrive at once (like an import on your phone), they stay hidden, and you can show the ones you want from the Sticky notes page."))
+                        .weak()
+                        .small(),
+                );
+            }
         }
     }
 
@@ -2166,6 +2203,18 @@ impl TodoApp {
                         if joining {
                             self.account_dialog = None;
                             self.notify(tr("Sync is on. This device now has your lists and notes."));
+                        } else if applied.notes_hidden > 0 && notes::SUPPORTED && !notes::wall() {
+                            // A batch of new notes (say, an import on the phone) didn't open
+                            // as windows: say where they are.
+                            self.notify(format!(
+                                "{} {}",
+                                plural(
+                                    applied.notes_hidden,
+                                    "{n} new sticky note came from your other devices.",
+                                    "{n} new sticky notes came from your other devices."
+                                ),
+                                tr("Show the ones you want from the Sticky notes page.")
+                            ));
                         }
                     }
                     Err(e) => {
@@ -3960,12 +4009,14 @@ impl TodoApp {
                         (tr("STICKY NOTES"), tr("Sticky notes, kept on this phone"))
                     } else if notes::WALL {
                         (tr("STICKY NOTES"), tr("A wall of sticky notes, kept in this browser"))
+                    } else if notes::wall() {
+                        (tr("STICKY NOTES"), tr("A wall of sticky notes, kept on this computer"))
                     } else {
                         (tr("DESKTOP NOTES"), tr("Notes on your desktop, kept on this computer"))
                     };
                     ui.label(RichText::new(heading).small().weak());
                     // Desktop: notes showing; web: all of them (they're all on the wall).
-                    let shown = notes_ui::lock(&self.notes).notes.notes.iter().filter(|n| !n.archived && (n.open || notes::WALL)).count();
+                    let shown = notes_ui::lock(&self.notes).notes.notes.iter().filter(|n| !n.archived && (n.open || notes::wall())).count();
                     if nav_row(ui, self.notes_page, "📝", tr("Sticky notes"), shown)
                         .on_hover_text(tip)
                         .clicked()
@@ -4179,7 +4230,7 @@ impl TodoApp {
                     let pin = egui::Button::new(RichText::new("📌").size(if narrow { 20.0 } else { 16.0 }))
                         .selected(pinned)
                         .min_size(Vec2::splat(if touch { 44.0 } else if narrow { 32.0 } else { 0.0 }));
-                    let tip = match (pinned, notes::WALL) {
+                    let tip = match (pinned, notes::wall()) {
                         (true, _) => tr("Unpin this list"),
                         (false, true) => tr("Pin this list to your sticky notes"),
                         (false, false) => tr("Pin this list to your desktop"),
@@ -5167,6 +5218,7 @@ impl eframe::App for TodoApp {
         if ctx.cumulative_pass_nr() == 0 {
             log::info!(target: "rustdo", "first frame");
         }
+        notes::set_wall_on_desktop(self.store.settings.notes_wall);
         // First what was done elsewhere (pinned list cards, the Android widget, reminders
         // already shown as notifications), so it isn't shown or done twice.
         self.pinned_tick(ctx, now);

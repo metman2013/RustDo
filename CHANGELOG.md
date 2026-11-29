@@ -10,6 +10,17 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.5.4 - 2026-11-29
+
+### New
+- Windows and Linux: choose where sticky notes live (Settings › Appearance › Sticky notes): on the desktop, each in its own window, or on a wall in the RustDo window, like the web app.
+- Fold a sticky note or pinned list window up to its title bar with the ▾ in its corner (or double-click the title bar); ▸ opens it again. On the phone and the web, tap a heading such as 📍 Pinned or a section to fold its notes away.
+- Import from Microsoft Sticky Notes now starts with a short guide: how to make sure your notes are on the PC, whether Sticky Notes was found, importing from another PC, and what comes across.
+
+### Fixed
+- Windows: a new sticky note made in the RustDo window opened behind it. It now comes to the front, ready to type in.
+- Notes made on your other devices no longer all open as windows at once: when many arrive together (like a Google Keep import on your phone), they stay hidden and RustDo tells you how many came. Turn off "Open notes made on my other devices" to keep them all hidden.
+
 ## 0.5.3 - 2026-11-29
 
 ### Improved
