@@ -3,6 +3,11 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.5.3 - 2026-11-29
+
+### Mejoras
+- Teléfonos y tabletas (aplicación Android y aplicación web): al deslizar rápido, la lista sigue desplazándose y frena poco a poco, en lugar de pararse en cuanto levantas el dedo. Las listas largas y la columna de notas rápidas se recorren mucho más rápido.
+
 ## 0.5.2 - 2026-11-28
 
 ### Novedades

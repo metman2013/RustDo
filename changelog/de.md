@@ -3,6 +3,11 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.5.3 - 2026-11-29
+
+### Verbessert
+- Handys und Tablets (Android-App und Web-App): Nach einem Wischen scrollt die Liste weiter und wird langsam ausgebremst, statt sofort stehen zu bleiben, wenn du den Finger hebst. Lange Listen und die Haftnotizen-Spalte sind so viel schneller durchgeblättert.
+
 ## 0.5.2 - 2026-11-28
 
 ### Neu

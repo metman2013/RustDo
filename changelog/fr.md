@@ -3,6 +3,11 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.5.3 - 2026-11-29
+
+### Améliorations
+- Téléphones et tablettes (application Android et application web) : après un geste rapide, la liste continue de défiler et ralentit progressivement, au lieu de s'arrêter dès que vous levez le doigt. Les longues listes et la colonne de pense-bêtes se parcourent bien plus vite.
+
 ## 0.5.2 - 2026-11-28
 
 ### Nouveautés

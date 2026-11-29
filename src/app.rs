@@ -293,6 +293,9 @@ pub struct TodoApp {
     /// Android: waiting for the system file picker (imports and backups).
     #[cfg(target_os = "android")]
     picking_file: bool,
+    /// A lifted finger's PointerGone, held back one frame so scrolling keeps its fling
+    /// (see `hold_back_pointer_gone`).
+    held_pointer_gone: bool,
     /// Notes changes up to here are already known to the account sync.
     account_notes_seen: Option<Instant>,
     /// The "What's new" dialog: the releases to describe, newest first.
@@ -450,6 +453,7 @@ impl TodoApp {
             photo_picker: None,
             #[cfg(target_os = "android")]
             picking_file: false,
+            held_pointer_gone: false,
             bg_style: None,
             account_notes_seen: None,
             whats_new,
@@ -5069,9 +5073,13 @@ impl eframe::App for TodoApp {
     }
 
     /// Android: keep the font atlas small enough for 16-bit texture coordinates.
-    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+    /// Touch: scrolling keeps going after a flick (see `hold_back_pointer_gone`).
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         if cfg!(target_os = "android") {
             raw_input.max_texture_side = capped_texture_side(raw_input.max_texture_side);
+        }
+        if hold_back_pointer_gone(&mut raw_input.events, &mut self.held_pointer_gone) {
+            ctx.request_repaint();
         }
     }
 
@@ -5963,6 +5971,32 @@ fn android_diagnostic_report() -> String {
     out
 }
 
+/// Flick scrolling on touch screens. When a finger lifts, egui-winit (Android) and eframe's
+/// web backend send the release and `PointerGone` in the same frame; `PointerGone` clears
+/// the pointer's movement history, so the release velocity comes out as zero and scroll
+/// areas stop dead instead of gliding on. Here the `PointerGone` that follows a release is
+/// held back to the next frame (dropped if a new press comes first). Returns whether one
+/// was held back (the caller asks for that next frame).
+fn hold_back_pointer_gone(events: &mut Vec<egui::Event>, held: &mut bool) -> bool {
+    let pressed = events.iter().any(|e| matches!(e, egui::Event::PointerButton { pressed: true, .. }));
+    if std::mem::take(held) && !pressed {
+        events.insert(0, egui::Event::PointerGone);
+    }
+    let Some(release) = events.iter().position(|e| matches!(e, egui::Event::PointerButton { pressed: false, .. })) else {
+        return false;
+    };
+    let Some(gone) = events.iter().skip(release + 1).position(|e| matches!(e, egui::Event::PointerGone)) else {
+        return false;
+    };
+    // Only when nothing presses again after the release in this frame.
+    if events.iter().skip(release + 1).any(|e| matches!(e, egui::Event::PointerButton { pressed: true, .. })) {
+        return false;
+    }
+    events.remove(release + 1 + gone);
+    *held = true;
+    true
+}
+
 /// A task's subtasks under its row in the list: tick them off, or add more.
 fn subtask_rows(ui: &mut egui::Ui, t: &Task, input: &mut String, actions: &mut Vec<Action>) {
     let vis = ui.visuals().clone();
@@ -6040,6 +6074,100 @@ fn subtask_rows(ui: &mut egui::Ui, t: &Task, input: &mut String, actions: &mut V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A flick on a scroll area at 60 frames a second, with the release and PointerGone in
+    /// the same frame as the backends send them. Returns how far it scrolled after the
+    /// finger lifted.
+    fn glide_after_flick(fix: bool) -> f32 {
+        let ctx = egui::Context::default();
+        let mut held = false;
+        let mut offset = 0.0;
+        let mut at_release = 0.0;
+        let frames: Vec<Vec<egui::Event>> = {
+            let button = |pressed, y: f32| egui::Event::PointerButton {
+                pos: Pos2::new(100.0, y),
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            // A few frames first: the scroll area has to exist before the finger lands.
+            let mut f = vec![vec![], vec![], vec![egui::Event::PointerMoved(Pos2::new(100.0, 500.0)), button(true, 500.0)]];
+            for i in 1..=10 {
+                f.push(vec![egui::Event::PointerMoved(Pos2::new(100.0, 500.0 - 30.0 * i as f32))]);
+            }
+            f.push(vec![button(false, 200.0), egui::Event::PointerGone]);
+            f.extend((0..30).map(|_| vec![]));
+            f
+        };
+        for (n, mut events) in frames.into_iter().enumerate() {
+            if fix {
+                hold_back_pointer_gone(&mut events, &mut held);
+            }
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 600.0))),
+                time: Some(n as f64 / 60.0),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let out = egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
+                        for i in 0..200 {
+                            ui.add(egui::Label::new(format!("Row {i}")).selectable(false));
+                        }
+                    });
+                    offset = out.state.offset.y;
+                });
+            });
+            if n == 13 {
+                at_release = offset;
+            }
+        }
+        offset - at_release
+    }
+
+    #[test]
+    fn a_flick_keeps_scrolling_after_the_finger_lifts() {
+        let without = glide_after_flick(false);
+        let with = glide_after_flick(true);
+        assert!(without < 1.0, "egui alone stops dead: {without}");
+        assert!(with > 50.0, "with the fix it glides on: {with}");
+    }
+
+    #[test]
+    fn a_lifted_finger_keeps_its_velocity_for_one_frame() {
+        let button = |pressed| egui::Event::PointerButton {
+            pos: Pos2::ZERO,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let release = || button(false);
+        let press = || button(true);
+        let is_gone = |e: &egui::Event| matches!(e, egui::Event::PointerGone);
+        let mut held = false;
+
+        // The release frame: PointerGone is held back.
+        let mut frame = vec![release(), egui::Event::PointerGone];
+        assert!(hold_back_pointer_gone(&mut frame, &mut held));
+        assert!(!frame.iter().any(is_gone) && held);
+        // Next frame: it arrives, first.
+        let mut frame = vec![];
+        assert!(!hold_back_pointer_gone(&mut frame, &mut held));
+        assert!(is_gone(&frame[0]) && !held);
+
+        // A new touch before then: the held-back one is dropped.
+        let mut frame = vec![release(), egui::Event::PointerGone];
+        hold_back_pointer_gone(&mut frame, &mut held);
+        let mut frame = vec![press()];
+        hold_back_pointer_gone(&mut frame, &mut held);
+        assert!(!frame.iter().any(is_gone) && !held);
+
+        // A mouse leaving the window (no release): untouched.
+        let mut frame = vec![egui::Event::PointerGone];
+        assert!(!hold_back_pointer_gone(&mut frame, &mut held));
+        assert!(is_gone(&frame[0]));
+    }
 
     /// Rounds to the nearest 16-bit float (11 significant bits), as a `mediump` GPU does.
     fn to_f16(x: f32) -> f32 {
