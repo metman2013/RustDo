@@ -3,11 +3,21 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.5.6 - 2026-11-29
+
+### Nouveautés
+- Windows et Linux : vos pense-bêtes sont désormais sur un mur dans la fenêtre RustDo, comme dans l'application web, avec repli, sections et notes épinglées. Pour garder une note sur votre bureau dans sa propre fenêtre, cliquez sur son 🖥 ; un nouveau clic (ou fermer la fenêtre) l'en retire. Les notes ne vont jamais sur le bureau d'elles-mêmes : ni les nouvelles, ni les importées, ni celles de vos autres appareils. Les notes qui étaient sur votre bureau y restent, à leur place.
+- Pense-bêtes › Plus › Tout retirer du bureau ferme toutes les fenêtres de notes d'un coup.
+
+### Corrections
+- Sur le mur, le bouton de suppression d'une note (ou un autre bouton) demandait parfois un second clic ou agissait sur la note voisine.
+- Une nouvelle note sur le mur pouvait apparaître sous les notes épinglées. La note que vous venez de créer ou de cliquer est maintenant toujours au-dessus.
+
 ## 0.5.5 - 2026-11-29
 
 ### Nouveautés
 - Android, web et Linux : Importer depuis Microsoft Pense-bêtes (Pense-bêtes › Plus). Pense-bêtes garde ses notes sur un PC Windows, donc un court guide explique les deux façons : importer dans RustDo sur ce PC et laisser Synchroniser mes appareils les apporter, ou copier son fichier de notes (plum.sqlite) sur cet appareil et le choisir.
-- Repliez aussi les notes sur le mur (l'application web et le mur dans la fenêtre RustDo) : le ▾ de la barre du haut d'une note, ou un double-clic sur la barre, la replie sur sa première ligne. Cela marche aussi pour les listes épinglées.
+- Repliez aussi les notes sur le mur (l'application web et le mur dans la fenêtre RustDo) : la flèche à gauche de la barre du haut d'une note, ou un double-clic sur la barre, la replie sur sa première ligne. Cela marche aussi pour les listes épinglées.
 
 ### Corrections
 - Après un import sur le mur, le message ne vous demande plus d'afficher des notes déjà visibles.
@@ -16,7 +26,7 @@ traduites. Les versions absentes ici s'affichent en anglais.
 
 ### Nouveautés
 - Windows et Linux : choisissez où vivent les pense-bêtes (Paramètres › Apparence › Pense-bêtes) : sur le bureau, chacun dans sa fenêtre, ou sur un mur dans la fenêtre RustDo, comme dans l'application web.
-- Repliez une fenêtre de pense-bête ou de liste épinglée sur sa barre de titre avec le ▾ dans son coin (ou d'un double-clic sur la barre de titre) ; ▸ la rouvre. Sur le téléphone et le web, touchez un titre comme 📍 Épinglées ou une section pour replier ses notes.
+- Repliez une fenêtre de pense-bête ou de liste épinglée sur sa barre de titre avec la flèche à gauche de sa barre de titre (ou d'un double-clic sur la barre de titre) ; la flèche la rouvre. Sur le téléphone et le web, touchez un titre comme 📍 Épinglées ou une section pour replier ses notes.
 - L'import depuis Microsoft Pense-bêtes commence maintenant par un petit guide : comment s'assurer que vos notes sont sur le PC, si Pense-bêtes a été trouvé, l'import depuis un autre PC et ce qui est repris.
 
 ### Corrections

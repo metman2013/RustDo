@@ -3,11 +3,21 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.5.6 - 2026-11-29
+
+### Novedades
+- Windows y Linux: tus notas rápidas viven ahora en un muro en la ventana de RustDo, como en la app web, con plegado, secciones y notas fijadas. Para tener una nota en tu escritorio como ventana propia, haz clic en su 🖥; otro clic (o cerrar la ventana) la quita. Las notas nunca van al escritorio por sí solas: ni las nuevas, ni las importadas, ni las de tus otros dispositivos. Las notas que estaban en tu escritorio siguen ahí, donde estaban.
+- Notas rápidas › Más › Quitar todas del escritorio cierra todas las ventanas de notas a la vez.
+
+### Correcciones
+- En el muro, el botón de borrar de una nota (u otro botón) a veces necesitaba un segundo clic o actuaba sobre la nota de al lado.
+- Una nota nueva en el muro podía quedar debajo de las notas fijadas. La nota que acabas de crear o de tocar queda ahora siempre encima.
+
 ## 0.5.5 - 2026-11-29
 
 ### Novedades
 - Android, web y Linux: Importar de Microsoft Sticky Notes (Notas rápidas › Más). Sticky Notes guarda sus notas en un PC con Windows, así que una breve guía explica las dos formas: importar en RustDo en ese PC y dejar que Sincronizar mis dispositivos las traiga, o copiar su archivo de notas (plum.sqlite) a este dispositivo y elegirlo.
-- Pliega notas también en el muro (la app web y el muro en la ventana de RustDo): el ▾ de la barra superior de una nota, o un doble clic en la barra, la pliega hasta su primera línea. También funciona con las listas fijadas.
+- Pliega notas también en el muro (la app web y el muro en la ventana de RustDo): la flecha a la izquierda de la barra superior de una nota, o un doble clic en la barra, la pliega hasta su primera línea. También funciona con las listas fijadas.
 
 ### Correcciones
 - Tras importar en el muro, el mensaje ya no te pide mostrar notas que ya se ven.
@@ -16,7 +26,7 @@ traducidas. Las versiones que falten aquí aparecen en inglés.
 
 ### Novedades
 - Windows y Linux: elige dónde viven las notas rápidas (Configuración › Apariencia › Notas rápidas): en el escritorio, cada una en su ventana, o en un muro dentro de la ventana de RustDo, como en la aplicación web.
-- Pliega una ventana de nota rápida o de lista fijada hasta su barra de título con el ▾ de la esquina (o con doble clic en la barra de título); ▸ la vuelve a abrir. En el teléfono y en la web, toca un encabezado como 📍 Fijadas o una sección para plegar sus notas.
+- Pliega una ventana de nota rápida o de lista fijada hasta su barra de título con la flecha a la izquierda de su barra de título (o con doble clic en la barra de título); la flecha la vuelve a abrir. En el teléfono y en la web, toca un encabezado como 📍 Fijadas o una sección para plegar sus notas.
 - Importar de Microsoft Sticky Notes ahora empieza con una guía breve: cómo asegurarte de que tus notas están en el PC, si se encontró Sticky Notes, importar desde otro PC y qué se trae.
 
 ### Correcciones

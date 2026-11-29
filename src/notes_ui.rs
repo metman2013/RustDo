@@ -38,10 +38,11 @@ pub struct Shared {
     /// position it's given changes, so we keep handing it the same one and let the user
     /// drag freely; the live position is saved separately.
     spawn: HashMap<Uuid, (Option<Pos2>, Vec2)>,
-    /// A just-created note whose text box should get the keyboard (and whose window
-    /// comes to the front).
+    /// A just-created note on the wall whose text box should get the keyboard.
     focus: Option<Uuid>,
-    /// A note made by `new_note`, for `take_created`.
+    /// A desktop window to bring to the front, with the cursor in it.
+    window_focus: Option<Uuid>,
+    /// A note just put on the desktop from the wall, for `take_created`.
     created: Option<Uuid>,
     /// Notes changed since the last automatic backup.
     backup_pending: bool,
@@ -99,6 +100,7 @@ impl Shared {
             confirm_delete: None,
             spawn: HashMap::new(),
             focus: None,
+            window_focus: None,
             created: None,
             backup_pending: false,
             file_stamp: None,
@@ -135,6 +137,17 @@ impl Shared {
         }
         self.file_stamp = stamp;
         true
+    }
+
+    /// Desktop, once (0.5.6): the notes move onto the wall in the RustDo window, and
+    /// windows keep their places on screen. Called every frame by the main window and the
+    /// companion, as either may be the first to see an older notes file.
+    pub fn move_to_wall_once(&mut self, was_wall: bool) {
+        if notes::SUPPORTED && !self.notes.wall_layout && self.notes.move_to_wall(was_wall) {
+            self.spawn.clear();
+            self.changed();
+            self.save_if_due(true);
+        }
     }
 
     /// Shows or hides every note (the tray menu).
@@ -230,16 +243,49 @@ impl Shared {
         }
     }
 
+    /// A new note on the wall, ready to type in.
     pub fn new_note(&mut self, near: Option<[f32; 2]>) -> Uuid {
         let id = self.notes.add(now(), near);
         self.focus = Some(id);
-        self.created = Some(id);
         self.changed();
         id
     }
 
-    /// A note made here since this was last asked (the main window tells the companion,
-    /// which shows the note windows, to bring it to the front).
+    /// A new note on the desktop (its window's "+", or the tray), cascading from `near`
+    /// (a window's place on screen). It's on the wall too.
+    pub fn new_desktop_note(&mut self, near: Option<[f32; 2]>) -> Uuid {
+        let id = self.notes.add(now(), None);
+        if let Some(n) = self.notes.get_mut(id) {
+            n.open = true;
+            n.window_pos = near.map(|[x, y]| [x + 32.0, y + 32.0]);
+        }
+        self.window_focus = Some(id);
+        self.changed();
+        id
+    }
+
+    /// Puts a note on the desktop as its own window (beside `beside`, the RustDo window,
+    /// the first time), or takes it off (it stays on the wall).
+    pub fn show_on_desktop(&mut self, id: Uuid, on: bool, beside: Option<egui::Rect>) {
+        let cascade = self.notes.notes.iter().filter(|n| n.open && !n.archived).count() as f32 * 32.0;
+        if let Some(n) = self.notes.get_mut(id) {
+            if on && n.window_pos.is_none() {
+                n.window_pos = beside.map(|r| [r.right() - 320.0 + cascade % 160.0, r.top() + 60.0 + cascade % 160.0]);
+            }
+            if on {
+                n.collapsed = false;
+            }
+        }
+        self.set_open(id, on);
+        if on {
+            self.window_focus = Some(id);
+            self.created = Some(id);
+        }
+        self.save_if_due(true);
+    }
+
+    /// A note put on the desktop from the wall since this was last asked (the main window
+    /// tells the companion, which shows the note windows, to bring it to the front).
     pub fn take_created(&mut self) -> Option<Uuid> {
         self.created.take()
     }
@@ -247,7 +293,7 @@ impl Shared {
     /// Brings a note's window to the front, with the cursor in it.
     pub fn focus_note(&mut self, id: Uuid) {
         if self.notes.get(id).is_some() {
-            self.focus = Some(id);
+            self.window_focus = Some(id);
         }
     }
 
@@ -268,8 +314,6 @@ impl Shared {
             if archived {
                 n.open = false;
                 n.pinned = false;
-            } else {
-                n.open = true;
             }
             self.changed();
         }
@@ -296,8 +340,8 @@ pub fn set_cards(ctx: &egui::Context, shared: &SharedNotes, cards: HashMap<Uuid,
     }
 }
 
-/// Pins a list: a new card (on the desktop as its own window, on the wall elsewhere), or
-/// shows the card it already has. Returns whether it was newly pinned.
+/// Pins a list: a new card on the wall (put it on the desktop from there), or brings back
+/// the card it already has. Returns whether it was newly pinned.
 pub fn pin_list(shared: &SharedNotes, list: Uuid, name: &str) -> bool {
     let mut s = lock(shared);
     let existing = s.notes.card_for(list).map(|n| n.id);
@@ -306,12 +350,12 @@ pub fn pin_list(shared: &SharedNotes, list: Uuid, name: &str) -> bool {
             if let Some(n) = s.notes.get_mut(id) {
                 n.archived = false;
             }
-            s.set_open(id, true);
             false
         }
         None => {
-            let near = s.notes.notes.iter().rev().find(|n| n.open).and_then(|n| n.pos);
+            let near = s.notes.notes.iter().rev().find(|n| !n.archived).and_then(|n| n.pos);
             let mut card = crate::pinned::new_card(list, name, now());
+            card.open = false;
             card.pos = near.map(|[x, y]| [x + 32.0, y + 32.0]);
             s.notes.notes.push(card);
             true
@@ -477,10 +521,10 @@ fn viewport_id(id: Uuid) -> ViewportId {
     ViewportId::from_hash_of(("sticky_note", id))
 }
 
-/// Called every frame by the main window: keeps one window per open note.
+/// Called every frame by whoever shows the desktop notes (the companion, or the main
+/// window): keeps one window per note put on the desktop.
 pub fn show_windows(ctx: &egui::Context, shared: &SharedNotes) {
-    // On a wall in the RustDo window instead (Settings), or no desktop windows at all.
-    if !notes::SUPPORTED || notes::wall() {
+    if !notes::SUPPORTED {
         return;
     }
     // Build the window descriptions under the lock, then release it: the windows' own
@@ -495,7 +539,7 @@ pub fn show_windows(ctx: &egui::Context, shared: &SharedNotes) {
             .filter(|n| n.open)
             .map(|n| {
                 let (pos, size) =
-                    *spawn.entry(n.id).or_insert_with(|| (n.pos.map(Pos2::from), Vec2::from(n.size)));
+                    *spawn.entry(n.id).or_insert_with(|| (n.window_pos.map(Pos2::from), Vec2::from(n.size)));
                 // Folded: just the title bar.
                 let (size, min_h) = if n.collapsed { (Vec2::new(size.x, HEADER_H), HEADER_H) } else { (size, 120.0) };
                 let mut b = ViewportBuilder::default()
@@ -590,8 +634,8 @@ fn note_window(ctx: &egui::Context, shared: &SharedNotes, id: Uuid) {
         let mut moved = false;
         if let Some(r) = outer {
             let pos = [r.min.x, r.min.y];
-            if note.pos.is_none_or(|p| (p[0] - pos[0]).abs() > 0.5 || (p[1] - pos[1]).abs() > 0.5) {
-                note.pos = Some(pos);
+            if note.window_pos.is_none_or(|p| (p[0] - pos[0]).abs() > 0.5 || (p[1] - pos[1]).abs() > 0.5) {
+                note.window_pos = Some(pos);
                 moved = true;
             }
         }
@@ -617,7 +661,7 @@ fn note_window(ctx: &egui::Context, shared: &SharedNotes, id: Uuid) {
     let mut action = NoteAction::None;
     let mut edited = note.clone();
     let confirming = s.confirm_delete == Some(id);
-    let focus_text = s.focus == Some(id);
+    let focus_text = s.window_focus == Some(id);
     if focus_text {
         // A new note: its window comes to the front (it may have opened behind RustDo's).
         ctx.send_viewport_cmd(ViewportCommand::Focus);
@@ -675,7 +719,7 @@ fn note_window(ctx: &egui::Context, shared: &SharedNotes, id: Uuid) {
             action = NoteAction::New;
         }
         bar_ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let hide_tip = if is_card { tr("Hide (the list stays pinned in RustDo's Sticky notes list)") } else { tr("Hide note (it stays in RustDo's Sticky notes list)") };
+            let hide_tip = tr("Take off the desktop (it stays on RustDo's Sticky notes wall)");
             if ui.add(egui::Button::new(RichText::new("✖").color(bar_ink)).frame(false)).on_hover_text(hide_tip).clicked() {
                 action = NoteAction::Hide;
             }
@@ -762,7 +806,7 @@ fn note_window(ctx: &egui::Context, shared: &SharedNotes, id: Uuid) {
     });
 
     if focus_text {
-        s.focus = None;
+        s.window_focus = None;
     }
     if !card_actions.is_empty() {
         if let Some(c) = note.list.and_then(|l| s.cards.get_mut(&l)) {
@@ -788,8 +832,8 @@ fn note_window(ctx: &egui::Context, shared: &SharedNotes, id: Uuid) {
     match action {
         NoteAction::None => {}
         NoteAction::New => {
-            let near = s.notes.notes[index].pos;
-            s.new_note(near);
+            let near = s.notes.notes[index].window_pos;
+            s.new_desktop_note(near);
             ctx.request_repaint_of(ViewportId::ROOT);
         }
         NoteAction::Hide => {
@@ -1050,11 +1094,12 @@ pub enum PageAction {
 struct Header {
     new_note: bool,
     tidy: bool,
+    off_desktop: bool,
 }
 
 /// The top row, laid out like the task pages: (☰ on phones) 📝 Sticky notes, then
 /// "+ New note" and a "More" menu (back up, restore, tidy up) on the right.
-fn page_header(ui: &mut egui::Ui, phone: bool, can_tidy: bool, page_action: &mut PageAction) -> Header {
+fn page_header(ui: &mut egui::Ui, phone: bool, can_tidy: bool, on_desktop: usize, page_action: &mut PageAction) -> Header {
     let mut out = Header::default();
     let touch = crate::app::is_touch(ui);
     ui.horizontal(|ui| {
@@ -1071,6 +1116,15 @@ fn page_header(ui: &mut egui::Ui, phone: bool, can_tidy: bool, page_action: &mut
             ui.menu_button(tr("More"), |ui| {
                 if can_tidy && ui.button(tr("Tidy up")).on_hover_text(tr("Line all notes up neatly")).clicked() {
                     out.tidy = true;
+                    ui.close_menu();
+                }
+                if on_desktop > 0
+                    && ui
+                        .button(tr("Take all off the desktop"))
+                        .on_hover_text(tr("Closes the note windows on your desktop (the notes stay here)"))
+                        .clicked()
+                {
+                    out.off_desktop = true;
                     ui.close_menu();
                 }
                 if ui.button(tr("Back up notes…")).on_hover_text(tr("Save all sticky notes to a file")).clicked() {
@@ -1111,144 +1165,12 @@ fn page_header(ui: &mut egui::Ui, phone: bool, can_tidy: bool, page_action: &mut
     out
 }
 
-/// The main window's "Sticky notes" page: every note, to show, hide, create or delete.
-/// The web app shows the notes themselves there instead, on a wall.
+/// The main window's "Sticky notes" page: the notes on a wall (a column on a phone).
 pub fn notes_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction {
-    // Test hook (debug builds only): show the web wall in the desktop app.
-    let test_wall = cfg!(debug_assertions) && std::env::var_os("RUSTDO_TEST_WALL").is_some();
-    if notes::wall() || test_wall {
-        return wall_page(ui, shared, phone);
-    }
-    let mut page_action = PageAction::None;
-    let mut s = lock(shared);
-    if page_header(ui, phone, false, &mut page_action).new_note {
-        // Next to the RustDo window (cascading from the newest note if there is one).
-        let near = s.notes.notes.last().filter(|n| n.open).and_then(|n| n.pos).or_else(|| {
-            ui.ctx().input(|i| i.viewport().outer_rect).map(|r| [r.right() - 300.0, r.top() + 40.0])
-        });
-        s.new_note(near);
-    }
-    ui.label(
-        RichText::new(tr(
-            "Notes sit on your desktop as their own little windows while RustDo is running. With Sync my devices they reach your other devices too. They're included in RustDo's daily backups, and “Back up notes…” saves them to a file of your own.",
-        ))
-        .weak(),
-    );
-    if let Some(w) = &s.warning {
-        ui.colored_label(Color32::from_rgb(0xE5, 0x48, 0x4D), w);
-    }
-    ui.add_space(8.0);
-    if s.notes.notes.is_empty() {
-        ui.add_space(40.0);
-        ui.vertical_centered(|ui| {
-            ui.label(RichText::new("📝").size(40.0));
-            ui.label(RichText::new(tr("No sticky notes yet. Click “+ New note” to put one on your desktop.")).weak());
-        });
-        return page_action;
-    }
-    let mut toggle = None;
-    let mut delete = None;
-    let mut ask_delete = None;
-    let mut cancel_delete = false;
-    let mut archive = None;
-    let confirming = s.confirm_delete;
-    let archived_count = s.notes.notes.iter().filter(|n| n.archived).count();
-    egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
-        // Pinned first, then by section, then the rest; newest first within each.
-        let mut rows: Vec<(usize, &StickyNote)> = s.notes.notes.iter().enumerate().filter(|(_, n)| !n.archived).collect();
-        rows.sort_by_key(|(i, n)| (!n.pinned, n.section.is_none(), n.section.as_ref().map(|x| x.to_lowercase()), std::cmp::Reverse(*i)));
-        for (_, note) in rows {
-            let is_card = note.list.is_some();
-            let (bg, ink, _, _) = colours(ui.visuals().dark_mode, note);
-            let title = match note.list.and_then(|l| s.cards.get(&l)) {
-                Some(c) => format!("{} {}", c.icon, c.name),
-                None => note.title().to_string(),
-            };
-            egui::Frame::new()
-                .stroke(if is_card { Stroke::new(1.0_f32, ui.visuals().weak_text_color().gamma_multiply(0.5)) } else { Stroke::NONE })
-                .fill(bg)
-                .corner_radius(CornerRadius::same(6))
-                .inner_margin(egui::Margin::same(10))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        if note.pinned {
-                            ui.label(RichText::new("📍").color(ink));
-                        }
-                        ui.label(RichText::new(title).color(ink).strong());
-                        if let Some(sec) = &note.section {
-                            ui.label(RichText::new(sec).color(ink.gamma_multiply(0.7)).small());
-                        }
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.visuals_mut().override_text_color = Some(ink);
-                            ui.visuals_mut().widgets.inactive.weak_bg_fill = ink.gamma_multiply(0.12);
-                            if confirming == Some(note.id) {
-                                if ui.button(tr("Cancel")).clicked() {
-                                    cancel_delete = true;
-                                }
-                                if ui.button(tr("Delete")).clicked() {
-                                    delete = Some(note.id);
-                                }
-                                ui.label(RichText::new(tr("Delete this note?")).color(ink));
-                                return;
-                            }
-                            if is_card {
-                                // A pinned list: unpinning loses nothing (the list stays).
-                                if ui.button(tr("Unpin")).on_hover_text(tr("Removes this card (the list and its tasks stay)")).clicked() {
-                                    delete = Some(note.id);
-                                }
-                            } else {
-                                if ui.button("🗑").on_hover_text(tr("Delete note")).clicked() {
-                                    ask_delete = Some(note.id);
-                                }
-                                if ui.button("🗄").on_hover_text(tr("Archive")).clicked() {
-                                    archive = Some(note.id);
-                                }
-                                if ui.button("✔").on_hover_text(tr("Turn into a task")).clicked() {
-                                    page_action = PageAction::NoteToTask(note.id);
-                                }
-                            }
-                            let label = if note.open { tr("Hide") } else { tr("Show") };
-                            if ui.button(label).clicked() {
-                                toggle = Some((note.id, !note.open));
-                            }
-                        });
-                    });
-                    let preview: String = if is_card {
-                        String::new()
-                    } else {
-                        note.text.lines().skip_while(|l| l.trim().is_empty()).skip(1).take(2).collect::<Vec<_>>().join("\n")
-                    };
-                    if !preview.trim().is_empty() {
-                        ui.label(RichText::new(preview).color(ink.gamma_multiply(0.8)).small());
-                    }
-                });
-            ui.add_space(6.0);
-        }
-        if archived_count > 0 {
-            ui.add_space(6.0);
-            archive_section(ui, &mut s);
-        }
-    });
-    if let Some((id, open)) = toggle {
-        s.set_open(id, open);
-    }
-    if let Some(id) = archive {
-        s.archive(id, true);
-        page_action = PageAction::Archived(id);
-    }
-    if let Some(id) = delete {
-        s.delete(id);
-    } else if let Some(id) = ask_delete {
-        s.confirm_delete = Some(id);
-    } else if cancel_delete {
-        s.confirm_delete = None;
-    }
-    s.save_if_due(false);
-    page_action
+    wall_page(ui, shared, phone)
 }
 
-// ---------------------------------------------------------------- the web wall
+// ---------------------------------------------------------------- the wall
 
 /// Below this width the wall becomes a column of full-width notes (dragging notes around a
 /// phone screen would fight with scrolling).
@@ -1267,12 +1189,16 @@ fn wall_size(ui: &egui::Ui, note: &StickyNote) -> Vec2 {
     }
 }
 
-/// The web app's Sticky notes page: the notes themselves, on a wall you can arrange.
+/// The Sticky notes page: the notes themselves, on a wall you can arrange.
 fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction {
     let mut page_action = PageAction::None;
     let mut s = lock(shared);
     let narrow = ui.available_width() < WALL_MIN_WIDTH;
-    let header = page_header(ui, phone, !narrow && !s.notes.notes.is_empty(), &mut page_action);
+    let on_desktop = if notes::SUPPORTED { s.notes.notes.iter().filter(|n| n.open && !n.archived).count() } else { 0 };
+    let header = page_header(ui, phone, !narrow && !s.notes.notes.is_empty(), on_desktop, &mut page_action);
+    if header.off_desktop {
+        s.set_all_open(false);
+    }
     let tidy = header.tidy;
     if header.new_note {
         let near = s.notes.notes.last().and_then(|n| n.pos);
@@ -1285,7 +1211,9 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
     } else {
         tr("in this browser")
     };
-    let hint = if narrow {
+    let hint = if notes::SUPPORTED && !narrow {
+        tr("Drag a note by its top bar, resize it from the corner. 🖥 puts a note on your desktop as its own window. Notes are kept on this computer and included in your backups.").to_string()
+    } else if narrow {
         trf("Notes are kept {kept} and included in your backups.", &[("kept", &kept)])
     } else {
         trf("Drag a note by its top bar, resize it from the corner. Notes are kept {kept} and included in your backups.", &[("kept", &kept)])
@@ -1472,7 +1400,9 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
             // Bottom note first, so the top note is drawn (and takes clicks) last. Pinned
             // notes stay on top of the others.
             let mut ids: Vec<Uuid> = s.notes.notes.iter().filter(|n| !n.archived && filter.matches(n)).map(|n| n.id).collect();
-            ids.sort_by_key(|id| s.notes.get(*id).is_some_and(|n| n.pinned));
+            // The note in front (just made or clicked) is on top of them all.
+            let front = s.notes.notes.iter().rev().find(|n| !n.archived && filter.matches(n)).map(|n| n.id);
+            ids.sort_by_key(|id| if Some(*id) == front { 2 } else { u8::from(s.notes.get(*id).is_some_and(|n| n.pinned)) });
             for id in ids {
                 let Shared { notes, confirm_delete, focus, cards, card_actions, .. } = &mut *s;
                 let Some(note) = notes.get_mut(id) else { continue };
@@ -1519,6 +1449,10 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
                 page_action = PageAction::Archived(id);
             }
             WallAction::ToTask => page_action = PageAction::NoteToTask(id),
+            WallAction::Desktop(on) => {
+                let beside = ui.ctx().input(|i| i.viewport().outer_rect);
+                s.show_on_desktop(id, on, beside);
+            }
         }
     }
     s.save_if_due(false);
@@ -1529,6 +1463,8 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
 }
 
 enum WallAction {
+    /// Put on the desktop (true) or take off it.
+    Desktop(bool),
     Edited,
     Moved,
     Front,
@@ -1590,7 +1526,9 @@ fn wall_card(
     }
     let mut fold = bar_resp.double_clicked();
 
-    let mut card = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)));
+    // Its own id: automatic ids follow the drawing order, which changes when a note comes to
+    // the front, so a click could land on (or be lost to) the note beside it.
+    let mut card = ui.new_child(UiBuilder::new().id_salt(("wall_card_ui", id)).max_rect(rect).layout(Layout::top_down(Align::Min)));
     let v = card.visuals_mut();
     v.override_text_color = Some(ink);
     v.text_cursor.stroke = Stroke::new(2.0_f32, ink);
@@ -1604,7 +1542,7 @@ fn wall_card(
     v.widgets.active.weak_bg_fill = ink.gamma_multiply(0.2);
 
     let mut bar_ui = card.new_child(
-        UiBuilder::new().max_rect(bar.shrink2(Vec2::new(4.0, 1.0))).layout(Layout::left_to_right(Align::Center)),
+        UiBuilder::new().id_salt("bar").max_rect(bar.shrink2(Vec2::new(4.0, 1.0))).layout(Layout::left_to_right(Align::Center)),
     );
     // Touch: bigger icons with finger-sized (44 pt) tap areas.
     let (icon_size, plus_size, tap) = if touch { (22.0, 26.0, Vec2::new(44.0, 40.0)) } else { (14.0, 17.0, Vec2::ZERO) };
@@ -1645,6 +1583,17 @@ fn wall_card(
             ui.menu_button(RichText::new("🎨").size(icon_size).color(ink), |ui| note_menu(ui, note, &mut menu_action, false, sections, true))
                 .response
                 .on_hover_text(tr("Colour and text"));
+        }
+        // Windows and Linux: 🖥 puts the note on the desktop as its own window (lit while
+        // it's there), or takes it off.
+        if notes::SUPPORTED {
+            let on = note.open;
+            let color = if on { Color32::from_rgb(0x25, 0x63, 0xEB) } else { bar_ink.gamma_multiply(0.75) };
+            let button = egui::Button::new(RichText::new("🖥").size(icon_size).color(color)).frame(on).min_size(tap);
+            let tip = if on { tr("On your desktop. Click to take it off (it stays here).") } else { tr("Put on your desktop, as its own window") };
+            if ui.add(button).on_hover_text(tip).clicked() {
+                action = Some(WallAction::Desktop(!on));
+            }
         }
         // The phone column: a ≡ handle drags the note up or down (the rest scrolls).
         if !movable {
@@ -1721,7 +1670,7 @@ fn wall_card(
             }
         }
     }
-    let mut body_ui = card.new_child(UiBuilder::new().max_rect(body.shrink(10.0)).layout(Layout::top_down(Align::Min)));
+    let mut body_ui = card.new_child(UiBuilder::new().id_salt("body").max_rect(body.shrink(10.0)).layout(Layout::top_down(Align::Min)));
     if confirming {
         body_ui.label(RichText::new(tr("Delete this note?")).strong().size(16.0));
         body_ui.label(RichText::new(tr("This can't be undone.")).small());

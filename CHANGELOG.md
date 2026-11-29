@@ -10,11 +10,21 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.5.6 - 2026-11-29
+
+### New
+- Windows and Linux: your sticky notes now live on a wall in the RustDo window, like the web app, with folding, sections and pinned notes. To keep a note on your desktop as its own window, click the 🖥 on it; click it again (or close the window) to take it off. Notes never go on the desktop by themselves: not new ones, not imported ones, not ones from your other devices. Notes that were on your desktop stay there, where they were.
+- Sticky notes › More › Take all off the desktop closes every note window at once.
+
+### Fixed
+- On the wall, clicking a note's delete (or another button) sometimes needed a second click, or acted on the note beside it.
+- A new note on the wall could appear underneath pinned notes. The note you just made or clicked is now always on top.
+
 ## 0.5.5 - 2026-11-29
 
 ### New
 - Android, web and Linux: Import from Microsoft Sticky Notes (Sticky notes › More). Sticky Notes keeps its notes on a Windows PC, so a short guide explains the two ways: import in RustDo on that PC and let Sync my devices bring them over, or copy its notes file (plum.sqlite) to this device and choose it.
-- Fold sticky notes on the wall too (the web app, and the wall in the RustDo window): the ▾ in a note's top bar, or a double-click on the bar, folds it up to its first line. This works for pinned lists as well.
+- Fold sticky notes on the wall too (the web app, and the wall in the RustDo window): the arrow at the left of a note's top bar, or a double-click on the bar, folds it up to its first line. This works for pinned lists as well.
 
 ### Fixed
 - After importing on the wall, the message no longer tells you to show notes that are already showing.
@@ -23,7 +33,7 @@ Each release needs its entry in all three (a test checks the current version).
 
 ### New
 - Windows and Linux: choose where sticky notes live (Settings › Appearance › Sticky notes): on the desktop, each in its own window, or on a wall in the RustDo window, like the web app.
-- Fold a sticky note or pinned list window up to its title bar with the ▾ in its corner (or double-click the title bar); ▸ opens it again. On the phone and the web, tap a heading such as 📍 Pinned or a section to fold its notes away.
+- Fold a sticky note or pinned list window up to its title bar with the arrow at the left of its title bar (or double-click the title bar); the arrow opens it again. On the phone and the web, tap a heading such as 📍 Pinned or a section to fold its notes away.
 - Import from Microsoft Sticky Notes now starts with a short guide: how to make sure your notes are on the PC, whether Sticky Notes was found, importing from another PC, and what comes across.
 
 ### Fixed
