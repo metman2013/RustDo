@@ -87,6 +87,8 @@ const SHOW_APP_REQUEST: &str = "show-app.request";
 const WAKE_REQUEST: &str = "companion-wake.request";
 /// "Quit RustDo completely" in the tray: the main window closes too.
 const QUIT_APP_REQUEST: &str = "quit-app.request";
+/// The main window made a new sticky note: the companion brings its window to the front.
+const FOCUS_NOTE_REQUEST: &str = "focus-note.request";
 /// "Quit RustDo completely" in the main window: the companion stops too.
 const QUIT_COMPANION_REQUEST: &str = "quit-companion.request";
 
@@ -130,6 +132,29 @@ fn request(name: &str) {
 /// Takes (and clears) a pending request.
 fn take_request(name: &str) -> bool {
     runtime_dir().is_some_and(|dir| std::fs::remove_file(dir.join(name)).is_ok())
+}
+
+/// The main window made a sticky note the companion shows: bring that window to the
+/// front. (Windows only lets the foreground app hand over the foreground, so RustDo allows
+/// it first; otherwise the new note would open behind the RustDo window.)
+pub fn request_focus_note(id: uuid::Uuid) {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY};
+        let _ = AllowSetForegroundWindow(ASFW_ANY);
+    }
+    if let Some(dir) = runtime_dir() {
+        let _ = std::fs::write(dir.join(FOCUS_NOTE_REQUEST), id.to_string());
+    }
+}
+
+/// Companion: the note the main window asked to bring to the front, once.
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+fn take_focus_note() -> Option<uuid::Uuid> {
+    let path = runtime_dir()?.join(FOCUS_NOTE_REQUEST);
+    let text = std::fs::read_to_string(&path).ok()?;
+    let _ = std::fs::remove_file(&path);
+    text.trim().parse().ok()
 }
 
 pub fn request_show_app() {
@@ -440,7 +465,12 @@ mod process {
                 return;
             }
             self.sync_parts();
-            notes_ui::lock(&self.notes).reload_if_changed();
+            let mut notes = notes_ui::lock(&self.notes);
+            notes.reload_if_changed();
+            // A note just made in the main window: its window comes to the front, ready to type.
+            if let Some(id) = take_focus_note() {
+                notes.focus_note(id);
+            }
         }
 
         /// Store package: every few hours, while the main window is closed, install a

@@ -304,6 +304,8 @@ pub struct TodoApp {
     get_apps: bool,
     /// "Import from Google Keep": how to get the export, before picking it.
     keep_help: bool,
+    /// Windows, "Import from Microsoft Sticky Notes": how it works, before importing.
+    ms_notes_help: bool,
     /// The Settings section showing.
     settings_tab: SettingsTab,
     /// Desktop: the one-time "RustDo keeps running in the tray" message (shown instead of
@@ -459,6 +461,7 @@ impl TodoApp {
             whats_new,
             get_apps: false,
             keep_help: false,
+            ms_notes_help: false,
             settings_tab: SettingsTab::default(),
             close_hint: false,
             closing: false,
@@ -660,25 +663,102 @@ impl TodoApp {
         }
     }
 
-    /// Windows: copies the notes from Microsoft Sticky Notes on this PC (or a `plum.sqlite`
-    /// picked by hand, e.g. from another PC's backup).
+    /// Windows, Microsoft Sticky Notes import: what it reads and what comes across, then
+    /// "Import notes" (this PC's Sticky Notes) or a `plum.sqlite` from another PC.
     #[cfg(windows)]
-    fn import_ms_sticky_notes(&mut self) {
-        let path = match crate::msnotes::default_path() {
-            Some(p) => p,
-            None => {
-                self.notify(tr("Sticky Notes wasn't found on this PC (Sticky Notes in OneNote keeps its notes in OneNote). You can also pick a plum.sqlite file."));
-                let Some(p) = rfd::FileDialog::new()
-                    .set_title(tr("Import from Microsoft Sticky Notes"))
-                    .add_filter(tr("Sticky Notes database"), &["sqlite"])
-                    .pick_file()
-                else {
-                    return;
-                };
-                p
-            }
+    fn ms_notes_help_dialog(&mut self, ctx: &egui::Context) {
+        if !self.ms_notes_help {
+            return;
+        }
+        let found = crate::msnotes::default_path();
+        let mut open = true;
+        let mut import = false;
+        let mut pick = false;
+        let mut close = false;
+        dialog_window(ctx, tr("Import from Microsoft Sticky Notes"), self.insets).open(&mut open).show(ctx, |ui| {
+            ui.set_max_width(dialog_width(ui, 460.0));
+            egui::ScrollArea::vertical().max_height(ctx.screen_rect().height() * 0.7).show(ui, |ui| {
+                ui.add(egui::Label::new(tr("RustDo copies the notes the Sticky Notes app keeps on this PC. No sign-in, and Sticky Notes can stay open.")).wrap());
+                ui.add_space(6.0);
+                ui.label(RichText::new(tr("Before you import")).strong());
+                for step in [
+                    tr("1. Open Sticky Notes on this PC and wait until all your notes show up. Notes from your phone, another PC or Outlook arrive through your Microsoft account."),
+                    tr("2. Click Import notes below."),
+                ] {
+                    ui.add(egui::Label::new(step).wrap());
+                }
+                ui.add_space(4.0);
+                if found.is_some() {
+                    ui.label(RichText::new(tr("✔ Sticky Notes found on this PC.")).color(Color32::from_rgb(0x16, 0xA3, 0x4A)).small());
+                } else {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(tr("Sticky Notes wasn't found on this PC. The newer Sticky Notes inside OneNote keeps its notes in OneNote, which RustDo can't read."))
+                                .color(DANGER)
+                                .small(),
+                        )
+                        .wrap(),
+                    );
+                }
+                ui.add_space(8.0);
+                ui.label(RichText::new(tr("From another PC")).strong());
+                ui.add(
+                    egui::Label::new(tr(
+                        "On that PC, copy the file plum.sqlite from %LOCALAPPDATA%\\Packages\\Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe\\LocalState, then choose it here.",
+                    ))
+                    .wrap(),
+                );
+                ui.add_space(8.0);
+                ui.label(RichText::new(tr("What comes across")).strong());
+                ui.add(
+                    egui::Label::new(tr(
+                        "Each note's text, colour and dates. Formatting such as bold or bullet points, and pictures, aren't brought over. Deleted notes are skipped.",
+                    ))
+                    .wrap(),
+                );
+                ui.add(egui::Label::new(RichText::new(tr("Importing again only adds notes you don't have yet.")).weak()).wrap());
+            });
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                let button = egui::Button::new(RichText::new(tr("Import notes")).color(Color32::WHITE)).fill(ACCENT);
+                if ui.add_enabled(found.is_some(), button).clicked() {
+                    import = true;
+                }
+                if ui.button(tr("Choose a plum.sqlite file…")).clicked() {
+                    pick = true;
+                }
+                if ui.button(tr("Cancel")).clicked() {
+                    close = true;
+                }
+            });
+        });
+        if import || pick || close || !open {
+            self.ms_notes_help = false;
+        }
+        let path = if import {
+            found
+        } else if pick {
+            rfd::FileDialog::new()
+                .set_title(tr("Import from Microsoft Sticky Notes"))
+                .add_filter(tr("Sticky Notes database"), &["sqlite"])
+                .pick_file()
+        } else {
+            None
         };
-        match crate::msnotes::read(&path, Local::now().naive_local()) {
+        if let Some(path) = path {
+            self.import_ms_sticky_notes_from(&path);
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn ms_notes_help_dialog(&mut self, _ctx: &egui::Context) {
+        self.ms_notes_help = false;
+    }
+
+    /// Windows: copies the notes from a Sticky Notes `plum.sqlite`.
+    #[cfg(windows)]
+    fn import_ms_sticky_notes_from(&mut self, path: &std::path::Path) {
+        match crate::msnotes::read(path, Local::now().naive_local()) {
             Ok(found) => {
                 let total = found.len();
                 let added = notes_ui::lock(&self.notes).import(found);
@@ -698,9 +778,6 @@ impl TodoApp {
             Err(e) => self.notify(trf("Couldn't read Sticky Notes: {e}", &[("e", &e)])),
         }
     }
-
-    #[cfg(not(windows))]
-    fn import_ms_sticky_notes(&mut self) {}
 
     /// Adds the notes from a Google Keep export to the sticky notes.
     fn import_keep(&mut self, bytes: &[u8]) {
@@ -4021,7 +4098,7 @@ impl TodoApp {
                 notes_ui::PageAction::ShowLists => self.show_nav = true,
                 notes_ui::PageAction::NoteToTask(id) => self.note_to_task(id),
                 notes_ui::PageAction::ImportKeep => self.keep_help = true,
-                notes_ui::PageAction::ImportMsNotes => self.import_ms_sticky_notes(),
+                notes_ui::PageAction::ImportMsNotes => self.ms_notes_help = true,
                 notes_ui::PageAction::Archived(id) => {
                     let title = notes_ui::lock(&self.notes).notes.get(id).map(|n| n.title().to_string()).unwrap_or_default();
                     self.toast = Some(Toast {
@@ -5229,6 +5306,13 @@ impl eframe::App for TodoApp {
         // While the companion runs, it shows the notes (they stay up after this window closes).
         if !(self.store.settings.companion && self.companion_running) {
             notes_ui::show_windows(ctx, &self.notes);
+        } else if notes::SUPPORTED {
+            // A note made here opens in the companion: save it now and have it come to the front.
+            let mut s = notes_ui::lock(&self.notes);
+            if let Some(id) = s.take_created() {
+                s.save_if_due(true);
+                companion::request_focus_note(id);
+            }
         }
         if notes::AVAILABLE && notes_ui::lock(&self.notes).take_backup_pending() {
             self.backup_pending = true;
@@ -5241,6 +5325,7 @@ impl eframe::App for TodoApp {
         self.whats_new_dialog(ctx);
         self.get_apps_dialog(ctx);
         self.keep_help_dialog(ctx);
+        self.ms_notes_help_dialog(ctx);
         self.hub_guide_dialog(ctx);
         self.account_dialog(ctx);
         self.ms_import_dialog(ctx);

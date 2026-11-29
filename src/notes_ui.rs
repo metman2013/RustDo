@@ -38,8 +38,11 @@ pub struct Shared {
     /// position it's given changes, so we keep handing it the same one and let the user
     /// drag freely; the live position is saved separately.
     spawn: HashMap<Uuid, (Option<Pos2>, Vec2)>,
-    /// A just-created note whose text box should get the keyboard.
+    /// A just-created note whose text box should get the keyboard (and whose window
+    /// comes to the front).
     focus: Option<Uuid>,
+    /// A note made by `new_note`, for `take_created`.
+    created: Option<Uuid>,
     /// Notes changed since the last automatic backup.
     backup_pending: bool,
     /// When `notes.json` was last written or read by this process: another RustDo process
@@ -96,6 +99,7 @@ impl Shared {
             confirm_delete: None,
             spawn: HashMap::new(),
             focus: None,
+            created: None,
             backup_pending: false,
             file_stamp: None,
             cards: HashMap::new(),
@@ -229,8 +233,22 @@ impl Shared {
     pub fn new_note(&mut self, near: Option<[f32; 2]>) -> Uuid {
         let id = self.notes.add(now(), near);
         self.focus = Some(id);
+        self.created = Some(id);
         self.changed();
         id
+    }
+
+    /// A note made here since this was last asked (the main window tells the companion,
+    /// which shows the note windows, to bring it to the front).
+    pub fn take_created(&mut self) -> Option<Uuid> {
+        self.created.take()
+    }
+
+    /// Brings a note's window to the front, with the cursor in it.
+    pub fn focus_note(&mut self, id: Uuid) {
+        if self.notes.get(id).is_some() {
+            self.focus = Some(id);
+        }
     }
 
     pub fn set_open(&mut self, id: Uuid, open: bool) {
@@ -597,6 +615,10 @@ fn note_window(ctx: &egui::Context, shared: &SharedNotes, id: Uuid) {
     let mut edited = note.clone();
     let confirming = s.confirm_delete == Some(id);
     let focus_text = s.focus == Some(id);
+    if focus_text {
+        // A new note: its window comes to the front (it may have opened behind RustDo's).
+        ctx.send_viewport_cmd(ViewportCommand::Focus);
+    }
 
     egui::CentralPanel::default().frame(egui::Frame::NONE.fill(bg)).show(ctx, |ui| {
         // Readable widgets on any note colour: cursor, selection and buttons follow the ink.
