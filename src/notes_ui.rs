@@ -1041,7 +1041,7 @@ pub enum PageAction {
     Archived(Uuid),
     /// "Import from Google Keep…" (pick a Takeout zip).
     ImportKeep,
-    /// Windows: "Import from Microsoft Sticky Notes".
+    /// "Import from Microsoft Sticky Notes" (a guide first).
     ImportMsNotes,
 }
 
@@ -1089,12 +1089,12 @@ fn page_header(ui: &mut egui::Ui, phone: bool, can_tidy: bool, page_action: &mut
                     *page_action = PageAction::ImportKeep;
                     ui.close_menu();
                 }
-                if cfg!(windows)
-                    && ui
-                        .button(tr("Import from Microsoft Sticky Notes"))
-                        .on_hover_text(tr("Copy the notes from the Sticky Notes app on this PC"))
-                        .clicked()
-                {
+                let ms_tip = if cfg!(windows) {
+                    tr("Copy the notes from the Sticky Notes app on this PC")
+                } else {
+                    tr("The notes from the Sticky Notes app on a Windows PC")
+                };
+                if ui.button(tr("Import from Microsoft Sticky Notes")).on_hover_text(ms_tip).clicked() {
                     *page_action = PageAction::ImportMsNotes;
                     ui.close_menu();
                 }
@@ -1257,6 +1257,16 @@ const WALL_HEADER_H: f32 = 28.0;
 /// The top bar on touch screens: room for finger-sized buttons.
 const WALL_HEADER_TOUCH_H: f32 = 44.0;
 
+/// A note's size on the wall: just its top bar when it's folded.
+fn wall_size(ui: &egui::Ui, note: &StickyNote) -> Vec2 {
+    if note.collapsed {
+        let header_h = if crate::app::is_touch(ui) { WALL_HEADER_TOUCH_H } else { WALL_HEADER_H };
+        Vec2::new(note.size[0], header_h)
+    } else {
+        Vec2::from(note.size)
+    }
+}
+
 /// The web app's Sticky notes page: the notes themselves, on a wall you can arrange.
 fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction {
     let mut page_action = PageAction::None;
@@ -1389,7 +1399,7 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
                 for id in ids {
                     let Shared { notes, confirm_delete, focus, cards, card_actions, .. } = &mut *s;
                     let Some(note) = notes.get_mut(id) else { continue };
-                    let height = note.size[1].clamp(140.0, 420.0);
+                    let height = if note.collapsed { wall_size(ui, note).y } else { note.size[1].clamp(140.0, 420.0) };
                     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
                     let focus_this = *focus == Some(id);
                     let card = note.list.and_then(|l| cards.get(&l));
@@ -1444,7 +1454,8 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
             // The wall grows to hold every note, and is at least as big as the page.
             let extent = s.notes.notes.iter().filter(|n| !n.archived).fold(ui.available_size(), |acc, n| {
                 let [x, y] = n.pos.unwrap_or([0.0, 0.0]);
-                acc.max(Vec2::new(x + n.size[0] + notes::WALL_GAP, y + n.size[1] + notes::WALL_GAP))
+                let size = wall_size(ui, n);
+                acc.max(Vec2::new(x + size.x + notes::WALL_GAP, y + size.y + notes::WALL_GAP))
             });
             let (wall, _) = ui.allocate_exact_size(extent, Sense::hover());
             // A faint dot grid, like a board.
@@ -1466,7 +1477,7 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
                 let Shared { notes, confirm_delete, focus, cards, card_actions, .. } = &mut *s;
                 let Some(note) = notes.get_mut(id) else { continue };
                 let [x, y] = note.pos.unwrap_or([0.0, 0.0]);
-                let rect = egui::Rect::from_min_size(wall.min + Vec2::new(x, y), Vec2::from(note.size));
+                let rect = egui::Rect::from_min_size(wall.min + Vec2::new(x, y), wall_size(ui, note));
                 let focus_this = *focus == Some(id);
                 let card = note.list.and_then(|l| cards.get(&l));
                 if let Some(a) = wall_card(ui, note, rect, *confirm_delete == Some(id), focus_this, true, &sections, card, card_actions) {
@@ -1555,22 +1566,29 @@ fn wall_card(
     ui.painter().rect_filled(rect, radius, bg);
     let touch = crate::app::is_touch(ui);
     let header_h = if touch { WALL_HEADER_TOUCH_H } else { WALL_HEADER_H };
+    let folded = note.collapsed;
     let bar = egui::Rect::from_min_size(rect.min, Vec2::new(rect.width(), header_h));
-    paint_picture(ui, note, egui::Rect::from_min_max(bar.left_bottom(), rect.max), CornerRadius { nw: 0, ne: 0, sw: 6, se: 6 });
-    ui.painter().rect_filled(bar, CornerRadius { nw: 6, ne: 6, sw: 0, se: 0 }, header);
+    if !folded {
+        paint_picture(ui, note, egui::Rect::from_min_max(bar.left_bottom(), rect.max), CornerRadius { nw: 0, ne: 0, sw: 6, se: 6 });
+    }
+    ui.painter().rect_filled(bar, if folded { radius } else { CornerRadius { nw: 6, ne: 6, sw: 0, se: 0 } }, header);
 
     // Clicking anywhere on the note brings it to the front (checked before the widgets).
     if movable && ui.input(|i| i.pointer.primary_pressed()) && ui.rect_contains_pointer(rect) {
         action = Some(WallAction::Front);
     }
+    // Double-click (or double-tap) the top bar to fold the note up to it, or open it again.
+    let bar_sense = if movable { Sense::click_and_drag() } else { Sense::click() };
+    let bar_resp = ui.interact(bar, Id::new(("wall_bar", id)), bar_sense);
     if movable {
-        let drag = ui.interact(bar, Id::new(("wall_bar", id)), Sense::drag()).on_hover_cursor(CursorIcon::Grab);
+        let drag = bar_resp.clone().on_hover_cursor(CursorIcon::Grab);
         if drag.dragged() && !drag.drag_started() {
             let d = drag.drag_delta();
             let [x, y] = note.pos.unwrap_or([0.0, 0.0]);
             note.pos = Some([(x + d.x).max(0.0), (y + d.y).max(0.0)]);
         }
     }
+    let mut fold = bar_resp.double_clicked();
 
     let mut card = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)));
     let v = card.visuals_mut();
@@ -1590,7 +1608,25 @@ fn wall_card(
     );
     // Touch: bigger icons with finger-sized (44 pt) tap areas.
     let (icon_size, plus_size, tap) = if touch { (22.0, 26.0, Vec2::new(44.0, 40.0)) } else { (14.0, 17.0, Vec2::ZERO) };
-    if !is_card && bar_ui.add(egui::Button::new(RichText::new("+").size(plus_size).color(ink)).frame(false).min_size(tap)).on_hover_text(tr("New note")).clicked() {
+    // ▾ / ▸: fold up to the top bar.
+    {
+        let size = if touch { Vec2::new(36.0, 40.0) } else { Vec2::splat(20.0) };
+        // Its own id: the cards' bars are built alike, so automatic ids would collide.
+        let (r, _) = bar_ui.allocate_exact_size(size, Sense::hover());
+        let button = bar_ui.interact(r, Id::new(("wall_fold", id)), Sense::click());
+        let button = button.on_hover_text(if folded { tr("Unfold") } else { tr("Fold up to the title bar") });
+        bar_ui.visuals_mut().widgets.inactive.fg_stroke.color = bar_ink;
+        bar_ui.visuals_mut().widgets.hovered.fg_stroke.color = bar_ink;
+        let side = if touch { 18.0 } else { 14.0 };
+        let icon = button.clone().with_new_rect(egui::Rect::from_center_size(r.center(), Vec2::splat(side)));
+        egui::collapsing_header::paint_default_icon(&mut bar_ui, if folded { 0.0 } else { 1.0 }, &icon);
+        bar_ui.visuals_mut().widgets.inactive.fg_stroke.color = ink;
+        bar_ui.visuals_mut().widgets.hovered.fg_stroke.color = ink;
+        if button.clicked() {
+            fold = true;
+        }
+    }
+    if !is_card && !folded && bar_ui.add(egui::Button::new(RichText::new("+").size(plus_size).color(ink)).frame(false).min_size(tap)).on_hover_text(tr("New note")).clicked() {
         action = Some(WallAction::New);
     }
     bar_ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1625,6 +1661,12 @@ fn wall_card(
         }
         if is_card {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| card_title(ui, list_card, bar_ink, if touch { 17.0 } else { 14.0 }));
+        } else if folded {
+            // Folded: the note's first line, so you know which it is.
+            let title = note.title().to_string();
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.add(egui::Label::new(RichText::new(title).color(bar_ink).strong()).truncate().selectable(false));
+            });
         }
         match menu_action {
             NoteAction::AskDelete => action = Some(WallAction::AskDelete),
@@ -1634,6 +1676,14 @@ fn wall_card(
             _ => {}
         }
     });
+
+    if fold {
+        note.collapsed = !note.collapsed;
+        ui.ctx().request_repaint();
+    }
+    if folded {
+        return wall_card_changed(note, &before, action);
+    }
 
     let body = egui::Rect::from_min_max(rect.min + Vec2::new(0.0, header_h), rect.max);
     // The phone column: swipe a note sideways (starting below its top bar) to archive it.
@@ -1735,7 +1785,12 @@ fn wall_card(
         }
     }
 
-    if *note != before {
+    wall_card_changed(note, &before, action)
+}
+
+/// After a wall card is drawn: what to do if the note changed.
+fn wall_card_changed(note: &mut StickyNote, before: &StickyNote, mut action: Option<WallAction>) -> Option<WallAction> {
+    if *note != *before {
         if note.text != before.text {
             note.updated = now();
         }

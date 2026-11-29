@@ -10,6 +10,15 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.5.5 - 2026-11-29
+
+### New
+- Android, web and Linux: Import from Microsoft Sticky Notes (Sticky notes › More). Sticky Notes keeps its notes on a Windows PC, so a short guide explains the two ways: import in RustDo on that PC and let Sync my devices bring them over, or copy its notes file (plum.sqlite) to this device and choose it.
+- Fold sticky notes on the wall too (the web app, and the wall in the RustDo window): the ▾ in a note's top bar, or a double-click on the bar, folds it up to its first line. This works for pinned lists as well.
+
+### Fixed
+- After importing on the wall, the message no longer tells you to show notes that are already showing.
+
 ## 0.5.4 - 2026-11-29
 
 ### New

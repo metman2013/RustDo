@@ -750,15 +750,112 @@ impl TodoApp {
         }
     }
 
+    /// Android, the web and Linux: Sticky Notes lives on Windows, so either import there and
+    /// let Sync my devices bring the notes over, or copy its `plum.sqlite` here.
     #[cfg(not(windows))]
-    fn ms_notes_help_dialog(&mut self, _ctx: &egui::Context) {
-        self.ms_notes_help = false;
+    fn ms_notes_help_dialog(&mut self, ctx: &egui::Context) {
+        if !self.ms_notes_help {
+            return;
+        }
+        let mut open = true;
+        let mut pick = false;
+        let mut close = false;
+        let signed_in = self.store.account.is_some();
+        // Phones: a shorter title (a window is never narrower than its title).
+        let title = if ctx.screen_rect().width() < NARROW_WIDTH { tr("Microsoft Sticky Notes") } else { tr("Import from Microsoft Sticky Notes") };
+        dialog_window(ctx, title, self.insets).open(&mut open).show(ctx, |ui| {
+            ui.set_max_width(dialog_width(ui, 460.0));
+            egui::ScrollArea::vertical().max_height(ctx.screen_rect().height() * 0.7).show(ui, |ui| {
+                ui.add(egui::Label::new(tr("Sticky Notes keeps your notes on a Windows PC, so they come from there.")).wrap());
+                ui.add_space(6.0);
+                ui.label(RichText::new(tr("The easy way")).strong());
+                ui.add(
+                    egui::Label::new(tr(
+                        "Install RustDo on your Windows PC and import there (Sticky notes › More › Import from Microsoft Sticky Notes). With Sync my devices on, on both, the notes come here too.",
+                    ))
+                    .wrap(),
+                );
+                if signed_in {
+                    ui.label(RichText::new(tr("✔ Sync my devices is on here.")).color(Color32::from_rgb(0x16, 0xA3, 0x4A)).small());
+                }
+                ui.add_space(8.0);
+                ui.label(RichText::new(tr("Or copy the notes file")).strong());
+                for step in [
+                    tr("1. On the PC, open Sticky Notes and wait until all your notes show up, then close it."),
+                    tr("2. Paste %LOCALAPPDATA%\\Packages\\Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe\\LocalState into File Explorer's address bar."),
+                    tr("3. Copy the file plum.sqlite from there to this device (by email, a cloud drive or a USB cable), then choose it below."),
+                ] {
+                    ui.add(egui::Label::new(step).wrap());
+                }
+                ui.add_space(8.0);
+                ui.label(RichText::new(tr("What comes across")).strong());
+                ui.add(
+                    egui::Label::new(tr(
+                        "Each note's text, colour and dates. Formatting such as bold or bullet points, and pictures, aren't brought over. Deleted notes are skipped.",
+                    ))
+                    .wrap(),
+                );
+                ui.add(egui::Label::new(RichText::new(tr("Importing again only adds notes you don't have yet.")).weak()).wrap());
+            });
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                let button = egui::Button::new(RichText::new(tr("Choose a plum.sqlite file…")).color(Color32::WHITE)).fill(ACCENT);
+                if ui.add(button).clicked() {
+                    pick = true;
+                }
+                if ui.button(tr("Cancel")).clicked() {
+                    close = true;
+                }
+            });
+        });
+        if pick || close || !open {
+            self.ms_notes_help = false;
+        }
+        if pick {
+            self.pick_ms_notes_file(ctx);
+        }
+    }
+
+    /// A `plum.sqlite`: it's recognised by `load_import`.
+    #[cfg(not(any(windows, target_arch = "wasm32", target_os = "android")))]
+    fn pick_ms_notes_file(&mut self, _ctx: &egui::Context) {
+        let picked = rfd::FileDialog::new()
+            .set_title(tr("Import from Microsoft Sticky Notes"))
+            .add_filter(tr("Sticky Notes database"), &["sqlite"])
+            .add_filter(tr("All files"), &["*"])
+            .pick_file();
+        if let Some(path) = picked {
+            self.read_picked_file(&path);
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn pick_ms_notes_file(&mut self, ctx: &egui::Context) {
+        let slot = self.web_import.clone();
+        let ctx = ctx.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let file = rfd::AsyncFileDialog::new().add_filter(tr("Sticky Notes database"), &["sqlite"]).pick_file().await;
+            if let Some(file) = file {
+                let bytes = file.read().await;
+                *slot.borrow_mut() = Some((file.file_name(), bytes));
+                ctx.request_repaint();
+            }
+        });
+    }
+
+    #[cfg(target_os = "android")]
+    fn pick_ms_notes_file(&mut self, ctx: &egui::Context) {
+        self.pick_import_file(ctx);
     }
 
     /// Windows: copies the notes from a Sticky Notes `plum.sqlite`.
     #[cfg(windows)]
     fn import_ms_sticky_notes_from(&mut self, path: &std::path::Path) {
-        match crate::msnotes::read(path, Local::now().naive_local()) {
+        self.finish_ms_notes_import(crate::msnotes::read(path, Local::now().naive_local()));
+    }
+
+    fn finish_ms_notes_import(&mut self, parsed: Result<Vec<notes::StickyNote>, String>) {
+        match parsed {
             Ok(found) => {
                 let total = found.len();
                 let added = notes_ui::lock(&self.notes).import(found);
@@ -768,11 +865,12 @@ impl TodoApp {
                 } else if added == 0 {
                     tr("Nothing new to import: you already have these Sticky Notes.").to_string()
                 } else {
-                    format!(
-                        "{} {}",
-                        plural(added, "Imported {n} note from Microsoft Sticky Notes.", "Imported {n} notes from Microsoft Sticky Notes."),
-                        tr("Show them from this page.")
-                    )
+                    let mut msg = plural(added, "Imported {n} note from Microsoft Sticky Notes.", "Imported {n} notes from Microsoft Sticky Notes.");
+                    // As windows, imported notes wait on the page to be shown; a wall shows them.
+                    if !notes::wall() {
+                        msg = format!("{msg} {}", tr("Show them from this page."));
+                    }
+                    msg
                 });
             }
             Err(e) => self.notify(trf("Couldn't read Sticky Notes: {e}", &[("e", &e)])),
@@ -796,7 +894,7 @@ impl TodoApp {
                     tr("Nothing new to import: you already have these Keep notes.").to_string()
                 } else {
                     let mut msg = plural(added, "Imported {n} note from Google Keep.", "Imported {n} notes from Google Keep.");
-                    if notes::SUPPORTED {
+                    if !notes::wall() {
                         msg = format!("{msg} {}", tr("Show them from this page."));
                     }
                     msg
@@ -807,6 +905,11 @@ impl TodoApp {
     }
 
     fn load_import(&mut self, file_name: &str, bytes: &[u8]) {
+        // A Microsoft Sticky Notes database (plum.sqlite): into the sticky notes.
+        if notes::AVAILABLE && crate::sqlite_file::is_sqlite(bytes) {
+            self.finish_ms_notes_import(crate::msnotes::read_bytes(bytes, Local::now().naive_local()));
+            return;
+        }
         // A Google Takeout zip, or one Keep note: into the sticky notes.
         if notes::AVAILABLE && (bytes.starts_with(b"PK") || keep::looks_like_note(bytes)) {
             self.import_keep(bytes);
@@ -3317,6 +3420,7 @@ impl TodoApp {
             self.notes_page = true;
             self.notify(match (added, updated) {
                 (0, 0) => tr("Nothing to restore: you already have these notes.").to_string(),
+                (a, 0) if notes::wall() => plural(a, "Restored {n} sticky note.", "Restored {n} sticky notes."),
                 (a, 0) => format!("{} {}", plural(a, "Restored {n} sticky note.", "Restored {n} sticky notes."), tr("Show them from this page.")),
                 (a, u) => trf("Restored {a} sticky notes and updated {u}.", &[("a", &a), ("u", &u)]),
             });

@@ -1,5 +1,5 @@
-//! Microsoft Sticky Notes import (Windows): reads the notes Sticky Notes keeps on this PC,
-//! no sign-in.
+//! Microsoft Sticky Notes import: on Windows, the notes Sticky Notes keeps on this PC (no
+//! sign-in); elsewhere, a `plum.sqlite` copied from a Windows PC.
 //!
 //! Sticky Notes 3 and later keep them in an SQLite file, `plum.sqlite`, in its package
 //! folder (`%LOCALAPPDATA%\Packages\Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe\
@@ -8,8 +8,8 @@
 //! copied out first, so this works while Sticky Notes is open. The newer Sticky Notes
 //! inside OneNote keeps its notes in OneNote instead; those can't be read here.
 
-#[cfg(any(windows, test))]
 use crate::notes::StickyNote;
+use crate::sqlite_file::Value;
 use chrono::{DateTime, NaiveDateTime};
 
 /// The text without Sticky Notes' paragraph markers (`\id=<guid> `).
@@ -84,17 +84,51 @@ pub fn read(path: &std::path::Path, now: NaiveDateTime) -> Result<Vec<StickyNote
     result
 }
 
+/// Windows: the `Note` table through the SQLite library (which also sees changes still in
+/// the `-wal` file next to it).
 #[cfg(any(windows, test))]
 fn read_db(path: &std::path::Path, now: NaiveDateTime) -> Result<Vec<StickyNote>, String> {
-    use rusqlite::types::Value;
+    use rusqlite::types::Value as V;
     let db = rusqlite::Connection::open(path).map_err(|e| e.to_string())?;
-    let mut stmt = db.prepare("SELECT * FROM Note").map_err(|e| e.to_string())?;
+    let mut stmt = db.prepare("SELECT * FROM Note").map_err(|_| not_sticky_notes())?;
     let columns: Vec<String> = stmt.column_names().map(|c| c.to_string()).collect();
+    let n = columns.len();
+    let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
+    let mut table = Vec::new();
+    while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+        table.push(
+            (0..n)
+                .map(|i| match row.get::<_, V>(i) {
+                    Ok(V::Integer(v)) => Value::Integer(v),
+                    Ok(V::Real(v)) => Value::Real(v),
+                    Ok(V::Text(v)) => Value::Text(v),
+                    Ok(V::Blob(v)) => Value::Blob(v),
+                    _ => Value::Null,
+                })
+                .collect(),
+        );
+    }
+    notes_from(&columns, table, now)
+}
+
+/// Reads the notes from the bytes of a `plum.sqlite` (copied from a Windows PC), without
+/// the SQLite library: for the web app and Android.
+pub fn read_bytes(bytes: &[u8], now: NaiveDateTime) -> Result<Vec<StickyNote>, String> {
+    let table = crate::sqlite_file::read_table(bytes, "Note").map_err(|_| not_sticky_notes())?;
+    notes_from(&table.columns, table.rows, now)
+}
+
+fn not_sticky_notes() -> String {
+    crate::i18n::tr("This isn't a Sticky Notes file.").to_string()
+}
+
+/// The notes in the rows of Sticky Notes' `Note` table.
+fn notes_from(columns: &[String], rows: Vec<Vec<Value>>, now: NaiveDateTime) -> Result<Vec<StickyNote>, String> {
     let col = |name: &str| columns.iter().position(|c| c.eq_ignore_ascii_case(name));
     let (text_col, theme_col, id_col) = (col("Text"), col("Theme"), col("Id"));
     let (created_col, updated_col, deleted_col) = (col("CreatedAt"), col("UpdatedAt"), col("DeletedAt"));
     let Some(text_col) = text_col else {
-        return Err(crate::i18n::tr("This isn't a Sticky Notes file.").to_string());
+        return Err(not_sticky_notes());
     };
     let as_text = |v: &Value| match v {
         Value::Text(s) => Some(s.clone()),
@@ -107,10 +141,9 @@ fn read_db(path: &std::path::Path, now: NaiveDateTime) -> Result<Vec<StickyNote>
         Value::Text(s) => s.parse().ok(),
         _ => None,
     };
-    let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
     let mut out = Vec::new();
-    while let Some(row) = rows.next().map_err(|e| e.to_string())? {
-        let get = |i: Option<usize>| i.and_then(|i| row.get::<_, Value>(i).ok()).unwrap_or(Value::Null);
+    for row in rows {
+        let get = |i: Option<usize>| i.and_then(|i| row.get(i)).cloned().unwrap_or(Value::Null);
         // Deleted notes wait in the table until they're synced away.
         if !matches!(get(deleted_col), Value::Null) && as_int(&get(deleted_col)).unwrap_or(1) != 0 {
             continue;
@@ -167,7 +200,10 @@ mod tests {
             .unwrap();
         }
         let notes = read(&path, now()).unwrap();
+        let from_bytes = read_bytes(&std::fs::read(&path).unwrap(), now()).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
+        let key = |v: &[StickyNote]| v.iter().map(|n| (n.text.clone(), n.color, n.source_id.clone(), n.created, n.updated)).collect::<Vec<_>>();
+        assert_eq!(key(&from_bytes), key(&notes), "the plain-Rust reader reads the same notes");
         assert_eq!(notes.len(), 1, "deleted and empty notes are skipped");
         let n = &notes[0];
         assert_eq!(n.text, "Shopping\nMilk");

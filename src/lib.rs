@@ -19,6 +19,7 @@ pub mod notify;
 pub mod photos;
 pub mod pinned;
 pub mod showlist;
+pub mod sqlite_file;
 pub mod platform;
 pub mod storage;
 pub mod store_package;
