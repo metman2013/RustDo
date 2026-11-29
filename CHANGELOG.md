@@ -10,6 +10,11 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.5.3 - 2026-11-29
+
+### Improved
+- Phones and tablets (Android app and web app): scrolling keeps going after a flick and slows down gradually, instead of stopping the moment your finger lifts. Long lists and the sticky notes column are much quicker to get through.
+
 ## 0.5.2 - 2026-11-28
 
 ### New
