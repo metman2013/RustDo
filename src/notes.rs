@@ -270,6 +270,10 @@ pub struct Notes {
     /// each note's window sat on screen.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub wall_layout: bool,
+    /// Desktop: every note was taken off the desktop once (0.5.7). Older versions put new
+    /// and synced notes there by themselves; from now on only the ones you ask for go.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub desktop_opt_in: bool,
 }
 
 impl Notes {
@@ -299,13 +303,22 @@ impl Notes {
         self.notes.iter_mut().find(|n| n.id == id)
     }
 
-    /// Desktop, once: notes that were desktop windows keep their screen place as the
-    /// window's place, and are laid out afresh on the wall. `was_wall`: the notes were
+    /// Desktop, once: every note comes off the desktop (put back the ones you want with
+    /// 🖥), and notes that were desktop windows keep their screen place as the window's
+    /// place for next time, and are laid out afresh on the wall. `was_wall`: the notes were
     /// already on a wall (the 0.5.4 setting), so `pos` is a wall place. Returns whether
     /// anything changed.
     pub fn move_to_wall(&mut self, was_wall: bool) -> bool {
+        let mut changed = false;
+        if !self.desktop_opt_in {
+            self.desktop_opt_in = true;
+            for n in &mut self.notes {
+                n.open = false;
+            }
+            changed = true;
+        }
         if self.wall_layout {
-            return false;
+            return changed;
         }
         self.wall_layout = true;
         if !was_wall {
@@ -473,6 +486,67 @@ impl Notes {
                 n.window_pos = None;
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------- two processes
+
+/// The main window and the background companion both keep the notes and save the whole
+/// file. Before one saves, it merges in what the other saved: `base` is what this process
+/// last read or wrote, `ours` what it has now, `theirs` what's on disk. Field by field,
+/// whatever this process didn't change is taken from disk, so closing a note's window in
+/// one process isn't undone by the other saving an older copy.
+pub fn merge_three(base: &Notes, ours: &Notes, theirs: &Notes) -> Notes {
+    use serde_json::Value;
+    use std::collections::HashMap;
+    let values = |n: &Notes| -> HashMap<Uuid, Value> {
+        n.notes.iter().filter_map(|x| Some((x.id, serde_json::to_value(x).ok()?))).collect()
+    };
+    let (b, t) = (values(base), values(theirs));
+    let mut out: Vec<StickyNote> = Vec::with_capacity(ours.notes.len());
+    for note in &ours.notes {
+        let Ok(o) = serde_json::to_value(note) else {
+            out.push(note.clone());
+            continue;
+        };
+        match (b.get(&note.id), t.get(&note.id)) {
+            (Some(bv), Some(tv)) => {
+                let mut merged = o.clone();
+                if let (Some(m), Some(om), Some(bm), Some(tm)) = (merged.as_object_mut(), o.as_object(), bv.as_object(), tv.as_object()) {
+                    let keys: std::collections::BTreeSet<&String> = om.keys().chain(bm.keys()).chain(tm.keys()).collect();
+                    for k in keys {
+                        // Unchanged here: the other process's value (or its removal).
+                        if om.get(k) == bm.get(k) {
+                            match tm.get(k) {
+                                Some(v) => m.insert(k.clone(), v.clone()),
+                                None => m.remove(k),
+                            };
+                        }
+                    }
+                }
+                out.push(serde_json::from_value(merged).unwrap_or_else(|_| note.clone()));
+            }
+            // Deleted by the other process: gone, unless it was changed here meanwhile.
+            (Some(bv), None) => {
+                if o != *bv {
+                    out.push(note.clone());
+                }
+            }
+            // New here.
+            (None, _) => out.push(note.clone()),
+        }
+    }
+    // New in the other process.
+    for note in &theirs.notes {
+        if !b.contains_key(&note.id) && !out.iter().any(|n| n.id == note.id) {
+            out.push(note.clone());
+        }
+    }
+    Notes {
+        notes: out,
+        collapsed_groups: if ours.collapsed_groups == base.collapsed_groups { theirs.collapsed_groups.clone() } else { ours.collapsed_groups.clone() },
+        wall_layout: ours.wall_layout || theirs.wall_layout,
+        desktop_opt_in: ours.desktop_opt_in || theirs.desktop_opt_in,
     }
 }
 
@@ -795,6 +869,40 @@ mod tests {
     }
 
     #[test]
+    fn saving_an_older_copy_does_not_undo_the_other_process() {
+        // Both processes read the same notes, all on the desktop.
+        let mut base = Notes::default();
+        let ids: Vec<Uuid> = (0..5).map(|_| base.add(now(), None)).collect();
+        for n in &mut base.notes {
+            n.open = true;
+        }
+        // The companion closes every window and saves.
+        let mut theirs = base.clone();
+        for n in &mut theirs.notes {
+            n.open = false;
+        }
+        // The main window, still holding the old copy, types in one note and adds another.
+        let mut ours = base.clone();
+        ours.get_mut(ids[0]).unwrap().text = "typed here".into();
+        let new_here = ours.add(now(), None);
+        // ... while the companion deleted one and made one.
+        theirs.remove(ids[4]);
+        let new_there = theirs.add(now(), None);
+
+        let m = merge_three(&base, &ours, &theirs);
+        assert!(m.notes.iter().all(|n| !n.open), "closed windows stay closed");
+        assert_eq!(m.get(ids[0]).unwrap().text, "typed here");
+        assert!(m.get(new_here).is_some() && m.get(new_there).is_some());
+        assert!(m.get(ids[4]).is_none(), "deleted there stays deleted");
+
+        // Putting one note on the desktop here keeps the others off it.
+        let mut ours = theirs.clone();
+        ours.get_mut(ids[1]).unwrap().open = true;
+        let m = merge_three(&theirs, &ours, &theirs);
+        assert_eq!(m.notes.iter().filter(|n| n.open).map(|n| n.id).collect::<Vec<_>>(), vec![ids[1]]);
+    }
+
+    #[test]
     fn desktop_windows_keep_their_place_when_notes_move_to_the_wall() {
         let mut notes = Notes::default();
         let a = notes.add(now(), None);
@@ -802,8 +910,18 @@ mod tests {
         notes.get_mut(a).unwrap().open = true;
         assert!(notes.move_to_wall(false));
         let n = notes.get(a).unwrap();
-        assert_eq!((n.pos, n.window_pos, n.open), (None, Some([1500.0, 300.0]), true));
+        assert_eq!((n.pos, n.window_pos, n.open), (None, Some([1500.0, 300.0]), false), "off the desktop, place kept");
+        notes.get_mut(a).unwrap().open = true;
         assert!(!notes.move_to_wall(false), "only once");
+        assert!(notes.get(a).unwrap().open, "a note put back on the desktop stays there");
+
+        // 0.5.6 already moved them to the wall, but left old notes on the desktop.
+        let mut v056 = Notes { wall_layout: true, ..Default::default() };
+        let c = v056.add(now(), None);
+        v056.get_mut(c).unwrap().open = true;
+        v056.get_mut(c).unwrap().pos = Some([16.0, 16.0]);
+        assert!(v056.move_to_wall(false));
+        assert_eq!((v056.get(c).unwrap().open, v056.get(c).unwrap().pos), (false, Some([16.0, 16.0])));
 
         // Notes already on the 0.5.4 wall keep their wall places.
         let mut wall = Notes::default();

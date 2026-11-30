@@ -3,6 +3,13 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.5.7 - 2026-11-30
+
+### Corrections
+- Windows et Linux : les pense-bêtes s'ouvraient d'eux-mêmes sur le bureau, parfois tous à la fois, ce qui pouvait ralentir l'ordinateur. Toutes les notes sont maintenant retirées du bureau une fois ; seules celles que vous y placez avec 🖥 y apparaissent désormais.
+- Après avoir fermé des fenêtres de notes, cliquer sur 🖥 sur une autre note pouvait rouvrir toutes celles fermées. La fenêtre principale de RustDo et son assistant en arrière-plan fusionnent maintenant leurs modifications au lieu de les écraser.
+- Après une mise à jour, un assistant en arrière-plan qui tourne encore avec l'ancienne version est redémarré, pour qu'il n'affiche plus les notes à l'ancienne.
+
 ## 0.5.6 - 2026-11-29
 
 ### Nouveautés

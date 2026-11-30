@@ -3,6 +3,13 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.5.7 - 2026-11-30
+
+### Behoben
+- Windows und Linux: Haftnotizen öffneten sich immer wieder von selbst auf dem Desktop, manchmal alle auf einmal, was den Computer verlangsamen konnte. Alle Notizen werden jetzt einmal vom Desktop genommen; ab jetzt erscheinen nur noch die, die du mit 🖥 dorthin legst.
+- Nach dem Schließen von Notizfenstern konnte ein Klick auf 🖥 bei einer anderen Notiz alle geschlossenen wieder öffnen. RustDos Hauptfenster und sein Hintergrundhelfer führen ihre Änderungen jetzt zusammen, statt sie zu überschreiben.
+- Nach einem Update wird ein noch laufender Hintergrundhelfer der alten Version neu gestartet, damit er Notizen nicht mehr auf die alte Art zeigt.
+
 ## 0.5.6 - 2026-11-29
 
 ### Neu

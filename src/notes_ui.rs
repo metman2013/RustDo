@@ -49,6 +49,10 @@ pub struct Shared {
     /// When `notes.json` was last written or read by this process: another RustDo process
     /// (the main window or the companion) saving it changes the file's time.
     file_stamp: Option<std::time::SystemTime>,
+    /// The notes as this process last read or wrote them: what the other process's saves
+    /// are merged against (see `notes::merge_three`). Not used on the web (one process).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    base: Notes,
     /// Pinned lists' tasks, filled in by whoever shows the cards (see pinned.rs).
     pub cards: HashMap<Uuid, CardList>,
     /// What was done on the cards, for the owner to carry out.
@@ -92,6 +96,7 @@ impl Shared {
         #[cfg(target_arch = "wasm32")]
         let (notes, warning) = notes::browser::load();
         Arc::new(Mutex::new(Shared {
+            base: notes.clone(),
             notes,
             path,
             dirty: false,
@@ -116,12 +121,9 @@ impl Shared {
     }
 
     /// Picks up changes another RustDo process saved (the main window and the background
-    /// companion share `notes.json`). Our own unsaved changes win: they're saved shortly.
-    /// Returns whether anything was reloaded.
+    /// companion share `notes.json`), merged with ours: what we changed since we last read
+    /// or wrote the file stays ours, the rest is theirs. Returns whether anything was read.
     pub fn reload_if_changed(&mut self) -> bool {
-        if self.dirty {
-            return false;
-        }
         let stamp = self.stamp();
         if stamp.is_none() || stamp == self.file_stamp {
             return false;
@@ -130,20 +132,22 @@ impl Shared {
         if let Some(path) = &self.path {
             let (fresh, warning) = notes::file::load(path);
             if warning.is_none() {
+                let merged = notes::merge_three(&self.base, &self.notes, &fresh);
                 // Keep window positions for notes that are still showing.
-                self.spawn.retain(|id, _| fresh.notes.iter().any(|n| n.id == *id && n.open));
-                self.notes = fresh;
+                self.spawn.retain(|id, _| merged.notes.iter().any(|n| n.id == *id && n.open));
+                self.notes = merged;
+                self.base = fresh;
             }
         }
         self.file_stamp = stamp;
         true
     }
 
-    /// Desktop, once (0.5.6): the notes move onto the wall in the RustDo window, and
-    /// windows keep their places on screen. Called every frame by the main window and the
+    /// Desktop, once: the notes move onto the wall in the RustDo window (0.5.6) and come
+    /// off the desktop (0.5.7). Called every frame by the main window and the
     /// companion, as either may be the first to see an older notes file.
     pub fn move_to_wall_once(&mut self, was_wall: bool) {
-        if notes::SUPPORTED && !self.notes.wall_layout && self.notes.move_to_wall(was_wall) {
+        if notes::SUPPORTED && !(self.notes.wall_layout && self.notes.desktop_opt_in) && self.notes.move_to_wall(was_wall) {
             self.spawn.clear();
             self.changed();
             self.save_if_due(true);
@@ -187,6 +191,8 @@ impl Shared {
         }
         let _ = safety_dir;
         self.notes = notes;
+        // A restore replaces everything: nothing on disk is merged back in.
+        self.file_stamp = self.stamp();
         self.notes.repair();
         self.spawn.clear();
         self.confirm_delete = None;
@@ -220,10 +226,17 @@ impl Shared {
             return;
         }
         self.dirty = false;
+        // The other process saved since we last looked: take its changes in first, so
+        // writing our copy doesn't undo them.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.path.is_some() && self.stamp() != self.file_stamp {
+            self.reload_if_changed();
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(path) = &self.path {
             match notes::file::save(path, &self.notes) {
                 Ok(()) => {
+                    self.base = self.notes.clone();
                     self.file_stamp = std::fs::metadata(path).and_then(|m| m.modified()).ok();
                     if self.warning.as_deref().is_some_and(is_save_warning) {
                         self.warning = None;

@@ -91,6 +91,13 @@ const QUIT_APP_REQUEST: &str = "quit-app.request";
 const FOCUS_NOTE_REQUEST: &str = "focus-note.request";
 /// "Quit RustDo completely" in the main window: the companion stops too.
 const QUIT_COMPANION_REQUEST: &str = "quit-companion.request";
+/// The running companion's version, so RustDo can restart one left over from before an
+/// update (it would keep showing notes the old way).
+const COMPANION_VERSION: &str = "companion.version";
+
+/// RustDo is restarting an outdated companion: its "quit" also asks the main window to
+/// close, which must be ignored meanwhile.
+static RESTARTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Held by the companion while it runs.
 pub fn lock_companion() -> Option<File> {
@@ -165,9 +172,45 @@ pub fn take_show_app_request() -> bool {
     take_request(SHOW_APP_REQUEST)
 }
 
-/// The tray's "Quit RustDo completely" asked the main window to close.
+/// The tray's "Quit RustDo completely" asked the main window to close (not while RustDo
+/// is restarting an outdated companion: that one's quitting asks it too).
 pub fn take_quit_app_request() -> bool {
+    if RESTARTING.load(std::sync::atomic::Ordering::SeqCst) {
+        return false;
+    }
     take_request(QUIT_APP_REQUEST)
+}
+
+/// Whether the running companion is this version of RustDo.
+fn companion_is_current() -> bool {
+    runtime_path(COMPANION_VERSION)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .is_some_and(|v| v.trim() == crate::update::CURRENT_VERSION)
+}
+
+/// Stops a companion left running from an older version (an update replaced the program
+/// but not the running copy), waiting a few seconds for it to go. Returns whether it's gone.
+fn stop_outdated_companion() -> bool {
+    use std::sync::atomic::Ordering;
+    log::info!(target: "rustdo", "restarting the companion: it's from another version");
+    RESTARTING.store(true, Ordering::SeqCst);
+    request(QUIT_COMPANION_REQUEST);
+    let mut gone = false;
+    for _ in 0..50 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        if !is_running() {
+            gone = true;
+            break;
+        }
+    }
+    // Its "close the main window too" request is not for us.
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let _ = take_request(QUIT_APP_REQUEST);
+    RESTARTING.store(false, Ordering::SeqCst);
+    if !gone {
+        let _ = take_request(QUIT_COMPANION_REQUEST);
+    }
+    gone
 }
 
 /// Asks the companion to stop (RustDo is quitting completely). Until RustDo is opened
@@ -188,7 +231,8 @@ pub fn ensure(settings: &Settings) {
     if !wanted(settings) {
         return; // a running companion sees the settings and stops by itself
     }
-    if is_running() {
+    // A companion from another version (left running by an update) is restarted.
+    if is_running() && (companion_is_current() || !stop_outdated_companion()) {
         // It may be running quietly (reminders only): ask it to show the tray and notes.
         if settings.companion {
             request(WAKE_REQUEST);
@@ -292,6 +336,9 @@ mod process {
     /// Entry point for `rustdo.exe --companion`.
     pub fn run(args: &[String]) {
         let Some(lock) = lock_companion() else { return }; // already running
+        if let Some(path) = runtime_path(COMPANION_VERSION) {
+            let _ = std::fs::write(path, crate::update::CURRENT_VERSION);
+        }
         let started_at_sign_in = is_sign_in_launch(args);
         let Some(settings) = read_settings() else { return };
         if !wanted(&settings) {
