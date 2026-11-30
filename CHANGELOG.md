@@ -10,6 +10,13 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.5.7 - 2026-11-30
+
+### Fixed
+- Windows and Linux: sticky notes kept opening on the desktop by themselves, sometimes all at once, which could slow the computer down. Every note is now taken off the desktop once; only the ones you put there with 🖥 show up from now on.
+- Closing note windows and then clicking 🖥 on another note could reopen all the closed ones. RustDo's main window and its background helper now merge each other's changes instead of saving over them.
+- After an update, a background helper still running from the older version is restarted, so it doesn't keep showing notes the old way.
+
 ## 0.5.6 - 2026-11-29
 
 ### New

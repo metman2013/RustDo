@@ -3,6 +3,13 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.5.7 - 2026-11-30
+
+### Correcciones
+- Windows y Linux: las notas rápidas se abrían solas en el escritorio, a veces todas a la vez, lo que podía ralentizar el equipo. Ahora todas las notas se quitan del escritorio una vez; a partir de ahora solo aparecen las que pongas ahí con 🖥.
+- Tras cerrar ventanas de notas, hacer clic en 🖥 en otra nota podía volver a abrir todas las cerradas. La ventana principal de RustDo y su ayudante en segundo plano ahora combinan sus cambios en lugar de sobrescribirlos.
+- Tras una actualización, un ayudante en segundo plano que siga funcionando con la versión anterior se reinicia, para que no siga mostrando las notas a la manera antigua.
+
 ## 0.5.6 - 2026-11-29
 
 ### Novedades

@@ -6,7 +6,7 @@
 name = "rustdo-android"
 # Must match [workspace.package] version in ../Cargo.toml (CI checks this).
 # app/build.gradle derives Android's versionCode from it, so every release installs as an update.
-version = "0.5.6"
+version = "0.5.7"
 edition = "2021"
 license = "MIT"
 publish = false
