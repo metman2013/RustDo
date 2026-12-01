@@ -607,6 +607,20 @@ impl Store {
         self.tasks.iter_mut().find(|t| t.id == id)
     }
 
+    /// Moves a task to another list, at the top of it (in "My order"). Returns where it
+    /// was (list, position), for Undo; `None` if it's already there or doesn't exist.
+    pub fn move_to_list(&mut self, id: Uuid, list: Uuid) -> Option<(Uuid, i64)> {
+        if !self.lists.iter().any(|l| l.id == list) {
+            return None;
+        }
+        let was = self.task(id).filter(|t| t.list_id != list).map(|t| (t.list_id, t.position))?;
+        let top = self.tasks.iter().filter(|t| t.list_id == list && t.id != id).map(|t| t.position).min().unwrap_or(0).min(0);
+        let t = self.task_mut(id)?;
+        t.list_id = list;
+        t.position = top - 1024;
+        Some(was)
+    }
+
     /// Adds a task in the context of `view`, the way Microsoft To Do does:
     /// adding from My Day puts it in My Day, from Important marks it important, etc.
     pub fn add_task(&mut self, title: &str, view: View, now: NaiveDateTime) -> Option<Uuid> {
@@ -850,6 +864,23 @@ mod tests {
         let back: Task = serde_json::from_value(old).unwrap();
         assert_eq!(back.repeat_every, 1);
         assert!(serde_json::to_value(&back).unwrap().get("repeat_every").is_none(), "1 isn't written");
+    }
+
+    #[test]
+    fn moving_a_task_to_another_list_puts_it_on_top() {
+        let now = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap().and_hms_opt(9, 0, 0).unwrap();
+        let mut s = Store::new();
+        let home = s.default_list;
+        let work = s.add_list("Work").unwrap();
+        let a = s.add_task("Call Sam", View::List(home), now).unwrap();
+        let b = s.add_task("Report", View::List(work), now).unwrap();
+        s.task_mut(b).unwrap().position = -50;
+        assert_eq!(s.move_to_list(a, work), Some((home, 0)));
+        let t = s.task(a).unwrap();
+        assert_eq!(t.list_id, work);
+        assert!(t.position < -50, "on top of the list's own order");
+        assert_eq!(s.move_to_list(a, work), None, "already there");
+        assert_eq!(s.move_to_list(a, Uuid::new_v4()), None, "no such list");
     }
 
     #[test]

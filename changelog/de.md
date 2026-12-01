@@ -3,6 +3,11 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.5.8 - 2026-12-01
+
+### Neu
+- Verschiebe eine Aufgabe in eine andere Liste: Klicke sie mit der rechten Maustaste an (auf dem Handy: gedrückt halten) und wähle „In Liste verschieben“. Am Computer kannst du eine Aufgabe auch auf eine Liste in der Seitenleiste ziehen. Sie landet oben in dieser Liste, und „Rückgängig“ holt sie zurück.
+
 ## 0.5.7 - 2026-11-30
 
 ### Behoben
