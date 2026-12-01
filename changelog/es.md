@@ -3,6 +3,11 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.5.8 - 2026-12-01
+
+### Novedades
+- Mueve una tarea a otra lista: haz clic derecho en ella (o mantenla pulsada en el teléfono) y elige Mover a la lista. En el ordenador también puedes arrastrar una tarea a una lista de la barra lateral. Queda arriba de esa lista, y Deshacer la devuelve.
+
 ## 0.5.7 - 2026-11-30
 
 ### Correcciones

@@ -10,6 +10,11 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.5.8 - 2026-12-01
+
+### New
+- Move a task to another list: right-click it (or press and hold on a phone) and choose Move to list. On a computer you can also drag a task onto a list in the sidebar. It goes to the top of that list, and Undo puts it back.
+
 ## 0.5.7 - 2026-11-30
 
 ### Fixed

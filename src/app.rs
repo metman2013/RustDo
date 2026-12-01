@@ -82,6 +82,8 @@ enum Action {
     MoveTask(Vec<Uuid>, Uuid, usize),
     /// Make a sticky note from a task (and remove the task).
     ToNote(Uuid),
+    /// Move a task to another list (task, list).
+    MoveToList(Uuid, Uuid),
     /// Swiped right: tick it off (with Undo).
     SwipeDone(Uuid),
 }
@@ -155,6 +157,8 @@ enum UndoOp {
     Completed { id: Uuid, next: Option<Uuid> },
     /// A sticky note put in the Archive.
     Archived(Uuid),
+    /// A task moved to another list: (task, its old list, its old place).
+    MovedList(Uuid, Uuid, i64),
 }
 
 pub struct TodoApp {
@@ -3624,6 +3628,20 @@ impl TodoApp {
         }
     }
 
+    /// Moves a task to another list (its menu, or dropped on a list in the sidebar), with
+    /// Undo.
+    fn move_to_list(&mut self, id: Uuid, list: Uuid) {
+        let Some((was, position)) = self.store.move_to_list(id, list) else { return };
+        let title = self.store.task(id).map(|t| t.title.clone()).unwrap_or_default();
+        let name = self.store.list_name(list).to_string();
+        self.toast = Some(Toast {
+            text: trf("Moved “{title}” to {list}", &[("title", &title), ("list", &name)]),
+            undo: Some(UndoOp::MovedList(id, was, position)),
+            at: Instant::now(),
+        });
+        self.dirty = true;
+    }
+
     fn delete_task(&mut self, id: Uuid) {
         if let Some((idx, task)) = self.store.remove_task(id) {
             if self.selected == Some(id) {
@@ -3675,6 +3693,7 @@ impl TodoApp {
             Action::MoveTask(shown, id, to) => {
                 self.dirty |= self.store.move_task(&shown, id, to);
             }
+            Action::MoveToList(id, list) => self.move_to_list(id, list),
             Action::ToggleExpand(id) => {
                 if !self.expanded.remove(&id) {
                     self.expanded.insert(id);
@@ -3933,6 +3952,19 @@ impl TodoApp {
                             let selected = self.view == View::List(id) && !searching && !self.notes_page;
                             let r = nav_row(ui, selected, icon, &name, count);
                             rows.push((id, r.rect));
+                            // A task being dragged (desktop): drop it on a list to move it there.
+                            let task_drag = Id::new(("task_drag", self.view));
+                            if let Some(task) = ui.ctx().data(|d| d.get_temp::<Uuid>(task_drag)) {
+                                let (pos, released) = ui.input(|i| (i.pointer.interact_pos(), !i.pointer.primary_down()));
+                                if pos.is_some_and(|p| r.rect.contains(p)) && self.store.task(task).is_some_and(|t| t.list_id != id) {
+                                    ui.painter().rect_stroke(r.rect, 6.0, Stroke::new(2.0_f32, ACCENT), egui::StrokeKind::Inside);
+                                    ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+                                    if released {
+                                        ui.ctx().data_mut(|d| d.remove::<Uuid>(task_drag));
+                                        self.move_to_list(task, id);
+                                    }
+                                }
+                            }
                             // Desktop: drag a list to move it. Touch: dragging the row scrolls,
                             // so a ≡ handle (left of the count) moves it instead.
                             if !is_touch(ui) && r.drag_started() {
@@ -4451,7 +4483,8 @@ impl TodoApp {
                     }
                 } else {
                     sort_tasks(&mut open, sort);
-                    // "My order": drag a task (desktop) or use Move up / down in its menu.
+                    // "My order": drag a task (desktop) or use Move up / down in its menu. Drag
+                    // it onto a list in the sidebar to move it to that list.
                     let ids: Vec<Uuid> = open.iter().map(|t| t.id).collect();
                     let drag_id = Id::new(("task_drag", view));
                     let mut rects: Vec<(Uuid, Rect)> = Vec::new();
@@ -4466,7 +4499,9 @@ impl TodoApp {
                     if let Some(dragged) = dragged {
                         let (pointer, released) = ui.input(|i| (i.pointer.interact_pos(), !i.pointer.primary_down()));
                         match pointer {
-                            Some(pos) if ids.contains(&dragged) => {
+                            // Over the task list (elsewhere, e.g. over a list in the sidebar,
+                            // it can be dropped there instead).
+                            Some(pos) if ids.contains(&dragged) && ui.clip_rect().contains(pos) => {
                                 let others: Vec<&(Uuid, Rect)> = rects.iter().filter(|(id, _)| *id != dragged).collect();
                                 let to = others.iter().filter(|(_, r)| r.center().y < pos.y).count();
                                 let y = match others.get(to) {
@@ -5236,6 +5271,13 @@ impl TodoApp {
                     self.dirty = true;
                 }
                 Some(UndoOp::Archived(id)) => notes_ui::lock(&self.notes).archive(id, false),
+                Some(UndoOp::MovedList(id, list, position)) => {
+                    if let Some(t) = self.store.task_mut(id) {
+                        t.list_id = list;
+                        t.position = position;
+                    }
+                    self.dirty = true;
+                }
                 None => {}
             }
         } else if close {
@@ -6105,6 +6147,17 @@ fn task_row(
                     }
                 }
             }
+        }
+        // Move to another list (on a computer you can also drag the task onto a list).
+        if store.lists.len() > 1 {
+            ui.menu_button(tr("➡  Move to list"), |ui| {
+                for l in store.lists.iter().filter(|l| l.id != t.list_id) {
+                    if ui.button(&l.name).clicked() {
+                        actions.push(Action::MoveToList(t.id, l.id));
+                        ui.close_menu();
+                    }
+                }
+            });
         }
         if notes::AVAILABLE && ui.button(tr("📝  Turn into a sticky note")).on_hover_text(tr("Subtasks become a checklist")).clicked() {
             actions.push(Action::ToNote(t.id));

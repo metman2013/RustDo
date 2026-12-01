@@ -3,6 +3,11 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.5.8 - 2026-12-01
+
+### Nouveautés
+- Déplacez une tâche vers une autre liste : faites un clic droit dessus (ou un appui long sur un téléphone) et choisissez Déplacer vers la liste. Sur un ordinateur, vous pouvez aussi faire glisser une tâche sur une liste de la barre latérale. Elle arrive en haut de cette liste, et Annuler la remet en place.
+
 ## 0.5.7 - 2026-11-30
 
 ### Corrections
