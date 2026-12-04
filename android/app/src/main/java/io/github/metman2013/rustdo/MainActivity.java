@@ -48,11 +48,32 @@ public class MainActivity extends NativeActivity {
     private volatile int pickState = 2;
     private volatile byte[] picked;
 
+    // A RustDo link the app was opened with (rustdo.app/join#… or /sync#…), until Rust takes it.
+    private volatile String link;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         Log.i(TAG, "onCreate (restoring: " + (savedInstanceState != null) + ")");
         alive = true;
+        // Not when Android brings RustDo back: the link was handled the first time.
+        if (savedInstanceState == null) {
+            keepLink(getIntent());
+        }
         super.onCreate(savedInstanceState);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        keepLink(intent);
+    }
+
+    private void keepLink(Intent intent) {
+        if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) {
+            link = intent.getData().toString();
+            Log.i(TAG, "opened from a RustDo link");
+        }
     }
 
     @Override
@@ -85,6 +106,13 @@ public class MainActivity extends NativeActivity {
     }
 
     // ------------------------------------------------------------------ called from Rust
+
+    /** The link RustDo was opened with, once (then null). */
+    public String takeLink() {
+        String l = link;
+        link = null;
+        return l;
+    }
 
     /** The Rust app saved tasks.json. (Off the app's thread: it shouldn't wait for this.) */
     public void dataChanged() {

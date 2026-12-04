@@ -159,6 +159,21 @@ fn handle(hub: &mut Hub, mut request: Request) {
             },
             Err(e) => error(400, &e),
         },
+        // A new code or sync key replaced it (RustDo 0.6.2): the old one stops working.
+        (Method::Post, "/api/share/close") | (Method::Post, "/api/account/close") => {
+            let account = path == "/api/account/close";
+            match read_json::<serde_json::Value>(&mut request) {
+                Ok(v) => {
+                    let id = v.get(if account { "key" } else { "code" }).and_then(|c| c.as_str()).unwrap_or("").to_string();
+                    let result = if account { hub.close_account(&id) } else { hub.close_list(&id) };
+                    match result {
+                        Ok(gone) => json(200, serde_json::json!({ "closed": gone })),
+                        Err(e) => error(500, &e),
+                    }
+                }
+                Err(e) => error(400, &e),
+            }
+        }
         (Method::Options, _) => Response::from_data(Vec::new()).with_status_code(204),
         _ => error(404, "not found"),
     };

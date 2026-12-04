@@ -641,6 +641,16 @@ pub fn create(hub: String, ctx: &eframe::egui::Context) -> std::sync::mpsc::Rece
     rx
 }
 
+/// A new sync key replaced this one: the hub drops the old account, so the old key stops
+/// working (a hub from before 0.6.2 doesn't know this; the old copy then stays, unused).
+pub fn close(hub: &str, key: &str) {
+    post(hub, "/api/account/close", serde_json::json!({ "key": hub_key(key) }), |r| {
+        if let Err(e) = r {
+            log::warn!(target: "rustdo", "couldn't close the old sync key: {e}");
+        }
+    });
+}
+
 /// Sends one round.
 pub fn sync(hub: &str, out: Outgoing, ctx: &eframe::egui::Context) -> std::sync::mpsc::Receiver<Done> {
     let (tx, rx) = std::sync::mpsc::channel();

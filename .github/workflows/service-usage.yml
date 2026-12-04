@@ -1,0 +1,45 @@
+# How busy RustDo sharing (hub.rustdo.app) was this week, against Cloudflare's free limits.
+# Posts the numbers as a comment on the issue "RustDo sharing: weekly usage" (made the
+# first time), so the repository owner gets them by email. Also runs by hand: Actions ›
+# Service usage › Run workflow.
+#
+# Needs the repository secret CLOUDFLARE_ANALYTICS_TOKEN: a Cloudflare API token with
+# "Account Analytics: Read" (My Profile › API Tokens › Create Token › Custom token).
+name: Service usage
+
+on:
+  schedule:
+    # Mondays, 07:23 UTC.
+    - cron: "23 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Ask Cloudflare
+        id: usage
+        env:
+          CLOUDFLARE_ANALYTICS_TOKEN: ${{ secrets.CLOUDFLARE_ANALYTICS_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 tools/service_usage.py > report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Post it on the usage issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: "RustDo sharing: weekly usage"
+        run: |
+          n=$(gh api "repos/${{ github.repository }}/issues?state=all&per_page=100" \
+                --jq "[.[] | select(.title == env.TITLE and .pull_request == null)][0].number // empty")
+          if [ -z "$n" ]; then
+            n=$(gh api "repos/${{ github.repository }}/issues" -f title="$TITLE" \
+                  -f body="Each week, how busy RustDo sharing (hub.rustdo.app) was, from .github/workflows/service-usage.yml." \
+                  --jq .number)
+          fi
+          gh api "repos/${{ github.repository }}/issues/$n/comments" -F body=@report.md > /dev/null
+          echo "Posted on issue #$n"

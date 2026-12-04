@@ -350,12 +350,18 @@ pub enum Done {
     Synced(Outgoing, Result<SyncResponse, String>),
     Shared { list_id: Uuid, hub: String, result: Result<String, String> },
     Joined { hub: String, code: String, result: Result<SyncResponse, String> },
+    /// The old code of a list that got a new one was closed (or couldn't be: nothing to do).
+    Closed,
 }
 
 pub enum Job {
     Sync { hub: String, out: Outgoing },
     Share { hub: String, list_id: Uuid },
     Join { hub: String, code: String },
+    /// A list got a new code: everything under the old one goes from the hub, so the old
+    /// code and link stop working. (Hubs from before 0.6.2 don't know this: then the old
+    /// copy just stays there, unused.)
+    Close { hub: String, code: String },
 }
 
 /// RustDo sharing: the free service run for RustDo (Cloudflare, see cloud/), which only
@@ -461,6 +467,14 @@ fn run_one(job: Job, done: impl FnOnce(Done) + Send + 'static) {
                     v.get("code").and_then(Value::as_str).map(str::to_string).ok_or_else(|| tr("unexpected answer from the hub").into())
                 });
                 done(Done::Shared { list_id, hub, result });
+            });
+        }
+        Job::Close { hub, code } => {
+            post(&hub, "/api/share/close", serde_json::json!({ "code": hub_code(&code) }), move |r| {
+                if let Err(e) = r {
+                    log::warn!(target: "rustdo", "couldn't close an old share code: {e}");
+                }
+                done(Done::Closed);
             });
         }
         Job::Join { hub, code } => {

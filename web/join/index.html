@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>RustDo: Join a shared list</title>
+<script>
+  // A RustDo link (https://rustdo.app/join#CODE): on to the web app, which opens
+  // "Join a shared list" with the code filled in. On Android, the RustDo app opens these links
+  // itself when it's installed. The code is after "#", so it never reaches a server.
+  location.replace('/#join=' + location.hash.slice(1));
+</script>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 32rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5; }
+</style>
+</head>
+<body>
+<p>Opening RustDo… If nothing happens, <a href="/">open RustDo</a> and enter the code for a shared list there.</p>
+</body>
+</html>

@@ -24,3 +24,11 @@ with the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 Limits (in `src/lib.js`): 2 MB per request, 2,000 changes per request, 64 KB per item,
 5,000 items and 16 MB per list, 240 requests a minute per list, 300 a minute per address.
 A list nobody syncs for 400 days is removed; every device keeps its own copy.
+
+## How busy it is
+
+`.github/workflows/service-usage.yml` asks Cloudflare's analytics every Monday (or when run
+by hand) how many requests the service had each day and how much it stores, against the
+free plan's limits, and posts that on the issue "RustDo sharing: weekly usage". It needs the
+repository secret `CLOUDFLARE_ANALYTICS_TOKEN`: a Cloudflare API token with **Account
+Analytics: Read** (My Profile › API Tokens › Create Token › Create Custom Token).

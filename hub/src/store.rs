@@ -307,6 +307,25 @@ impl Hub {
         Ok(Some(response))
     }
 
+    /// Removes a shared list (its owner made a new code: the old one stops working).
+    /// Returns whether there was one.
+    pub fn close_list(&mut self, code: &str) -> Result<bool, String> {
+        let gone = self.db.lists.remove(&normalize_code(code)).is_some();
+        if gone {
+            self.save()?;
+        }
+        Ok(gone)
+    }
+
+    /// Removes an account (a new sync key replaced it).
+    pub fn close_account(&mut self, key: &str) -> Result<bool, String> {
+        let gone = self.db.accounts.remove(&normalize_code(key)).is_some();
+        if gone {
+            self.save()?;
+        }
+        Ok(gone)
+    }
+
     pub fn account_count(&self) -> usize {
         self.db.accounts.len()
     }
@@ -595,6 +614,18 @@ mod tests {
         assert_eq!(again.changes.len(), 1);
         assert!(hub.new_account_with(Some("nope".into())).is_err());
         assert_eq!(hub.account_count(), 1);
+    }
+
+    #[test]
+    fn closed_lists_and_accounts_are_gone() {
+        let mut hub = Hub::memory();
+        let code = hub.share(ShareRequest { list_id: "L1".into(), id: None }).unwrap().code;
+        assert!(hub.close_list(&code.to_lowercase()).unwrap());
+        assert!(hub.sync(SyncRequest { code: code.clone(), since: 0, changes: vec![] }).unwrap().is_none());
+        assert!(!hub.close_list(&code).unwrap(), "already gone");
+        let key = hub.new_account().unwrap();
+        assert!(hub.close_account(&key).unwrap());
+        assert!(hub.account_sync(AccountSyncRequest { key, since: 0, changes: vec![] }).unwrap().is_none());
     }
 
     #[test]

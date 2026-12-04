@@ -31,6 +31,15 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- RustDo's links (a shared list's code, a sync key) open the app, not the
+                 browser. rustdo.app/.well-known/assetlinks.json vouches for this app. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="rustdo.app" android:pathPrefix="/join" />
+                <data android:scheme="https" android:host="rustdo.app" android:pathPrefix="/sync" />
+            </intent-filter>
         </activity>
 
         <activity
