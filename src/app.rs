@@ -137,10 +137,14 @@ struct AccountDialog {
 struct ShareDialog {
     /// The list being shared; `None` when joining someone else's list.
     list: Option<Uuid>,
+    /// "My own RustDo Hub" (with `hub`) instead of RustDo sharing.
+    own_hub: bool,
     hub: String,
     code: String,
     busy: bool,
     error: Option<String>,
+    /// Moving an already shared list over to RustDo sharing.
+    moving: bool,
 }
 
 struct Toast {
@@ -2440,13 +2444,24 @@ impl TodoApp {
     }
 
     fn open_share_dialog(&mut self, list: Option<Uuid>) {
+        // The hub used last for sharing, or else the one "Sync my devices" uses. Someone who
+        // has their own hub keeps using it; everyone else gets RustDo sharing.
+        let hub = self
+            .store
+            .settings
+            .hub
+            .clone()
+            .or_else(|| self.store.account.as_ref().map(|a| a.hub.clone()))
+            .filter(|h| !sync::is_service(h))
+            .unwrap_or_default();
         self.share_dialog = Some(ShareDialog {
             list,
-            // The hub used last for sharing, or else the one "Sync my devices" uses.
-            hub: self.store.settings.hub.clone().or_else(|| self.store.account.as_ref().map(|a| a.hub.clone())).unwrap_or_default(),
+            own_hub: !hub.is_empty(),
+            hub,
             code: String::new(),
             busy: false,
             error: None,
+            moving: false,
         });
     }
 
@@ -2516,6 +2531,13 @@ impl TodoApp {
                 let dialog = self.share_dialog.as_mut().filter(|d| d.list == Some(list_id));
                 match result {
                     Ok(code) => {
+                        // Moved to RustDo sharing: the old share is replaced, and everything
+                        // goes up again (encrypted) on the next round.
+                        let moving = self.share_dialog.as_ref().is_some_and(|d| d.list == Some(list_id) && d.moving);
+                        if moving {
+                            self.store.shares.retain(|s| s.list_id != list_id);
+                        }
+                        let dialog = self.share_dialog.as_mut().filter(|d| d.list == Some(list_id));
                         if self.store.lists.iter().any(|l| l.id == list_id) && !self.store.shares.iter().any(|s| s.list_id == list_id) {
                             self.store.shares.push(sync::Share {
                                 list_id,
@@ -2553,6 +2575,7 @@ impl TodoApp {
                             self.notes_page = false;
                             self.show_nav = false;
                             self.share_dialog = None;
+                            platform::clear_join_link();
                             self.notify(trf("Joined “{name}”", &[("name", &self.store.list_name(id))]));
                         }
                         None => {
@@ -2587,23 +2610,66 @@ impl TodoApp {
         let mut close = false;
         let mut stop_sharing = false;
         let mut submit = false;
+        let mut move_to_service = false;
         dialog_window(ctx, title, self.insets)
             .show(ctx, |ui| {
                 ui.set_max_width(dialog_width(ui, 380.0));
                 if let Some(share) = &existing {
                     ui.label(trf("“{list_name}” is shared. Anyone with this code can join it from their RustDo:", &[("list_name", &list_name)]));
                     ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        ui.add(egui::Label::new(RichText::new(&share.code).monospace().size(26.0).strong()).selectable(true));
-                        copy_button(ui, tr("Copy"), || share.code.clone());
-                    });
-                    ui.label(RichText::new(trf("Hub: {hub}", &[("hub", &share.hub)])).weak().small());
+                    let secret = crate::e2e::Secret::parse(&share.code);
+                    if let Some(secret) = &secret {
+                        // Encrypted (0.6): a longer code, and a link that fills it in.
+                        ui.add(egui::Label::new(RichText::new(&share.code).monospace().size(18.0).strong()).selectable(true).wrap());
+                        ui.horizontal_wrapped(|ui| {
+                            copy_button(ui, tr("Copy code"), || share.code.clone());
+                            let link = secret.link();
+                            copy_button(ui, tr("Copy link"), move || link.clone());
+                        });
+                        ui.label(RichText::new(tr("🔒 End-to-end encrypted: the hub can't read this list.")).color(Color32::from_rgb(0x16, 0xA3, 0x4A)).small());
+                    } else {
+                        ui.horizontal(|ui| {
+                            ui.add(egui::Label::new(RichText::new(&share.code).monospace().size(26.0).strong()).selectable(true));
+                            copy_button(ui, tr("Copy"), || share.code.clone());
+                        });
+                    }
+                    if sync::is_service(&share.hub) {
+                        ui.label(RichText::new(tr("Shared through RustDo sharing")).weak().small());
+                    } else {
+                        ui.label(RichText::new(trf("Hub: {hub}", &[("hub", &share.hub)])).weak().small());
+                    }
                     let status = match (&self.sync_error, share.last_sync) {
                         (Some(e), _) => RichText::new(trf("Can't sync right now: {e}", &[("e", &e)])).color(DANGER),
                         (None, Some(t)) => RichText::new(trf("Last synced {time}", &[("time", &format_time(t, self.store.settings.clock_24h))])).weak(),
                         (None, None) => RichText::new(tr("Syncing…")).weak(),
                     };
                     ui.label(status.small());
+                    ui.add_space(8.0);
+                    // A list shared before 0.6, on a hub: offer to move it to RustDo sharing.
+                    if secret.is_none() {
+                        ui.add_space(6.0);
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(tr(
+                                    "Move it to RustDo sharing: encrypted, and it works anywhere. You get a new code; the others need to join again with it (their copy stops syncing with yours until they do).",
+                                ))
+                                .weak()
+                                .small(),
+                            )
+                            .wrap(),
+                        );
+                        ui.horizontal(|ui| {
+                            if ui.add_enabled(!dialog.busy, egui::Button::new(tr("Move to RustDo sharing"))).clicked() {
+                                move_to_service = true;
+                            }
+                            if dialog.busy {
+                                ui.spinner();
+                            }
+                        });
+                        if let Some(e) = &dialog.error {
+                            ui.label(RichText::new(e).color(DANGER).small());
+                        }
+                    }
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         if ui.button(tr("Close")).clicked() {
@@ -2615,25 +2681,36 @@ impl TodoApp {
                     });
                     return;
                 }
-                if list.is_some() {
-                    ui.label(trf(
+                // Where: RustDo sharing (the default), or your own hub.
+                ui.radio_value(&mut dialog.own_hub, false, tr("RustDo sharing: free, encrypted, works anywhere"));
+                ui.radio_value(&mut dialog.own_hub, true, tr("My own RustDo Hub"));
+                ui.add_space(4.0);
+                let intro = match (list.is_some(), dialog.own_hub) {
+                    (true, false) => trf(
+                        "Share “{list_name}”. You'll get a code and a link to send. The list is encrypted on your devices: only people with the code can read it, not even RustDo.",
+                        &[("list_name", &list_name)],
+                    ),
+                    (true, true) => trf(
                         "Share “{list_name}” through your RustDo Hub. You'll get a code; anyone who has it and can reach the hub can see and change this list.",
                         &[("list_name", &list_name)],
-                    ));
-                } else {
-                    ui.label(tr("Enter your RustDo Hub's address and the code someone gave you."));
-                }
+                    ),
+                    (false, false) => tr("Enter the code, or paste the link someone sent you.").to_string(),
+                    (false, true) => tr("Enter your RustDo Hub's address and the code someone gave you.").to_string(),
+                };
+                ui.add(egui::Label::new(RichText::new(intro).small()).wrap());
                 ui.add_space(6.0);
-                ui.label(RichText::new(tr("Hub address")).small());
-                let example = if cfg!(target_arch = "wasm32") { "e.g. https://todo.example.com" } else { "e.g. 192.168.1.20:7979" };
-                let r = field_with_paste(ui, &mut dialog.hub, example, "share_hub");
-                if platform::page_is_https() && dialog.hub.trim_start().starts_with("http://") {
-                    ui.label(RichText::new(tr("The web app can only reach a hub on an https:// address.")).color(DANGER).small());
+                if dialog.own_hub {
+                    ui.label(RichText::new(tr("Hub address")).small());
+                    let example = if cfg!(target_arch = "wasm32") { "e.g. https://todo.example.com" } else { "e.g. 192.168.1.20:7979" };
+                    let r = field_with_paste(ui, &mut dialog.hub, example, "share_hub");
+                    if platform::page_is_https() && dialog.hub.trim_start().starts_with("http://") {
+                        ui.label(RichText::new(tr("The web app can only reach a hub on an https:// address.")).color(DANGER).small());
+                    }
+                    submit |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && list.is_some();
                 }
-                submit |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && list.is_some();
                 if list.is_none() {
                     ui.label(RichText::new(tr("Share code")).small());
-                    let r = field_with_paste(ui, &mut dialog.code, tr("e.g. K7QM-2XPD"), "share_code");
+                    let r = field_with_paste(ui, &mut dialog.code, tr("Code or link"), "share_code");
                     submit |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
                 }
                 if let Some(e) = &dialog.error {
@@ -2652,29 +2729,51 @@ impl TodoApp {
                         ui.spinner();
                     }
                 });
-                if ui.add(egui::Button::new(RichText::new(tr("No hub yet? How syncing and sharing work")).small()).frame(false)).clicked() {
+                if dialog.own_hub
+                    && ui.add(egui::Button::new(RichText::new(tr("No hub yet? How syncing and sharing work")).small()).frame(false)).clicked()
+                {
                     open_guide = true;
                 }
             });
 
+        if move_to_service && !dialog.busy {
+            if let Some(list_id) = list {
+                dialog.error = None;
+                dialog.busy = true;
+                dialog.moving = true;
+                self.sync_jobs.push(Job::Share { hub: sync::service(), list_id });
+            }
+        }
         if submit && !dialog.busy {
             dialog.error = None;
-            match sync::normalize_hub(&dialog.hub) {
+            let hub = if dialog.own_hub { sync::normalize_hub(&dialog.hub) } else { Some(sync::service()) };
+            let own_hub = dialog.own_hub;
+            // A hub's 8-character code can't be on RustDo sharing.
+            let hub_code_on_service = !own_hub && list.is_none() && sync::normalize_code(&dialog.code).is_some_and(|c| !sync::is_encrypted(&c));
+            if hub_code_on_service {
+                dialog.error = Some(tr("That code is from a RustDo Hub: choose “My own RustDo Hub” and enter the hub's address.").into());
+            }
+            match hub.filter(|_| !hub_code_on_service) {
+                None if hub_code_on_service => {}
                 None => dialog.error = Some(tr("Enter the hub's address, e.g. 192.168.1.20:7979").into()),
                 Some(hub) => match list {
                     Some(list_id) => {
                         dialog.busy = true;
                         self.sync_jobs.push(Job::Share { hub: hub.clone(), list_id });
-                        self.store.settings.hub = Some(hub);
-                        self.dirty = true;
+                        if own_hub {
+                            self.store.settings.hub = Some(hub);
+                            self.dirty = true;
+                        }
                     }
                     None => match sync::normalize_code(&dialog.code) {
-                        None => dialog.error = Some(tr("A share code has 8 letters and numbers, like K7QM-2XPD.").into()),
+                        None => dialog.error = Some(tr("A share code looks like K7QM-2XPD, or for an encrypted list K7QM-2XPD-… (24 letters and numbers). A share link works too.").into()),
                         Some(code) => {
                             dialog.busy = true;
                             self.sync_jobs.push(Job::Join { hub: hub.clone(), code });
-                            self.store.settings.hub = Some(hub);
-                            self.dirty = true;
+                            if own_hub {
+                                self.store.settings.hub = Some(hub);
+                                self.dirty = true;
+                            }
                         }
                     },
                 },
@@ -2693,6 +2792,7 @@ impl TodoApp {
         }
         if close {
             self.share_dialog = None;
+            platform::clear_join_link();
         }
     }
 
@@ -5310,6 +5410,16 @@ impl eframe::App for TodoApp {
 
         if ctx.cumulative_pass_nr() == 0 {
             log::info!(target: "rustdo", "first frame");
+        }
+        // Web: opened from a share link (https://rustdo.app/#join=…): join that list.
+        if ctx.cumulative_pass_nr() == 0 {
+            if let Some(code) = platform::join_link() {
+                self.open_share_dialog(None);
+                if let Some(d) = self.share_dialog.as_mut() {
+                    d.own_hub = false;
+                    d.code = code;
+                }
+            }
         }
         notes_ui::lock(&self.notes).move_to_wall_once(self.store.settings.notes_wall);
         // First what was done elsewhere (pinned list cards, the Android widget, reminders

@@ -17,6 +17,8 @@ from typing import Any
 
 import aiohttp
 
+from . import e2e
+
 
 class HubError(Exception):
     """The hub couldn't be reached or refused the request."""
@@ -135,16 +137,30 @@ class RustDo:
         self.rev = resp.get("rev", self.rev)
 
     async def _share_round(self, share: Share, changes: list[dict[str, Any]]) -> None:
-        resp = await self._post(
-            share.hub, "/api/sync", {"code": share.code, "since": share.rev, "changes": changes}
-        )
+        # An encrypted list (RustDo 0.6): the hub knows it by an id made from the secret,
+        # and each item's contents go sealed.
+        secret = e2e.parse_secret(share.code)
+        k = e2e.key(secret) if secret else None
+        if k is not None:
+            changes = [{**c, "data": e2e.seal(k, c["kind"], c["id"], c.get("data"))} for c in changes]
+        code = e2e.list_id(secret) if secret else share.code
+        resp = await self._post(share.hub, "/api/sync", {"code": code, "since": share.rev, "changes": changes})
         share.list_id = resp.get("list_id", share.list_id)
+        unreadable = False
         for item in resp.get("changes", []):
             if item.get("deleted"):
                 share.items.pop(item["id"], None)
-            else:
-                share.items[item["id"]] = item
-        share.rev = resp.get("rev", share.rev)
+                continue
+            if k is not None:
+                try:
+                    item = {**item, "data": e2e.open_item(k, item["kind"], item["id"], item.get("data"))}
+                except e2e.Unreadable:
+                    # Left out, and asked for again next time.
+                    unreadable = True
+                    continue
+            share.items[item["id"]] = item
+        if not unreadable:
+            share.rev = resp.get("rev", share.rev)
 
     async def refresh(self) -> None:
         """Catches up with the hub: the account, then each shared list the person is in."""

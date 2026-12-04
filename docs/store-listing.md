@@ -18,9 +18,10 @@ brackets. Package identity: `KoebleEffect.RustDo`, publisher **KoebleEffect**.
 - **Privacy policy URL:** https://rustdo.app/privacy.html
 - **Website:** https://rustdo.app
 - **Support contact:** https://github.com/metman2013/RustDo/issues
-- **"Does this product access, collect, or transmit personal information?"** No. Tasks and
-  notes stay on the device. The only connections are to a RustDo Hub the user runs themselves,
-  and links the user clicks.
+- **"Does this product access, collect, or transmit personal information?"** Yes (since
+  0.6). Tasks and notes stay on the device, but a list the user chooses to share is sent,
+  end-to-end encrypted, to RustDo sharing (hub.rustdo.app) or to a RustDo Hub they run.
+  The privacy policy URL below covers it.
 - **Product declarations:** leave the defaults unless one clearly applies. RustDo works
   offline, doesn't need a Microsoft account, and doesn't depend on any other product.
 - **System requirements:** Minimum: Windows 10 version 1809, x64. Keyboard and mouse or
@@ -32,8 +33,8 @@ Answer as a **productivity/utility app**. Suggested answers:
 
 - Violence, fear, sexual content, language, drugs, gambling: **No** to all.
 - Does it let users interact or exchange content? Lists can be shared only with people the
-  user chooses, through a server they run themselves (RustDo Hub). There's no chat, no public
-  content and no contact with strangers. If the questionnaire asks specifically about sharing
+  user chooses, who need the list's code (through RustDo sharing or their own RustDo Hub).
+  There's no chat, no public content and no contact with strangers. If the questionnaire asks specifically about sharing
   with other users, answer **Yes, users can share content** to stay accurate. That usually
   adds only a "Users Interact" notice, not a higher age rating.
 - Does it share the user's location? **No.**
@@ -53,8 +54,8 @@ RustDo
 RustDo: tasks and sticky notes
 
 ### Short description [1,000; shown on the Store tile]
-A fast, private to-do app with My Day, reminders, subtasks and sticky notes. No account, no
-ads, no tracking: your tasks stay on your computer.
+A fast, private to-do app with My Day, reminders, subtasks, sticky notes and list sharing
+that's end-to-end encrypted. No account, no ads, no tracking.
 
 ### Description [10,000]
 
@@ -76,24 +77,28 @@ under their task in the list.
 Get a Windows notification at the time you choose, even after you close RustDo. Snooze for
 10 minutes, an hour or until tomorrow. Choose a 12-hour (AM/PM) or 24-hour clock.
 
-**Sticky notes on your desktop**
-Pin colourful sticky notes to your desktop: any colour you like, with adjustable text size
-and colour. They stay on your desktop even after you close RustDo, and come back after a
-restart. A small RustDo icon by the clock lets you add a note, show or hide them all, or open
-RustDo.
+**Sticky notes**
+Keep colourful sticky notes on a wall in RustDo: checklists, sections, pinned notes and
+pictures, in any colour you like. Put the ones you want on your desktop as their own little
+windows; they stay there even after you close RustDo. Bring your notes over from Google
+Keep or Microsoft Sticky Notes.
 
 **Lists for everything**
 Make lists for home, work, groceries or a project. Set repeating tasks (daily, weekdays,
-weekly, monthly or yearly), add notes, and find anything with search.
+weekly, monthly or yearly), add notes, and find anything with search. Move a task to
+another list by dragging it onto the list.
+
+**Share lists with family and friends**
+Share the grocery list or the chores with the people you choose: pick Share list, send them
+the code or link, and you're done. Changes show up on everyone's devices within seconds, at
+home or out at the store, on Windows, Linux, Android and the web. Shared lists are
+end-to-end encrypted on your devices, so nobody else can read them, not even RustDo.
+Prefer to keep everything at home? Run your own RustDo Hub instead.
 
 **Your data stays yours**
 Your tasks and notes are saved on your computer, in your Documents folder, so they're easy
-to find and easy to back up. RustDo makes a backup every day and can export and restore
-backups whenever you like.
-
-**Share lists with your family (optional)**
-Run a small RustDo Hub on your home network and share lists such as groceries or chores with
-the people you live with. Nothing goes through anyone else's servers.
+to find and easy to back up. Only lists you choose to share ever leave it, encrypted.
+RustDo makes a backup every day and can export and restore backups whenever you like.
 
 **Coming from Microsoft To Do?**
 Bring your lists, tasks, steps, due dates and reminders over with the built-in importer.
@@ -115,17 +120,19 @@ Welcome to RustDo in the Microsoft Store! This version adds:
 1. My Day: focus on today's tasks, fresh every morning
 2. Reminders with Windows notifications, even when RustDo is closed
 3. Subtasks you can add right after creating a task
-4. Sticky notes on your desktop, in any colour, that stay after you close RustDo
+4. Sticky notes on a wall, with checklists and sections; put any on your desktop
 5. Due dates, repeating tasks and a Planned view of what's coming up
 6. Lists for home, work, groceries and projects
 7. Star important tasks and search everything
 8. 12-hour (AM/PM) or 24-hour clock
 9. Daily automatic backups, plus export and restore
 10. Your tasks stay on your computer: no account, no ads, no tracking
-11. Optional family sharing through your own RustDo Hub
+11. Share lists with family and friends: free, end-to-end encrypted, no setup
 12. Import from Microsoft To Do
 13. Light and dark themes
 14. Free and open source
+15. Move tasks between lists by dragging them onto a list
+16. Import from Google Keep and Microsoft Sticky Notes
 
 ### Search terms [up to 7, each 30 characters]
 

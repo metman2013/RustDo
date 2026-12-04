@@ -10,6 +10,18 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.6.0 - 2026-12-04
+
+### New
+- RustDo sharing: share a list with family and friends without running anything yourself. Choose Share list, and send the code or link you get; it works anywhere, not only on your home Wi-Fi. It's free.
+- Shared lists are end-to-end encrypted: they're locked on your devices before they're sent, and the code is the key. RustDo sharing (and a RustDo Hub 0.6 or later) can't read a list's name or its tasks.
+- Join a list by entering its code or pasting its link. A link opens the web app with the code filled in.
+- Lists already shared through your own hub can move to RustDo sharing (Share list › Move to RustDo sharing), or stay where they are.
+- Home Assistant: reads and changes encrypted shared lists too.
+
+### Improved
+- Your own RustDo Hub is still there: choose My own RustDo Hub when sharing. Lists shared before keep their codes and keep syncing as they always have, also with people who haven't updated yet. Someone on an older RustDo can't join a new encrypted list: ask them to update.
+
 ## 0.5.8 - 2026-12-01
 
 ### New

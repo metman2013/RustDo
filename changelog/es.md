@@ -3,6 +3,18 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.6.0 - 2026-12-04
+
+### Novedades
+- Compartir de RustDo: comparte una lista con familia y amigos sin tener que mantener nada tú. Elige Compartir lista y envía el código o el enlace que recibes; funciona en cualquier lugar, no solo en el wifi de casa. Es gratis.
+- Las listas compartidas están cifradas de extremo a extremo: se cierran en tus dispositivos antes de enviarse, y el código es la llave. Compartir de RustDo (y un RustDo Hub 0.6 o posterior) no puede leer el nombre de una lista ni sus tareas.
+- Únete a una lista escribiendo su código o pegando su enlace. Un enlace abre la app web con el código ya puesto.
+- Las listas que ya compartes con tu propio hub pueden pasar a Compartir de RustDo (Compartir lista › Pasar a Compartir de RustDo) o quedarse donde están.
+- Home Assistant: también lee y cambia listas compartidas cifradas.
+
+### Mejoras
+- Tu propio RustDo Hub sigue ahí: elige Mi propio RustDo Hub al compartir. Las listas compartidas antes conservan sus códigos y siguen sincronizándose como siempre, también con quien aún no ha actualizado. Quien tenga un RustDo más antiguo no puede unirse a una lista cifrada nueva: pídele que actualice.
+
 ## 0.5.8 - 2026-12-01
 
 ### Novedades

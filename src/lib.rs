@@ -6,6 +6,7 @@ pub mod backgrounds;
 pub mod changelog;
 pub mod companion;
 pub mod diagnostics;
+pub mod e2e;
 pub mod i18n;
 pub mod import;
 pub mod keep;

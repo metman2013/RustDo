@@ -439,6 +439,33 @@ pub fn page_is_https() -> bool {
     false
 }
 
+/// Web: a share link opened the app (`https://rustdo.app/#join=…`): its code. It stays in
+/// the address until [`clear_join_link`] (the page may reload once on a first visit, as the
+/// offline copy installs). Always `None` elsewhere.
+pub fn join_link() -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let hash = web_sys::window()?.location().hash().ok()?;
+        hash.strip_prefix("#join=").map(str::to_string)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    None
+}
+
+/// Web: takes the share link out of the address (joined, or the dialog closed), so a
+/// reload doesn't ask again.
+pub fn clear_join_link() {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(window) = web_sys::window() {
+        if window.location().hash().is_ok_and(|h| h.starts_with("#join=")) {
+            if let Ok(history) = window.history() {
+                let path = window.location().pathname().unwrap_or_else(|_| "/".into());
+                let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&path));
+            }
+        }
+    }
+}
+
 /// Web: reloads the page. The browser re-checks the service worker on navigation, so a
 /// newly published version is picked up too.
 #[cfg(target_arch = "wasm32")]

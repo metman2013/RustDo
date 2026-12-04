@@ -124,7 +124,7 @@ fn handle(hub: &mut Hub, mut request: Request) {
         (Method::Get, "/") => html(status_page(hub)),
         (Method::Get, "/api/hello") => json(
             200,
-            serde_json::json!({ "app": "rustdo-hub", "version": VERSION, "protocol": store::PROTOCOL, "accounts": true }),
+            serde_json::json!({ "app": "rustdo-hub", "version": VERSION, "protocol": store::PROTOCOL, "accounts": true, "e2e": true }),
         ),
         (Method::Post, "/api/account/new") => match hub.new_account() {
             Ok(key) => json(200, serde_json::json!({ "key": key })),
@@ -140,7 +140,7 @@ fn handle(hub: &mut Hub, mut request: Request) {
         },
         (Method::Post, "/api/share") => match read_json::<store::ShareRequest>(&mut request) {
             Ok(req) => match hub.share(req) {
-                Ok(code) => json(200, serde_json::json!({ "code": code })),
+                Ok(shared) => json(200, serde_json::json!({ "code": shared.code, "id": shared.id })),
                 Err(e) => error(500, &e),
             },
             Err(e) => error(400, &e),

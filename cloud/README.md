@@ -1,0 +1,26 @@
+# RustDo sharing service (hub.rustdo.app)
+
+The RustDo Hub's shared-list sync as a Cloudflare Worker, for lists shared end-to-end
+encrypted (RustDo 0.6 and later). One Durable Object (with SQLite) per shared list, named
+by the id a device makes from the list's secret; the secret never comes here, and anything
+that isn't sealed is refused. Same API and merge as `hub/` (`/api/hello`, `/api/share`,
+`/api/sync`); "Sync my devices" isn't offered here yet.
+
+- `src/index.js`: the Worker and the `SharedList` Durable Object.
+- `src/lib.js`: limits and helpers.
+- `test/`: tests against a running copy.
+
+Run it locally and test:
+
+```
+npm ci
+npx wrangler dev --port 8787
+npm test            # in another terminal
+```
+
+Deploys happen from GitHub Actions (`.github/workflows/cloud.yml`) when `cloud/` changes,
+with the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+
+Limits (in `src/lib.js`): 2 MB per request, 2,000 changes per request, 64 KB per item,
+5,000 items and 16 MB per list, 240 requests a minute per list, 300 a minute per address.
+A list nobody syncs for 400 days is removed; every device keeps its own copy.

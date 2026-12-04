@@ -3,6 +3,18 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.6.0 - 2026-12-04
+
+### Neu
+- RustDo-Teilen: Teile eine Liste mit Familie und Freunden, ohne selbst etwas zu betreiben. Wähle „Liste teilen“ und schick den Code oder Link, den du bekommst; das funktioniert überall, nicht nur im heimischen WLAN. Es ist kostenlos.
+- Geteilte Listen sind Ende-zu-Ende-verschlüsselt: Sie werden auf deinen Geräten verschlossen, bevor sie gesendet werden, und der Code ist der Schlüssel. RustDo-Teilen (und ein RustDo Hub ab 0.6) kann weder den Namen einer Liste noch ihre Aufgaben lesen.
+- Tritt einer Liste bei, indem du ihren Code eingibst oder ihren Link einfügst. Ein Link öffnet die Web-App mit eingetragenem Code.
+- Listen, die du schon über deinen eigenen Hub teilst, können zu RustDo-Teilen umziehen (Liste teilen › Zu RustDo-Teilen umziehen) oder bleiben, wo sie sind.
+- Home Assistant: liest und ändert auch verschlüsselte geteilte Listen.
+
+### Verbessert
+- Dein eigener RustDo Hub bleibt: Wähle beim Teilen „Mein eigener RustDo Hub“. Bereits geteilte Listen behalten ihre Codes und synchronisieren wie immer, auch mit Leuten, die noch nicht aktualisiert haben. Wer ein älteres RustDo hat, kann einer neuen verschlüsselten Liste nicht beitreten: Bitte sie, zu aktualisieren.
+
 ## 0.5.8 - 2026-12-01
 
 ### Neu
