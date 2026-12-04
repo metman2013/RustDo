@@ -2491,11 +2491,7 @@ impl TodoApp {
         let status = if shared == 0 {
             // No arrows here: egui's built-in fonts have no "→" and draw a box instead.
             let how = if is_touch(ui) { tr("long-press it and choose Share list") } else { tr("right-click it and choose Share list") };
-            if cfg!(target_arch = "wasm32") {
-                trf("Share a list with people at home: {how}. Needs a RustDo Hub with an https:// address.", &[("how", &how)])
-            } else {
-                trf("Share a list with people at home: {how}. Needs a RustDo Hub on your network.", &[("how", &how)])
-            }
+            trf("Share a list with family and friends: {how}. It's encrypted, and works anywhere.", &[("how", &how)])
         } else if let Some(err) = &self.sync_error {
             trf("Can't sync right now: {err}", &[("err", &err)])
         } else {
