@@ -3,6 +3,16 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.6.2 - 2026-12-04
+
+### Neu
+- QR-Codes: Der Code einer geteilten Liste und dein Sync-Schlüssel lassen sich als QR-Code zeigen (Liste teilen, oder Einstellungen › Meine Geräte synchronisieren › Sync-Schlüssel). Scanne ihn mit der Kamera eines Handys, und RustDo öffnet sich mit eingetragenem Code, ohne 24 Zeichen abzutippen.
+- Neuer Code: Ist der Code oder Link einer geteilten Liste an die falsche Person gelangt, erstellt Liste teilen › Neuer Code einen neuen, und der alte funktioniert für niemanden mehr. Einstellungen › Meine Geräte synchronisieren › Neuer Sync-Schlüssel macht dasselbe für deinen Sync-Schlüssel, etwa wenn ein Gerät verloren ging.
+- Android: RustDos Links (rustdo.app/join und rustdo.app/sync) öffnen sich in der App, wenn sie installiert ist, statt im Browser.
+
+### Verbessert
+- RustDo schaut alle 2 Minuten nach Änderungen von deinen anderen Geräten, solange sein Fenster im Hintergrund ist (alle 30 Sekunden, während du es nutzt), und sofort, wenn du zurückkommst. Deine eigenen Änderungen gehen weiter innerhalb von Sekunden raus.
+
 ## 0.6.1 - 2026-12-04
 
 ### Neu

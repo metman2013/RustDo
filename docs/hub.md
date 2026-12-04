@@ -176,6 +176,9 @@ there, reminder pop-ups already shown, backups and the background/startup settin
    link. Send either to the people you're sharing with.
 
 Shared lists show a 👥 icon. To see the code again, right-click the list and choose **👥 Sharing…**.
+There you can also show it as a **QR code** (scan it with a phone's camera: RustDo opens
+with the code filled in), and make a **New code** if it reached the wrong person: the old
+code and link then stop working for everyone (hubs 0.6.2 or later remove the old copy).
 
 **End-to-end encrypted (RustDo 0.6 and Hub 0.6 or later).** The code is a secret that
 never reaches the hub: the hub files the list under an id made from it, and each task is

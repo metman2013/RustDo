@@ -39,6 +39,9 @@ try {
     $ErrorActionPreference = 'Stop'
 
     Copy-Item -Recurse (Join-Path $root 'web/*') $dist
+    # .well-known (Android App Links: RustDo's links open in the app): PowerShell's * skips
+    # folders whose name starts with a dot.
+    Copy-Item -Recurse -Force (Join-Path $root 'web/.well-known') $dist
     # A new cache name per build makes installed copies pick up the update.
     $version = (Select-String -Path (Join-Path $root 'Cargo.toml') -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
     $stamp = Get-Date -Format 'yyyyMMddHHmmss'

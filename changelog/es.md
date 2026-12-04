@@ -3,6 +3,16 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.6.2 - 2026-12-04
+
+### Novedades
+- Códigos QR: el código de una lista compartida y tu clave de sincronización se pueden mostrar como código QR (Compartir lista, o Configuración › Sincronizar mis dispositivos › Clave de sincronización). Escanéalo con la cámara de un teléfono y RustDo se abre con el código ya puesto, sin teclear 24 caracteres.
+- Código nuevo: si el código o el enlace de una lista compartida llegó a quien no debía, Compartir lista › Código nuevo crea otro y el antiguo deja de funcionar para todos. Configuración › Sincronizar mis dispositivos › Clave de sincronización nueva hace lo mismo con tu clave, por ejemplo si perdiste un dispositivo.
+- Android: los enlaces de RustDo (rustdo.app/join y rustdo.app/sync) se abren en la app si está instalada, en lugar del navegador.
+
+### Mejoras
+- RustDo busca cambios de tus otros dispositivos cada 2 minutos mientras su ventana está en segundo plano (cada 30 segundos mientras la usas), y al momento cuando vuelves a ella. Tus propios cambios siguen saliendo en segundos.
+
 ## 0.6.1 - 2026-12-04
 
 ### Novedades

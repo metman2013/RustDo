@@ -144,3 +144,16 @@ test("background pictures are stored in pieces and come back whole", async () =>
   const huge = { e2e: 1, n: "x", c: "A".repeat(4 * 1024 * 1024 + 10) };
   assert.equal((await post("/api/account/sync", { key: id, since: 0, changes: [item("image", "bg-2", 3, huge)] })).status, 413);
 });
+
+test("a list or account replaced by a new code is gone", async () => {
+  const id = newId();
+  await post("/api/share", { list_id: randomUUID(), id });
+  await post("/api/sync", { code: id, since: 0, changes: [task("a", 1, sealed("milk"))] });
+  assert.deepEqual((await post("/api/share/close", { code: id })).body, { closed: true });
+  assert.equal((await post("/api/sync", { code: id, since: 0, changes: [] })).status, 404);
+  const key = newId();
+  await post("/api/account/new", { id: key });
+  assert.deepEqual((await post("/api/account/close", { key })).body, { closed: true });
+  assert.equal((await post("/api/account/sync", { key, since: 0, changes: [] })).status, 404);
+  assert.deepEqual((await post("/api/share/close", { code: "nope" })).body, { closed: false });
+});

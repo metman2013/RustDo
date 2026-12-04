@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.github.metman2013.rustdo",
+      "sha256_cert_fingerprints": [
+        "2D:CC:03:AC:70:7A:5A:36:93:36:7A:28:94:A8:1C:B7:8A:D5:F6:7C:39:1B:C5:67:E4:8A:14:9D:61:17:1C:1B"
+      ]
+    }
+  }
+]

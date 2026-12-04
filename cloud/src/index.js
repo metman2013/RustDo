@@ -56,7 +56,7 @@ export default {
       return json(200, { app: "rustdo-hub", version: VERSION, protocol: PROTOCOL, accounts: true, e2e: true, service: true });
     }
     if (request.method !== "POST") return error(404, "not found");
-    const routes = ["/api/share", "/api/sync", "/api/account/new", "/api/account/sync"];
+    const routes = ["/api/share", "/api/sync", "/api/account/new", "/api/account/sync", "/api/share/close", "/api/account/close"];
     if (!routes.includes(path)) return error(404, "not found");
     // Per address (Cloudflare's rate limiter, see wrangler.toml): a family's devices stay
     // well below; someone making lists or guessing codes by the thousand doesn't.
@@ -75,6 +75,12 @@ export default {
     const account = path.startsWith("/api/account/");
     const creating = path === "/api/share" || path === "/api/account/new";
     const id = normalizeCode(creating ? body?.id : account ? body?.key : body?.code);
+    // A new code or sync key replaced it (RustDo 0.6.2): everything under the old one goes.
+    if (path === "/api/share/close" || path === "/api/account/close") {
+      if (!isListId(id)) return json(200, { closed: false });
+      const stub = env.LISTS.get(env.LISTS.idFromName(account ? `account:${id}` : id));
+      return json(200, { closed: await stub.close() });
+    }
     if (!isListId(id)) {
       if (creating) return error(400, "RustDo sharing only takes encrypted data: update RustDo to 0.6.1 or later.");
       return account
@@ -112,6 +118,13 @@ export class SharedList extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
+    this.setup();
+    // Requests in the current minute (kept in memory: a rough guard is enough).
+    this.window = { start: 0, count: 0 };
+  }
+
+  /** The tables (again after everything was deleted: this object may answer more requests). */
+  setup() {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS items (
       key TEXT PRIMARY KEY, kind TEXT NOT NULL, id TEXT NOT NULL, modified INTEGER NOT NULL,
@@ -122,8 +135,6 @@ export class SharedList extends DurableObject {
     const columns = this.sql.exec("PRAGMA table_info(items)").toArray().map((c) => c.name);
     if (!columns.includes("size")) this.sql.exec("ALTER TABLE items ADD COLUMN size INTEGER NOT NULL DEFAULT 0");
     if (!columns.includes("parts")) this.sql.exec("ALTER TABLE items ADD COLUMN parts INTEGER NOT NULL DEFAULT 0");
-    // Requests in the current minute (kept in memory: a rough guard is enough).
-    this.window = { start: 0, count: 0 };
   }
 
   meta(k) {
@@ -156,6 +167,7 @@ export class SharedList extends DurableObject {
     const last = Number(this.meta("used") || 0);
     if (Date.now() - last >= UNUSED - DAY) {
       await this.ctx.storage.deleteAll();
+      this.setup();
     } else {
       await this.ctx.storage.setAlarm(last + UNUSED);
     }
@@ -172,6 +184,15 @@ export class SharedList extends DurableObject {
     }
     await this.used();
     return { ok: true };
+  }
+
+  /** Deletes everything here (the list or account was replaced). */
+  async close() {
+    const existed = this.meta("store") !== null || this.meta("list_id") !== null;
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    this.setup();
+    return existed;
   }
 
   async newAccount() {

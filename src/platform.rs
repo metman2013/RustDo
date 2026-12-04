@@ -236,6 +236,19 @@ mod android {
         .is_some()
     }
 
+    /// The link RustDo was opened with (App Links: rustdo.app/join and /sync), once.
+    pub fn take_link() -> Option<String> {
+        with_env(|env, activity| {
+            let s = env.call_method(activity, "takeLink", "()Ljava/lang/String;", &[])?.l()?;
+            if s.is_null() {
+                return Ok(None);
+            }
+            let s: String = env.get_string(&jni::objects::JString::from(s))?.into();
+            Ok((!s.is_empty()).then_some(s))
+        })
+        .flatten()
+    }
+
     pub fn clipboard_text() -> Option<String> {
         with_env(|env, activity| {
             let manager = clipboard_manager(env, activity)?;
@@ -439,25 +452,57 @@ pub fn page_is_https() -> bool {
     false
 }
 
-/// Web: a share link opened the app (`https://rustdo.app/#join=…`): its code. It stays in
-/// the address until [`clear_join_link`] (the page may reload once on a first visit, as the
-/// offline copy installs). Always `None` elsewhere.
-pub fn join_link() -> Option<String> {
+/// A RustDo link that opened the app: a shared list's code, or a sync key.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Link {
+    Join(String),
+    Sync(String),
+}
+
+/// What's in a RustDo link (`https://rustdo.app/join#CODE`, `/sync#KEY`, or the web app's
+/// own `#join=CODE` / `#sync=KEY`).
+pub fn parse_link(url: &str) -> Option<Link> {
+    let (before, code) = url.split_once('#')?;
+    let code = code.trim();
+    if let Some(c) = code.strip_prefix("join=") {
+        return Some(Link::Join(c.to_string()));
+    }
+    if let Some(c) = code.strip_prefix("sync=") {
+        return Some(Link::Sync(c.to_string()));
+    }
+    let path = before.trim_end_matches('/');
+    if path.ends_with("/join") {
+        Some(Link::Join(code.to_string()))
+    } else if path.ends_with("/sync") {
+        Some(Link::Sync(code.to_string()))
+    } else {
+        None
+    }
+}
+
+/// A link that opened RustDo, if any. Web: the page's address (it stays there until
+/// [`clear_link`]: the page may reload once on a first visit, as the offline copy
+/// installs). Android: a link the app was opened with (each one once).
+pub fn take_link() -> Option<Link> {
     #[cfg(target_arch = "wasm32")]
     {
         let hash = web_sys::window()?.location().hash().ok()?;
-        hash.strip_prefix("#join=").map(str::to_string)
+        parse_link(&hash)
     }
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(target_os = "android")]
+    {
+        android::take_link().and_then(|url| parse_link(&url))
+    }
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
     None
 }
 
-/// Web: takes the share link out of the address (joined, or the dialog closed), so a
-/// reload doesn't ask again.
-pub fn clear_join_link() {
+/// Web: takes the link out of the address (joined, or the dialog closed), so a reload
+/// doesn't ask again.
+pub fn clear_link() {
     #[cfg(target_arch = "wasm32")]
     if let Some(window) = web_sys::window() {
-        if window.location().hash().is_ok_and(|h| h.starts_with("#join=")) {
+        if window.location().hash().is_ok_and(|h| h.starts_with("#join=") || h.starts_with("#sync=")) {
             if let Ok(history) = window.history() {
                 let path = window.location().pathname().unwrap_or_else(|_| "/".into());
                 let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&path));
@@ -604,4 +649,22 @@ pub fn leave_app() {
 pub fn show_keyboard(show: bool) {
     #[cfg(target_os = "android")]
     android::show_keyboard(show);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn links_are_read_in_every_form() {
+        let j = |c: &str| Some(Link::Join(c.into()));
+        assert_eq!(parse_link("https://rustdo.app/join#K7QM-2XPD"), j("K7QM-2XPD"));
+        assert_eq!(parse_link("https://rustdo.app/join/#K7QM-2XPD"), j("K7QM-2XPD"));
+        assert_eq!(parse_link("https://rustdo.app/#join=K7QM-2XPD"), j("K7QM-2XPD"));
+        assert_eq!(parse_link("#join=K7QM-2XPD"), j("K7QM-2XPD"));
+        assert_eq!(parse_link("https://rustdo.app/sync#ABCD"), Some(Link::Sync("ABCD".into())));
+        assert_eq!(parse_link("#sync=ABCD"), Some(Link::Sync("ABCD".into())));
+        assert_eq!(parse_link("https://rustdo.app/"), None);
+        assert_eq!(parse_link("https://rustdo.app/privacy.html#top"), None);
+    }
 }

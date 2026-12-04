@@ -10,6 +10,16 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.6.2 - 2026-12-04
+
+### New
+- QR codes: a shared list's code and your sync key can be shown as a QR code (Share list, or Settings › Sync my devices › Sync key). Scan it with a phone's camera and RustDo opens with the code filled in, no typing 24 characters.
+- New code: if a shared list's code or link reached the wrong person, Share list › New code makes a new one and the old one stops working for everyone. Settings › Sync my devices › New sync key does the same for your sync key, say if a device was lost.
+- Android: RustDo's links (rustdo.app/join and rustdo.app/sync) open in the app when it's installed, instead of the browser.
+
+### Improved
+- RustDo checks for changes from your other devices every 2 minutes while its window is in the background (every 30 seconds while you're using it), and straight away when you come back to it. Your own changes still go out within seconds.
+
 ## 0.6.1 - 2026-12-04
 
 ### New

@@ -127,6 +127,8 @@ struct AccountDialog {
     own_hub: bool,
     /// Moving this device's sync to RustDo sharing (a new, encrypted account).
     moving: bool,
+    /// "New sync key": the old (hub, key), closed once the new account is made.
+    renew: Option<(String, String)>,
     hub: String,
     /// Joining an account another device started (else: start a new one).
     join: bool,
@@ -147,8 +149,12 @@ struct ShareDialog {
     code: String,
     busy: bool,
     error: Option<String>,
-    /// Moving an already shared list over to RustDo sharing.
+    /// Moving an already shared list over to RustDo sharing, or to a new code.
     moving: bool,
+    /// "New code": asking to confirm.
+    confirm_new_code: bool,
+    /// The old code (hub, code) to close once the new one is made.
+    renew: Option<(String, String)>,
 }
 
 struct Toast {
@@ -186,6 +192,8 @@ pub struct TodoApp {
     /// The background companion is running (it then owns the note windows).
     companion_running: bool,
     companion_checked: Option<Instant>,
+    /// Android: when we last asked whether a link opened the app.
+    link_checked: Option<Instant>,
     /// Held while this window is open, so the tray's "Open RustDo" brings it to the front.
     _app_lock: Option<std::fs::File>,
     keyboard_shown: bool,
@@ -388,6 +396,7 @@ impl TodoApp {
             // Known from the first frame, so notes the companion shows don't flash up twice.
             companion_running: companion::SUPPORTED && companion::is_running(),
             companion_checked: None,
+            link_checked: None,
             _app_lock: if companion::SUPPORTED { companion::lock_app() } else { None },
             keyboard_shown: false,
             window_focused: None,
@@ -1476,6 +1485,60 @@ impl TodoApp {
 
     /// Desktop: once a second, see whether the companion runs, pick up notes it saved, and
     /// come to the front if its tray icon's "Open RustDo" asked.
+    /// How often to sync with the hub or RustDo sharing: every 30 seconds while RustDo is the
+    /// window in use, every 2 minutes in the background (a window left open all day would
+    /// otherwise ask 2,880 times a day). Changes made here still go up within 2 seconds.
+    fn sync_every(&self) -> StdDuration {
+        StdDuration::from_secs(if self.window_focused == Some(false) { 120 } else { 30 })
+    }
+
+    /// Opened from a RustDo link (rustdo.app/join#CODE or /sync#KEY): the web app when it
+    /// starts, the Android app whenever a link opens it. Opens the dialog, filled in.
+    fn link_tick(&mut self, ctx: &egui::Context) {
+        let due = if cfg!(target_os = "android") {
+            self.link_checked.is_none_or(|t| t.elapsed() >= StdDuration::from_secs(1))
+        } else {
+            ctx.cumulative_pass_nr() == 0
+        };
+        if !due {
+            return;
+        }
+        self.link_checked = Some(Instant::now());
+        if cfg!(target_os = "android") {
+            ctx.request_repaint_after(StdDuration::from_secs(1));
+        }
+        match platform::take_link() {
+            Some(platform::Link::Join(code)) => {
+                self.open_share_dialog(None);
+                if let Some(d) = self.share_dialog.as_mut() {
+                    d.own_hub = false;
+                    d.code = code;
+                }
+                self.show_settings = false;
+            }
+            Some(platform::Link::Sync(key)) => {
+                if self.store.account.is_some() {
+                    platform::clear_link();
+                    self.notify(tr("Sync is already on on this device. To use another sync key, turn it off in Settings first."));
+                } else {
+                    self.account_dialog = Some(AccountDialog {
+                        own_hub: false,
+                        moving: false,
+                        renew: None,
+                        hub: String::new(),
+                        join: true,
+                        key,
+                        busy: false,
+                        error: None,
+                        show_key: None,
+                    });
+                    self.show_settings = false;
+                }
+            }
+            None => {}
+        }
+    }
+
     fn companion_tick(&mut self, ctx: &egui::Context) {
         if !companion::SUPPORTED {
             return;
@@ -2114,6 +2177,7 @@ impl TodoApp {
                         self.account_dialog = Some(AccountDialog {
                             own_hub: !hub.is_empty(),
                             moving: false,
+                            renew: None,
                             hub,
                             join: false,
                             key: String::new(),
@@ -2153,6 +2217,7 @@ impl TodoApp {
                         self.account_dialog = Some(AccountDialog {
                             own_hub: !sync::is_service(&hub),
                             moving: false,
+                            renew: None,
                             hub: hub.clone(),
                             join: true,
                             key: String::new(),
@@ -2172,7 +2237,26 @@ impl TodoApp {
                         self.account_dialog = Some(AccountDialog {
                             own_hub: false,
                             moving: true,
+                            renew: None,
                             hub: String::new(),
+                            join: false,
+                            key: String::new(),
+                            busy: false,
+                            error: None,
+                            show_key: None,
+                        });
+                        self.close_settings(ui);
+                    }
+                    if ui
+                        .button(tr("New sync key…"))
+                        .on_hover_text(tr("Stop the old key working, say if a device was lost or someone has it who shouldn't"))
+                        .clicked()
+                    {
+                        self.account_dialog = Some(AccountDialog {
+                            own_hub: !sync::is_service(&hub),
+                            moving: false,
+                            renew: Some((hub.clone(), key.clone())),
+                            hub: hub.clone(),
                             join: false,
                             key: String::new(),
                             busy: false,
@@ -2226,7 +2310,7 @@ impl TodoApp {
             }
         }
         let since = self.account_last.map(|t| t.elapsed());
-        let due = since.is_none_or(|e| e >= StdDuration::from_secs(30) || (self.account_soon && e >= StdDuration::from_secs(2)));
+        let due = since.is_none_or(|e| e >= self.sync_every() || (self.account_soon && e >= StdDuration::from_secs(2)));
         if !due {
             return;
         }
@@ -2250,8 +2334,12 @@ impl TodoApp {
                 match result {
                     Ok(key) => {
                         dialog.show_key = Some(key.clone());
-                        // Moving: everything goes up again, encrypted, to the new account.
+                        // Moving or a new key: everything goes up again, encrypted, to the new
+                        // account; the old key is closed.
                         self.store.account = Some(account::Account::new(hub.clone(), key));
+                        if let Some((old_hub, old_key)) = &dialog.renew {
+                            account::close(old_hub, old_key);
+                        }
                         if !sync::is_service(&hub) {
                             self.store.settings.hub = Some(hub);
                         }
@@ -2320,6 +2408,7 @@ impl TodoApp {
                         self.dirty = true;
                         if joining {
                             self.account_dialog = None;
+                            platform::clear_link();
                             self.notify(tr("Sync is on. This device now has your lists and notes."));
                         }
                     }
@@ -2346,16 +2435,19 @@ impl TodoApp {
         let mut close = false;
         let mut submit = false;
         let mut guide = false;
-        let title = match (&dialog.show_key, dialog.moving) {
-            (Some(_), _) => tr("Your sync key"),
-            (None, true) => tr("Move to RustDo sharing"),
-            (None, false) => tr("Turn on sync"),
+        let title = match (&dialog.show_key, dialog.moving, dialog.renew.is_some()) {
+            (Some(_), _, _) => tr("Your sync key"),
+            (None, true, _) => tr("Move to RustDo sharing"),
+            (None, false, true) => tr("New sync key"),
+            (None, false, false) => tr("Turn on sync"),
         };
         dialog_window(ctx, title, self.insets).show(ctx, |ui| {
             ui.set_max_width(dialog_width(ui, 440.0));
             if let Some(key) = &dialog.show_key {
                 let service = !dialog.own_hub;
-                if dialog.moving {
+                if dialog.renew.is_some() {
+                    ui.add(egui::Label::new(tr("This device now uses the new key, and the old one no longer works. On each of your other devices: open Settings, Sync my devices, Turn off, then Turn on sync, choose \"I already have a sync key\" and enter this key.")).wrap());
+                } else if dialog.moving {
                     ui.add(egui::Label::new(tr("This device now syncs through RustDo sharing, encrypted. On each of your other devices: open Settings, Sync my devices, Turn off, then Turn on sync, choose \"I already have a sync key\" and enter this key.")).wrap());
                 } else if service {
                     ui.add(egui::Label::new(tr("To sync another device, open Settings there, choose Turn on sync, pick \"I already have a sync key\", and enter this key.")).wrap());
@@ -2381,16 +2473,35 @@ impl TodoApp {
                     )
                     .wrap(),
                 );
+                // On RustDo sharing: a QR code a phone can scan (the link opens Turn on sync
+                // with the key filled in).
+                let secret = crate::e2e::Secret::parse(key).filter(|_| service);
+                let qr_id = Id::new("sync_key_qr");
+                let mut show_qr = ui.data(|d| d.get_temp::<bool>(qr_id)).unwrap_or(false);
+                if let (Some(secret), true) = (&secret, show_qr) {
+                    ui.add_space(4.0);
+                    ui.add(egui::Label::new(RichText::new(tr("Scan it with your phone's camera: RustDo opens Turn on sync with the key filled in.")).small()).wrap());
+                    ui.vertical_centered(|ui| qr_code(ui, &secret.sync_link(), 220.0));
+                }
                 ui.add_space(6.0);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     copy_button(ui, tr("📋 Copy key"), || key.clone());
+                    if secret.is_some() {
+                        let label = if show_qr { tr("Hide QR code") } else { tr("QR code") };
+                        if ui.button(label).clicked() {
+                            show_qr = !show_qr;
+                        }
+                    }
                     if ui.button(tr("Done")).clicked() {
                         close = true;
                     }
                 });
+                ui.data_mut(|d| d.insert_temp(qr_id, show_qr));
                 return;
             }
-            if dialog.moving {
+            if dialog.renew.is_some() {
+                ui.add(egui::Label::new(tr("This makes a new sync key, and the old one stops working everywhere: your other devices stop syncing until you enter the new key there. Use it if a device was lost, or someone has your key who shouldn't. Your tasks and notes stay on every device.")).wrap());
+            } else if dialog.moving {
                 ui.add(egui::Label::new(tr("Your tasks and notes will sync through RustDo sharing instead: free, encrypted on your devices, and it works anywhere. This device gets a new sync key; your other devices need it too (they stop syncing with this one until they switch).")).wrap());
             } else {
                 ui.add(egui::Label::new(tr("Your lists, tasks, sticky notes and settings stay the same on every device with the same sync key. Lists you share with family keep their own codes.")).wrap());
@@ -2414,7 +2525,13 @@ impl TodoApp {
             }
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                let label = if dialog.moving { tr("Move") } else { tr("Turn on sync") };
+                let label = if dialog.moving {
+                    tr("Move")
+                } else if dialog.renew.is_some() {
+                    tr("Make a new key")
+                } else {
+                    tr("Turn on sync")
+                };
                 if ui.add_enabled(!dialog.busy, egui::Button::new(label)).clicked() {
                     submit = true;
                 }
@@ -2425,7 +2542,10 @@ impl TodoApp {
                     ui.spinner();
                 }
             });
-            if dialog.own_hub && ui.add(egui::Button::new(RichText::new(tr("No hub yet? How syncing works")).small()).frame(false)).clicked() {
+            if dialog.own_hub
+                && dialog.renew.is_none()
+                && ui.add(egui::Button::new(RichText::new(tr("No hub yet? How syncing works")).small()).frame(false)).clicked()
+            {
                 guide = true;
             }
         });
@@ -2439,6 +2559,7 @@ impl TodoApp {
                 self.account_rx = None;
             }
             self.account_dialog = None;
+            platform::clear_link();
             return;
         }
         if !submit || dialog.busy {
@@ -2538,6 +2659,8 @@ impl TodoApp {
             busy: false,
             error: None,
             moving: false,
+            confirm_new_code: false,
+            renew: None,
         });
     }
 
@@ -2565,7 +2688,7 @@ impl TodoApp {
         let since = self.last_sync_at.map(|t| t.elapsed());
         let due = !self.sync_jobs.is_empty()
             || (!self.store.shares.is_empty()
-                && since.is_none_or(|e| e >= StdDuration::from_secs(30) || (self.sync_soon && e >= StdDuration::from_secs(2))));
+                && since.is_none_or(|e| e >= self.sync_every() || (self.sync_soon && e >= StdDuration::from_secs(2))));
         if !due {
             return;
         }
@@ -2603,6 +2726,7 @@ impl TodoApp {
                 }
             }
             Done::Synced(_, Err(e)) => self.sync_error = Some(e),
+            Done::Closed => {}
             Done::Shared { list_id, hub, result } => {
                 let dialog = self.share_dialog.as_mut().filter(|d| d.list == Some(list_id));
                 match result {
@@ -2612,6 +2736,15 @@ impl TodoApp {
                         let moving = self.share_dialog.as_ref().is_some_and(|d| d.list == Some(list_id) && d.moving);
                         if moving {
                             self.store.shares.retain(|s| s.list_id != list_id);
+                        }
+                        // A new code: the old one is closed on its hub.
+                        let renew = self.share_dialog.as_mut().filter(|d| d.list == Some(list_id)).and_then(|d| {
+                            d.moving = false;
+                            d.confirm_new_code = false;
+                            d.renew.take()
+                        });
+                        if let Some((old_hub, old_code)) = renew {
+                            self.sync_jobs.push(Job::Close { hub: old_hub, code: old_code });
                         }
                         let dialog = self.share_dialog.as_mut().filter(|d| d.list == Some(list_id));
                         if self.store.lists.iter().any(|l| l.id == list_id) && !self.store.shares.iter().any(|s| s.list_id == list_id) {
@@ -2651,7 +2784,7 @@ impl TodoApp {
                             self.notes_page = false;
                             self.show_nav = false;
                             self.share_dialog = None;
-                            platform::clear_join_link();
+                            platform::clear_link();
                             self.notify(trf("Joined “{name}”", &[("name", &self.store.list_name(id))]));
                         }
                         None => {
@@ -2687,6 +2820,7 @@ impl TodoApp {
         let mut stop_sharing = false;
         let mut submit = false;
         let mut move_to_service = false;
+        let mut new_code = false;
         dialog_window(ctx, title, self.insets)
             .show(ctx, |ui| {
                 ui.set_max_width(dialog_width(ui, 380.0));
@@ -2697,11 +2831,27 @@ impl TodoApp {
                     if let Some(secret) = &secret {
                         // Encrypted (0.6): a longer code, and a link that fills it in.
                         ui.add(egui::Label::new(RichText::new(&share.code).monospace().size(18.0).strong()).selectable(true).wrap());
+                        // Links (and their QR codes) open RustDo with RustDo sharing chosen:
+                        // only for lists shared there.
+                        let on_service = sync::is_service(&share.hub);
+                        let qr_id = Id::new(("share_qr", share.list_id));
+                        let mut show_qr = ui.data(|d| d.get_temp::<bool>(qr_id)).unwrap_or(false);
                         ui.horizontal_wrapped(|ui| {
                             copy_button(ui, tr("Copy code"), || share.code.clone());
-                            let link = secret.link();
-                            copy_button(ui, tr("Copy link"), move || link.clone());
+                            if on_service {
+                                let link = secret.link();
+                                copy_button(ui, tr("Copy link"), move || link.clone());
+                                let label = if show_qr { tr("Hide QR code") } else { tr("QR code") };
+                                if ui.button(label).clicked() {
+                                    show_qr = !show_qr;
+                                }
+                            }
                         });
+                        ui.data_mut(|d| d.insert_temp(qr_id, show_qr));
+                        if on_service && show_qr {
+                            ui.add(egui::Label::new(RichText::new(tr("Scan it with a phone's camera: RustDo opens with the code filled in.")).small()).wrap());
+                            ui.vertical_centered(|ui| qr_code(ui, &secret.link(), 220.0));
+                        }
                         ui.label(RichText::new(tr("🔒 End-to-end encrypted: the hub can't read this list.")).color(Color32::from_rgb(0x16, 0xA3, 0x4A)).small());
                     } else {
                         ui.horizontal(|ui| {
@@ -2742,14 +2892,43 @@ impl TodoApp {
                                 ui.spinner();
                             }
                         });
-                        if let Some(e) = &dialog.error {
-                            ui.label(RichText::new(e).color(DANGER).small());
-                        }
+                    }
+                    // A new code: the old one (and its link) stop working for everyone.
+                    if dialog.confirm_new_code {
+                        ui.add_space(6.0);
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(tr(
+                                    "Make a new code? The old code and link stop working, for everyone. Send the new one to the people who should still have the list; they join again with it (their own copy stays on their device).",
+                                ))
+                                .small(),
+                            )
+                            .wrap(),
+                        );
+                        ui.horizontal(|ui| {
+                            if ui.add_enabled(!dialog.busy, egui::Button::new(RichText::new(tr("Make a new code")).color(Color32::WHITE)).fill(DANGER)).clicked() {
+                                new_code = true;
+                            }
+                            if ui.button(tr("Cancel")).clicked() {
+                                dialog.confirm_new_code = false;
+                            }
+                            if dialog.busy {
+                                ui.spinner();
+                            }
+                        });
+                    }
+                    if let Some(e) = &dialog.error {
+                        ui.label(RichText::new(e).color(DANGER).small());
                     }
                     ui.add_space(8.0);
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         if ui.button(tr("Close")).clicked() {
                             close = true;
+                        }
+                        if !dialog.confirm_new_code
+                            && ui.button(tr("New code…")).on_hover_text(tr("Stop the old code and link working, say if it reached the wrong person")).clicked()
+                        {
+                            dialog.confirm_new_code = true;
                         }
                         if ui.button(tr("Stop syncing on this device")).clicked() {
                             stop_sharing = true;
@@ -2812,6 +2991,16 @@ impl TodoApp {
                 }
             });
 
+        if new_code && !dialog.busy {
+            if let Some(share) = &existing {
+                dialog.error = None;
+                dialog.busy = true;
+                dialog.moving = true;
+                dialog.renew = Some((share.hub.clone(), share.code.clone()));
+                // The same place: RustDo sharing, or the same hub.
+                self.sync_jobs.push(Job::Share { hub: share.hub.clone(), list_id: share.list_id });
+            }
+        }
         if move_to_service && !dialog.busy {
             if let Some(list_id) = list {
                 dialog.error = None;
@@ -2868,7 +3057,7 @@ impl TodoApp {
         }
         if close {
             self.share_dialog = None;
-            platform::clear_join_link();
+            platform::clear_link();
         }
     }
 
@@ -5485,16 +5674,7 @@ impl eframe::App for TodoApp {
         if ctx.cumulative_pass_nr() == 0 {
             log::info!(target: "rustdo", "first frame");
         }
-        // Web: opened from a share link (https://rustdo.app/#join=…): join that list.
-        if ctx.cumulative_pass_nr() == 0 {
-            if let Some(code) = platform::join_link() {
-                self.open_share_dialog(None);
-                if let Some(d) = self.share_dialog.as_mut() {
-                    d.own_hub = false;
-                    d.code = code;
-                }
-            }
-        }
+        self.link_tick(ctx);
         notes_ui::lock(&self.notes).move_to_wall_once(self.store.settings.notes_wall);
         // First what was done elsewhere (pinned list cards, the Android widget, reminders
         // already shown as notifications), so it isn't shown or done twice.
@@ -5625,6 +5805,11 @@ impl eframe::App for TodoApp {
         let (tapped, focused) = ctx.input(|i| (i.pointer.any_released(), i.viewport().focused));
         let came_back = focused == Some(true) && self.window_focused == Some(false);
         self.window_focused = focused.or(self.window_focused);
+        if came_back {
+            // Back from another window: catch up with the other devices straight away.
+            self.sync_soon = true;
+            self.account_soon = true;
+        }
         if wants_keyboard != self.keyboard_shown || (wants_keyboard && (tapped || came_back)) {
             platform::show_keyboard(wants_keyboard);
             self.keyboard_shown = wants_keyboard;
@@ -5816,6 +6001,31 @@ fn keep_above_keyboard(r: &egui::Response) {
 
 /// A copy button that says "✔ Copied" for a moment after it's pressed (so it's clear it
 /// worked: on a phone nothing else shows it).
+/// A QR code for `text` (a link), dark on white with the margin scanners need. Each module
+/// is a whole number of pixels, so phone cameras read it reliably at any scale.
+fn qr_code(ui: &mut egui::Ui, text: &str, side: f32) {
+    let Ok(code) = qrcode::QrCode::with_error_correction_level(text.as_bytes(), qrcode::EcLevel::M) else { return };
+    let width = code.width();
+    let colors = code.to_colors();
+    const QUIET: usize = 4;
+    let n = width + 2 * QUIET;
+    let ppp = ui.ctx().pixels_per_point();
+    // Whole device pixels per module.
+    let px = ((side * ppp) / n as f32).floor().max(1.0);
+    let cell = px / ppp;
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(cell * n as f32), Sense::hover());
+    let origin = Pos2::new((rect.min.x * ppp).round() / ppp, (rect.min.y * ppp).round() / ppp);
+    let painter = ui.painter();
+    painter.rect_filled(Rect::from_min_size(origin, rect.size()), 0.0, Color32::WHITE);
+    for (i, c) in colors.iter().enumerate() {
+        if *c == qrcode::Color::Dark {
+            let (x, y) = (i % width + QUIET, i / width + QUIET);
+            let min = origin + Vec2::new(x as f32 * cell, y as f32 * cell);
+            painter.rect_filled(Rect::from_min_size(min, Vec2::splat(cell)), 0.0, Color32::BLACK);
+        }
+    }
+}
+
 fn copy_button(ui: &mut egui::Ui, label: &str, text: impl FnOnce() -> String) {
     let id = Id::new(("copied", label));
     let now = ui.input(|i| i.time);

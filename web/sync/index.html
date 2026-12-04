@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>RustDo: Sync your devices</title>
+<script>
+  // A RustDo link (https://rustdo.app/sync#CODE): on to the web app, which opens
+  // "Sync your devices" with the code filled in. On Android, the RustDo app opens these links
+  // itself when it's installed. The code is after "#", so it never reaches a server.
+  location.replace('/#sync=' + location.hash.slice(1));
+</script>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 32rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5; }
+</style>
+</head>
+<body>
+<p>Opening RustDo… If nothing happens, <a href="/">open RustDo</a> and enter the code for Sync my devices there.</p>
+</body>
+</html>
