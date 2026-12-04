@@ -3,6 +3,18 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.6.3 - 2026-12-04
+
+### Novedades
+- Al desactivar, ahora también puedes borrar tus datos del servicio. Configuración › Sincronizar mis dispositivos › Desactivar… tiene una casilla para borrar también todo de Compartir de RustDo (o de tu hub). Compartir lista › Dejar de sincronizar en este dispositivo… tiene otra para borrar la lista para todos sus miembros. Tus tareas y notas siempre se quedan en tu dispositivo.
+- La política de privacidad está enlazada al final de la barra lateral, en Configuración › Acerca de y en las ventanas Compartir lista y Activar sincronización, en todas las plataformas.
+- La versión web muestra un pequeño recuadro «RustDo también es una app» con descargas para Windows (Microsoft Store o .exe), Android y Linux. Ciérralo y no vuelve.
+- Un botón «Informar de un error o idea» bajo el de Discord abre GitHub Issues, para errores y peticiones.
+
+### Mejoras
+- El botón de Discord ahora dice simplemente «¡Únete al Discord de RustDo!».
+- La política de privacidad explica más claramente qué guarda Compartir de RustDo, dónde, durante cuánto tiempo y cómo borrarlo.
+
 ## 0.6.2 - 2026-12-04
 
 ### Novedades

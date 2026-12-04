@@ -22,9 +22,11 @@
 <p class="updated">Last updated: December 4, 2026</p>
 
 <p>RustDo is a to-do and sticky notes app that keeps your data on your own devices.
-In short: <strong>RustDo has no accounts, collects no personal data, and has no analytics,
-advertising or tracking.</strong> This applies to every version: Windows (including the
-Microsoft Store version), Linux, Android and the web app at rustdo.app.</p>
+In short: <strong>RustDo has no sign-up accounts, no analytics, no advertising and no
+tracking, and we can't read your tasks or notes.</strong> They stay on your devices. If you
+choose to share a list or sync your devices, what's sent is end-to-end encrypted, and you
+can delete it. This applies to every version: Windows (including the Microsoft Store
+version), Linux, Android and the web app at rustdo.app.</p>
 
 <h2>What RustDo stores, and where</h2>
 <ul>
@@ -44,7 +46,8 @@ Microsoft Store version), Linux, Android and the web app at rustdo.app.</p>
     They stay on your device and are only shared if you copy them and send them yourself
     (Settings › Help › Copy diagnostic info).</li>
 </ul>
-<p>None of this is sent to us or to anyone else.</p>
+<p>None of this is sent to us or to anyone else, unless you turn on family sharing or Sync my
+devices (below), and then only end-to-end encrypted.</p>
 
 <h2>When RustDo connects to the internet</h2>
 <ul>
@@ -61,8 +64,9 @@ Microsoft Store version), Linux, Android and the web app at rustdo.app.</p>
         the service stores the encrypted tasks, an id for the list and the times of changes,
         and can't read the list's name or its tasks. The key is part of the share code and
         never leaves your devices. Like any website, Cloudflare handles your device's IP
-        address to deliver the requests; RustDo doesn't keep logs of them. A list nobody has
-        synced for 400 days is deleted from the service.</li>
+        address to deliver the requests; RustDo doesn't keep logs of them. Cloudflare may store
+        the encrypted data in any of its data centres. A list nobody has synced for 400 days
+        is deleted from the service.</li>
       <li>or a <strong>RustDo Hub</strong> address you enter: a server you or your family run
         yourselves.</li>
     </ul>
@@ -76,11 +80,11 @@ Microsoft Store version), Linux, Android and the web app at rustdo.app.</p>
     notes, background pictures and a few settings are kept the same on your devices through
     RustDo sharing (end-to-end encrypted with your sync key, which never leaves your devices:
     the service stores only the encrypted items, an id for your account and the times of
-    changes, and can't read them) or through a RustDo Hub address you enter, a server you run
-    yourself.</li>
+    changes, and can't read them; an account nobody has synced for 400 days is deleted) or
+    through a RustDo Hub address you enter, a server you run yourself.</li>
   <li><strong>Home Assistant</strong> (optional): the RustDo integration for Home Assistant,
-    if you install it, reads and changes your lists through your own RustDo Hub with your sync
-    key. Like the hub, it runs on your own equipment.</li>
+    if you install it, reads and changes your lists with your sync key, through RustDo sharing
+    or your own RustDo Hub, the same way RustDo does. It runs on your own equipment.</li>
   <li><strong>Links</strong> you click (release notes, the RustDo Discord, help pages) open in your
     web browser, under that website's own privacy policy.</li>
 </ul>
@@ -92,6 +96,20 @@ Microsoft Store version), Linux, Android and the web app at rustdo.app.</p>
 <p>Because your data is on your device, you control it: you can export it, restore it, or
 delete it by deleting the RustDo folder (or the app's data on Android, or the site's data in
 your browser).</p>
+<p>Sharing and syncing are off until you turn them on, and you choose where they go: RustDo
+sharing, or a RustDo Hub you run yourself (then nothing goes to RustDo sharing at all). To
+delete what's on RustDo sharing:</p>
+<ul>
+  <li><strong>Sync my devices:</strong> Settings › Sync my devices › Turn off, and tick
+    <em>Also delete everything from RustDo sharing</em>. <em>New sync key</em> deletes the
+    old copy too.</li>
+  <li><strong>A shared list:</strong> Share list › Stop syncing on this device, and tick
+    <em>Also delete the list from RustDo sharing</em> (it's gone for everyone in it).
+    <em>New code</em> deletes the old copy too.</li>
+  <li>Anything nobody has synced for 400 days is deleted automatically.</li>
+</ul>
+<p>Without the code or sync key, the copy on RustDo sharing can't be read by anyone,
+including us.</p>
 
 <h2>Changes and contact</h2>
 <p>If this policy changes, the new version will be posted on this page with a new date.

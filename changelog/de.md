@@ -3,6 +3,18 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.6.3 - 2026-12-04
+
+### Neu
+- Beim Ausschalten lassen sich deine Daten jetzt auch vom Dienst löschen. Einstellungen › Meine Geräte synchronisieren › Ausschalten… hat ein Kästchen, um auch alles aus RustDo-Teilen (oder von deinem Hub) zu löschen. Liste teilen › Auf diesem Gerät nicht mehr synchronisieren… hat eines, um die Liste für alle darin zu löschen. Deine Aufgaben und Notizen bleiben immer auf deinem Gerät.
+- Die Datenschutzerklärung ist unten in der Seitenleiste, unter Einstellungen › Info und in den Fenstern „Liste teilen“ und „Synchronisierung einschalten“ verlinkt, auf allen Plattformen.
+- Die Web-Version zeigt ein kleines Feld „RustDo gibt es auch als App“ mit Downloads für Windows (Microsoft Store oder .exe), Android und Linux. Einmal geschlossen, kommt es nicht wieder.
+- Eine Schaltfläche „Fehler oder Idee melden“ unter der Discord-Schaltfläche öffnet GitHub Issues, für Fehler und Wünsche.
+
+### Verbessert
+- Die Discord-Schaltfläche sagt jetzt einfach „Komm in den RustDo-Discord!“.
+- Die Datenschutzerklärung erklärt jetzt deutlicher, was RustDo-Teilen speichert, wo, wie lange und wie du es löschst.
+
 ## 0.6.2 - 2026-12-04
 
 ### Neu

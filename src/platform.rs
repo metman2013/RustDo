@@ -452,6 +452,16 @@ pub fn page_is_https() -> bool {
     false
 }
 
+/// Web: the browser's user agent, to put the app for this device first. Empty elsewhere.
+pub fn user_agent() -> String {
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_sys::window().and_then(|w| w.navigator().user_agent().ok()).unwrap_or_default()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    String::new()
+}
+
 /// A RustDo link that opened the app: a shared list's code, or a sync key.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Link {
