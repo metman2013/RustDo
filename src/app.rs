@@ -1143,6 +1143,7 @@ impl TodoApp {
         #[derive(Clone, Copy, PartialEq)]
         enum App {
             Windows,
+            WindowsExe,
             Android,
             Linux,
         }
@@ -1150,15 +1151,16 @@ impl TodoApp {
         let repo = update::REPO;
         let link = |app: App| match app {
             App::Windows => "https://apps.microsoft.com/detail/9PK0DF0QBWWM".to_string(),
+            App::WindowsExe => format!("https://github.com/{repo}/releases/download/v{v}/RustDo-{v}-setup.exe"),
             App::Android => format!("https://github.com/{repo}/releases/download/v{v}/RustDo-{v}.apk"),
             App::Linux => format!("https://github.com/{repo}/releases/tag/v{v}"),
         };
-        let mut apps = [App::Windows, App::Android, App::Linux];
+        let mut apps = [App::Windows, App::WindowsExe, App::Android, App::Linux];
         let here = platform::user_agent().to_lowercase();
         if here.contains("android") {
-            apps = [App::Android, App::Windows, App::Linux];
+            apps = [App::Android, App::Windows, App::WindowsExe, App::Linux];
         } else if here.contains("linux") || here.contains("cros") {
-            apps = [App::Linux, App::Windows, App::Android];
+            apps = [App::Linux, App::Windows, App::WindowsExe, App::Android];
         }
         let mut close = false;
         let mut more = false;
@@ -1188,11 +1190,13 @@ impl TodoApp {
                     for app in apps {
                         let label = match app {
                             App::Windows => tr("Microsoft Store"),
+                            App::WindowsExe => tr("Windows (.exe)"),
                             App::Android => tr("Android"),
                             App::Linux => tr("Linux"),
                         };
                         let tip = match app {
                             App::Windows => tr("Get RustDo from the Microsoft Store for Windows"),
+                            App::WindowsExe => tr("Download the Windows installer (.exe), without the Store. A portable .exe is under More…"),
                             App::Android => tr("Download the Android app (APK)"),
                             App::Linux => tr("Downloads for Linux: .deb, .rpm, AppImage"),
                         };
@@ -1204,7 +1208,7 @@ impl TodoApp {
                         let p = ui.painter();
                         let white = Color32::WHITE;
                         match app {
-                            App::Windows => {
+                            App::Windows | App::WindowsExe => {
                                 for (dx, dy) in [(-4.5, -4.5), (0.5, -4.5), (-4.5, 0.5), (0.5, 0.5)] {
                                     p.rect_filled(Rect::from_min_size(c + Vec2::new(dx, dy), Vec2::splat(4.0)), 0.5, white);
                                 }

@@ -8,7 +8,7 @@ traduites. Les versions absentes ici s'affichent en anglais.
 ### Nouveautés
 - En désactivant, vous pouvez maintenant aussi supprimer vos données du service. Paramètres › Synchroniser mes appareils › Désactiver… propose une case pour supprimer aussi tout du Partage RustDo (ou de votre hub). Partager la liste › Arrêter la synchro sur cet appareil… en propose une pour supprimer la liste pour tous ses membres. Vos tâches et notes restent toujours sur votre appareil.
 - La politique de confidentialité est liée en bas de la barre latérale, dans Paramètres › À propos et dans les fenêtres Partager la liste et Activer la synchronisation, sur toutes les plateformes.
-- La version web affiche un petit encadré « RustDo existe aussi en app » avec les téléchargements Microsoft Store, Android et Linux. Fermez-le et il ne revient pas.
+- La version web affiche un petit encadré « RustDo existe aussi en app » avec les téléchargements pour Windows (Microsoft Store ou .exe), Android et Linux. Fermez-le et il ne revient pas.
 - Un bouton « Signaler un bug ou une idée » sous celui de Discord ouvre GitHub Issues, pour les bugs et les demandes.
 
 ### Améliorations

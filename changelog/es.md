@@ -8,7 +8,7 @@ traducidas. Las versiones que falten aquí aparecen en inglés.
 ### Novedades
 - Al desactivar, ahora también puedes borrar tus datos del servicio. Configuración › Sincronizar mis dispositivos › Desactivar… tiene una casilla para borrar también todo de Compartir de RustDo (o de tu hub). Compartir lista › Dejar de sincronizar en este dispositivo… tiene otra para borrar la lista para todos sus miembros. Tus tareas y notas siempre se quedan en tu dispositivo.
 - La política de privacidad está enlazada al final de la barra lateral, en Configuración › Acerca de y en las ventanas Compartir lista y Activar sincronización, en todas las plataformas.
-- La versión web muestra un pequeño recuadro «RustDo también es una app» con descargas para Microsoft Store, Android y Linux. Ciérralo y no vuelve.
+- La versión web muestra un pequeño recuadro «RustDo también es una app» con descargas para Windows (Microsoft Store o .exe), Android y Linux. Ciérralo y no vuelve.
 - Un botón «Informar de un error o idea» bajo el de Discord abre GitHub Issues, para errores y peticiones.
 
 ### Mejoras

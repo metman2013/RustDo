@@ -15,7 +15,7 @@ Each release needs its entry in all three (a test checks the current version).
 ### New
 - Turning off sharing now can also delete your data from the service. Settings › Sync my devices › Turn off… has a tick box to also delete everything from RustDo sharing (or your hub). Share list › Stop syncing on this device… has one to delete the list for everyone in it. Your tasks and notes always stay on your device.
 - The privacy policy is linked from the bottom of the sidebar, Settings › About, and the Share list and Turn on sync windows, on every platform.
-- The web version shows a small "RustDo is also an app" box with Microsoft Store, Android and Linux downloads. Close it and it doesn't come back.
+- The web version shows a small "RustDo is also an app" box with downloads for Windows (Microsoft Store or .exe), Android and Linux. Close it and it doesn't come back.
 - A "Report a bug or idea" button under the Discord one opens GitHub Issues, for bugs and feature requests.
 
 ### Improved
