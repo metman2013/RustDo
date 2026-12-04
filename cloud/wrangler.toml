@@ -1,0 +1,23 @@
+# RustDo sharing service: hub.rustdo.app (see README.md here, and docs/plans/0.6.md).
+name = "rustdo-hub"
+main = "src/index.js"
+compatibility_date = "2025-11-01"
+# Only on its own address, not on a workers.dev one.
+workers_dev = false
+routes = [{ pattern = "hub.rustdo.app", custom_domain = true }]
+
+[[durable_objects.bindings]]
+name = "LISTS"
+class_name = "SharedList"
+
+# One SQLite-backed Durable Object per shared list (the kind the free plan allows).
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SharedList"]
+
+# Requests a minute per address and endpoint.
+[[ratelimits]]
+name = "BY_ADDRESS"
+namespace_id = "7979"
+simple = { limit = 300, period = 60 }
+send_metrics = false

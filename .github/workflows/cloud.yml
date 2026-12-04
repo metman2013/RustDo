@@ -1,0 +1,69 @@
+# The RustDo sharing service (hub.rustdo.app, cloud/): test it, then deploy to Cloudflare.
+#
+# Runs when cloud/ changes, and by hand (Actions › Cloud service › Run workflow). Deploying
+# needs the repository secrets CLOUDFLARE_API_TOKEN (a token from the "Edit Cloudflare
+# Workers" template, plus DNS edit on rustdo.app) and CLOUDFLARE_ACCOUNT_ID.
+name: Cloud service
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["cloud/**", ".github/workflows/cloud.yml"]
+  pull_request:
+    paths: ["cloud/**", ".github/workflows/cloud.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: cloud-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloud
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Test against a local copy (Cloudflare's own runtime)
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          npx wrangler dev --port 8787 --ip 127.0.0.1 > wrangler.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf http://127.0.0.1:8787/api/hello && break
+            sleep 1
+          done
+          npm test || { cat wrangler.log; exit 1; }
+
+  deploy:
+    # Not for pull requests: only pushes and manual runs put it live.
+    if: github.event_name != 'pull_request'
+    needs: test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloud
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Deploy to Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+        run: npx wrangler deploy
+      - name: Check it answers
+        run: |
+          for i in $(seq 1 30); do
+            curl -sf https://hub.rustdo.app/api/hello && exit 0
+            sleep 10
+          done
+          echo "hub.rustdo.app doesn't answer yet (a new address can take a few minutes)"
