@@ -193,6 +193,9 @@ pub struct Settings {
     /// The "RustDo keeps running in the tray" message was shown when closing the window.
     #[serde(default)]
     pub close_hint_seen: bool,
+    /// Web app: the "RustDo is also an app" banner was closed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub apps_banner_closed: bool,
     /// 0.5.4–0.5.5, desktop: sticky notes were on a wall in the RustDo window rather than
     /// desktop windows. Only read once, when the notes move to the wall for good.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -239,6 +242,7 @@ impl Default for Settings {
             companion_autostart: true,
             background_reminders: true,
             close_hint_seen: false,
+            apps_banner_closed: false,
             notes_wall: false,
             language: crate::i18n::Language::Automatic,
             background: crate::backgrounds::Background::None,

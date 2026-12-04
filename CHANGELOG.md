@@ -10,6 +10,18 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.6.3 - 2026-12-04
+
+### New
+- Turning off sharing now can also delete your data from the service. Settings › Sync my devices › Turn off… has a tick box to also delete everything from RustDo sharing (or your hub). Share list › Stop syncing on this device… has one to delete the list for everyone in it. Your tasks and notes always stay on your device.
+- The privacy policy is linked from the bottom of the sidebar, Settings › About, and the Share list and Turn on sync windows, on every platform.
+- The web version shows a small "RustDo is also an app" box with Microsoft Store, Android and Linux downloads. Close it and it doesn't come back.
+- A "Report a bug or idea" button under the Discord one opens GitHub Issues, for bugs and feature requests.
+
+### Improved
+- The Discord button now simply says "Join the RustDo Discord!".
+- The privacy policy now explains more plainly what RustDo sharing stores, where, for how long, and how to delete it.
+
 ## 0.6.2 - 2026-12-04
 
 ### New

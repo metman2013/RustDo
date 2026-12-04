@@ -155,6 +155,9 @@ struct ShareDialog {
     confirm_new_code: bool,
     /// The old code (hub, code) to close once the new one is made.
     renew: Option<(String, String)>,
+    /// "Stop syncing on this device", asking to confirm: whether to also delete the list
+    /// from RustDo sharing (or the hub), for everyone.
+    confirm_stop: Option<bool>,
 }
 
 struct Toast {
@@ -192,6 +195,9 @@ pub struct TodoApp {
     /// The background companion is running (it then owns the note windows).
     companion_running: bool,
     companion_checked: Option<Instant>,
+    /// Settings › Sync my devices › Turn off, asking to confirm: whether to also delete the
+    /// account from RustDo sharing (or the hub).
+    confirm_turn_off: Option<bool>,
     /// Android: when we last asked whether a link opened the app.
     link_checked: Option<Instant>,
     /// Held while this window is open, so the tray's "Open RustDo" brings it to the front.
@@ -397,6 +403,7 @@ impl TodoApp {
             companion_running: companion::SUPPORTED && companion::is_running(),
             companion_checked: None,
             link_checked: None,
+            confirm_turn_off: None,
             _app_lock: if companion::SUPPORTED { companion::lock_app() } else { None },
             keyboard_shown: false,
             window_focused: None,
@@ -1127,6 +1134,114 @@ impl TodoApp {
         ctx.open_url(egui::OpenUrl::new_tab(url));
     }
 
+    /// Web app: "RustDo is also an app", with the Microsoft Store, Android and Linux (the
+    /// one for this device first) and "More…". Closing it hides it for good in this browser.
+    fn apps_banner(&mut self, ui: &mut egui::Ui) {
+        if !cfg!(target_arch = "wasm32") || self.store.settings.apps_banner_closed {
+            return;
+        }
+        #[derive(Clone, Copy, PartialEq)]
+        enum App {
+            Windows,
+            Android,
+            Linux,
+        }
+        let v = update::CURRENT_VERSION;
+        let repo = update::REPO;
+        let link = |app: App| match app {
+            App::Windows => "https://apps.microsoft.com/detail/9PK0DF0QBWWM".to_string(),
+            App::Android => format!("https://github.com/{repo}/releases/download/v{v}/RustDo-{v}.apk"),
+            App::Linux => format!("https://github.com/{repo}/releases/tag/v{v}"),
+        };
+        let mut apps = [App::Windows, App::Android, App::Linux];
+        let here = platform::user_agent().to_lowercase();
+        if here.contains("android") {
+            apps = [App::Android, App::Windows, App::Linux];
+        } else if here.contains("linux") || here.contains("cros") {
+            apps = [App::Linux, App::Windows, App::Android];
+        }
+        let mut close = false;
+        let mut more = false;
+        egui::Frame::group(ui.style())
+            .fill(ACCENT.gamma_multiply(0.12))
+            .stroke(Stroke::new(1.0_f32, ACCENT.gamma_multiply(0.6)))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(tr("RustDo is also an app")).strong());
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.add(egui::Button::new("✖").frame(false)).on_hover_text(tr("Close (it won't come back)")).clicked() {
+                            close = true;
+                        }
+                    });
+                });
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(tr("Reminders that pop up even when it's closed, sticky notes on your desktop, and a home-screen widget. Free, like this one."))
+                            .weak()
+                            .small(),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    for app in apps {
+                        let label = match app {
+                            App::Windows => tr("Microsoft Store"),
+                            App::Android => tr("Android"),
+                            App::Linux => tr("Linux"),
+                        };
+                        let tip = match app {
+                            App::Windows => tr("Get RustDo from the Microsoft Store for Windows"),
+                            App::Android => tr("Download the Android app (APK)"),
+                            App::Linux => tr("Downloads for Linux: .deb, .rpm, AppImage"),
+                        };
+                        let button = egui::Button::new(RichText::new(format!("      {label}")).color(Color32::WHITE)).fill(ACCENT).min_size(Vec2::new(0.0, 30.0));
+                        let r = ui.add(button).on_hover_text(tip);
+                        // A small picture at the button's left: original pictograms, not the
+                        // platforms' own logos.
+                        let c = Pos2::new(r.rect.left() + 15.0, r.rect.center().y);
+                        let p = ui.painter();
+                        let white = Color32::WHITE;
+                        match app {
+                            App::Windows => {
+                                for (dx, dy) in [(-4.5, -4.5), (0.5, -4.5), (-4.5, 0.5), (0.5, 0.5)] {
+                                    p.rect_filled(Rect::from_min_size(c + Vec2::new(dx, dy), Vec2::splat(4.0)), 0.5, white);
+                                }
+                            }
+                            App::Android => {
+                                let phone = Rect::from_center_size(c, Vec2::new(9.0, 15.0));
+                                p.rect_stroke(phone, 2.0, Stroke::new(1.5_f32, white), egui::StrokeKind::Inside);
+                                p.circle_filled(Pos2::new(c.x, phone.bottom() - 2.5), 1.0, white);
+                            }
+                            App::Linux => {
+                                let screen = Rect::from_center_size(c, Vec2::new(14.0, 11.0));
+                                p.rect_stroke(screen, 1.5, Stroke::new(1.5_f32, white), egui::StrokeKind::Inside);
+                                let s = Stroke::new(1.3_f32, white);
+                                p.line_segment([c + Vec2::new(-4.0, -2.5), c + Vec2::new(-1.5, 0.0)], s);
+                                p.line_segment([c + Vec2::new(-1.5, 0.0), c + Vec2::new(-4.0, 2.5)], s);
+                                p.line_segment([c + Vec2::new(0.5, 2.5), c + Vec2::new(4.0, 2.5)], s);
+                            }
+                        }
+                        if r.clicked() {
+                            ui.ctx().open_url(egui::OpenUrl::new_tab(link(app)));
+                        }
+                    }
+                    if ui.button(tr("More…")).on_hover_text(tr("Every download, and the RustDo Hub")).clicked() {
+                        more = true;
+                    }
+                });
+            });
+        ui.add_space(6.0);
+        if close {
+            self.store.settings.apps_banner_closed = true;
+            self.dirty = true;
+        }
+        if more {
+            self.get_apps = true;
+        }
+    }
+
     fn update_banner(&mut self, ui: &mut egui::Ui) {
         if self.update_dismissed {
             return;
@@ -1347,6 +1462,15 @@ impl TodoApp {
                 self.close_settings(ui);
             }
         });
+        ui.hyperlink_to(tr("🔒 Privacy policy"), update::PRIVACY);
+        ui.add(
+            egui::Label::new(
+                RichText::new(tr("No accounts, ads or tracking. It explains what sharing and sync send (encrypted), and how to delete it."))
+                    .weak()
+                    .small(),
+            )
+            .wrap(),
+        );
         ui.separator();
         if cfg!(target_arch = "wasm32") {
             ui.label(RichText::new(tr("The web app updates itself automatically.")).weak());
@@ -2265,13 +2389,44 @@ impl TodoApp {
                         });
                         self.close_settings(ui);
                     }
-                    if ui.button(tr("Turn off")).on_hover_text(tr("Stop syncing this device. Your tasks and notes stay here.")).clicked() {
-                        self.store.account = None;
-                        self.account_error = None;
-                        self.dirty = true;
-                        self.notify(tr("Sync is off on this device. Your tasks and notes stay here."));
+                    if self.confirm_turn_off.is_none()
+                        && ui.button(tr("Turn off…")).on_hover_text(tr("Stop syncing this device. Your tasks and notes stay here.")).clicked()
+                    {
+                        self.confirm_turn_off = Some(false);
                     }
                 });
+                // Turning off: this device only, or also delete the copy on RustDo sharing (or
+                // the hub), which stops every device syncing with this key.
+                if let Some(mut delete) = self.confirm_turn_off {
+                    ui.add_space(4.0);
+                    ui.add(egui::Label::new(RichText::new(tr("Turn off sync on this device? Your tasks and notes stay here.")).small()).wrap());
+                    let label = if sync::is_service(&hub) {
+                        tr("Also delete everything from RustDo sharing (your other devices stop syncing too)")
+                    } else {
+                        tr("Also delete everything from the hub (your other devices stop syncing too)")
+                    };
+                    ui.checkbox(&mut delete, label);
+                    self.confirm_turn_off = Some(delete);
+                    ui.horizontal(|ui| {
+                        if ui.button(tr("Turn off")).clicked() {
+                            if delete {
+                                account::close(&hub, &key);
+                            }
+                            self.store.account = None;
+                            self.account_error = None;
+                            self.confirm_turn_off = None;
+                            self.dirty = true;
+                            self.notify(if delete {
+                                tr("Sync is off, and your data was deleted from it. Your tasks and notes stay here.")
+                            } else {
+                                tr("Sync is off on this device. Your tasks and notes stay here.")
+                            });
+                        }
+                        if ui.button(tr("Cancel")).clicked() {
+                            self.confirm_turn_off = None;
+                        }
+                    });
+                }
             }
         }
         if ui.button(tr("❓ How syncing and sharing work")).clicked() {
@@ -2508,6 +2663,9 @@ impl TodoApp {
                 ui.add_space(4.0);
                 ui.radio_value(&mut dialog.own_hub, false, tr("RustDo sharing: free, encrypted, works anywhere"));
                 ui.radio_value(&mut dialog.own_hub, true, tr("My own RustDo Hub"));
+                if !dialog.own_hub {
+                    ui.hyperlink_to(RichText::new(tr("What RustDo sharing stores (privacy policy)")).small(), update::PRIVACY);
+                }
                 if dialog.own_hub {
                     ui.add_space(4.0);
                     ui.label(RichText::new(tr("Hub address")).small());
@@ -2661,6 +2819,7 @@ impl TodoApp {
             moving: false,
             confirm_new_code: false,
             renew: None,
+            confirm_stop: None,
         });
     }
 
@@ -2821,6 +2980,7 @@ impl TodoApp {
         let mut submit = false;
         let mut move_to_service = false;
         let mut new_code = false;
+        let mut delete_shared = false;
         dialog_window(ctx, title, self.insets)
             .show(ctx, |ui| {
                 ui.set_max_width(dialog_width(ui, 380.0));
@@ -2930,15 +3090,40 @@ impl TodoApp {
                         {
                             dialog.confirm_new_code = true;
                         }
-                        if ui.button(tr("Stop syncing on this device")).clicked() {
-                            stop_sharing = true;
+                        if dialog.confirm_stop.is_none() && ui.button(tr("Stop syncing on this device…")).clicked() {
+                            dialog.confirm_stop = Some(false);
                         }
                     });
+                    // Stopping: this device only, or also delete the list from RustDo sharing
+                    // (or the hub), for everyone in it.
+                    if let Some(mut delete) = dialog.confirm_stop {
+                        ui.add_space(6.0);
+                        ui.add(egui::Label::new(RichText::new(tr("Stop syncing this list on this device? It stays here as a normal list.")).small()).wrap());
+                        let label = if sync::is_service(&share.hub) {
+                            tr("Also delete the list from RustDo sharing, for everyone in it")
+                        } else {
+                            tr("Also delete the list from the hub, for everyone in it")
+                        };
+                        ui.checkbox(&mut delete, label);
+                        dialog.confirm_stop = Some(delete);
+                        ui.horizontal(|ui| {
+                            if ui.button(tr("Stop syncing")).clicked() {
+                                stop_sharing = true;
+                                delete_shared = delete;
+                            }
+                            if ui.button(tr("Cancel")).clicked() {
+                                dialog.confirm_stop = None;
+                            }
+                        });
+                    }
                     return;
                 }
                 // Where: RustDo sharing (the default), or your own hub.
                 ui.radio_value(&mut dialog.own_hub, false, tr("RustDo sharing: free, encrypted, works anywhere"));
                 ui.radio_value(&mut dialog.own_hub, true, tr("My own RustDo Hub"));
+                if !dialog.own_hub {
+                    ui.hyperlink_to(RichText::new(tr("What RustDo sharing stores (privacy policy)")).small(), update::PRIVACY);
+                }
                 ui.add_space(4.0);
                 let intro = match (list.is_some(), dialog.own_hub) {
                     (true, false) => trf(
@@ -3046,9 +3231,16 @@ impl TodoApp {
         }
         if stop_sharing {
             if let Some(id) = list {
+                if let Some(share) = existing.as_ref().filter(|_| delete_shared) {
+                    self.sync_jobs.push(Job::Close { hub: share.hub.clone(), code: share.code.clone() });
+                }
                 self.store.shares.retain(|s| s.list_id != id);
                 self.dirty = true;
-                self.notify(tr("This list no longer syncs on this device. It stays here as a normal list."));
+                self.notify(if delete_shared {
+                    tr("The list was deleted from sharing and no longer syncs. It stays here as a normal list.")
+                } else {
+                    tr("This list no longer syncs on this device. It stays here as a normal list.")
+                });
             }
             close = true;
         }
@@ -3597,7 +3789,7 @@ impl TodoApp {
         let mut close = false;
         dialog_window(ctx, tr("Get RustDo"), self.insets).open(&mut open).show(ctx, |ui| {
             ui.set_max_width(dialog_width(ui, 460.0));
-            ui.label(tr("RustDo is free on all of these. Sync my devices (with your own Hub) keeps them in step."));
+            ui.label(tr("RustDo is free on all of these. Sync my devices keeps them in step, end-to-end encrypted."));
             ui.add_space(6.0);
             let row = |ui: &mut egui::Ui, name: &str, about: &str, links: &[(String, String)]| {
                 egui::Frame::group(ui.style()).show(ui, |ui| {
@@ -4476,11 +4668,16 @@ impl TodoApp {
                     }
                 }
 
-                // Footer: version, What's new and the Discord (also in Settings). Wide
-                // screens pin it to the bottom of the sidebar; on a phone it ends the page.
-                let footer = |ui: &mut egui::Ui, whats_new: &mut Option<Vec<changelog::Release>>| {
-                    discord_button(ui);
-                    ui.add_space(2.0);
+                // Footer: version, What's new and Privacy, then the Discord and GitHub Issues
+                // buttons. Wide screens pin it to the bottom of the sidebar (laid out from the
+                // bottom up, so the order is reversed there); on a phone it ends the page.
+                let footer = |ui: &mut egui::Ui, whats_new: &mut Option<Vec<changelog::Release>>, up: bool| {
+                    if up {
+                        issues_button(ui);
+                        ui.add_space(4.0);
+                        discord_button(ui);
+                        ui.add_space(2.0);
+                    }
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new(format!("RustDo {}", update::CURRENT_VERSION)).small().weak());
                         if ui.add(egui::Label::new(RichText::new(tr("What's new")).small().color(ACCENT)).sense(Sense::click()))
@@ -4489,17 +4686,25 @@ impl TodoApp {
                         {
                             *whats_new = Some(changelog::releases());
                         }
+                        ui.hyperlink_to(RichText::new(tr("Privacy")).small(), update::PRIVACY)
+                            .on_hover_text(tr("What RustDo keeps, what sharing and sync send, and how to delete it"));
                     });
+                    if !up {
+                        ui.add_space(2.0);
+                        discord_button(ui);
+                        ui.add_space(4.0);
+                        issues_button(ui);
+                    }
                 };
                 if flow {
                     ui.add_space(8.0);
                     ui.separator();
-                    footer(ui, &mut self.whats_new);
+                    footer(ui, &mut self.whats_new, false);
                     ui.add_space(8.0);
                 } else {
                     ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                         ui.add_space(4.0);
-                        footer(ui, &mut self.whats_new);
+                        footer(ui, &mut self.whats_new, true);
                         ui.separator();
                     });
                 }
@@ -4635,6 +4840,7 @@ impl TodoApp {
 
             ui.add_space(10.0);
             self.update_banner(ui);
+            self.apps_banner(ui);
             self.export_nag(ui, now);
             let touch = is_touch(ui);
             ui.horizontal(|ui| {
@@ -5971,14 +6177,26 @@ pub(crate) fn cover_uv(image: Vec2, area: Vec2) -> Rect {
     }
 }
 
-/// "💬 Ideas or bugs? Join the RustDo Discord community!" across the bottom of the sidebar.
+/// "💬 Join the RustDo Discord!" across the bottom of the sidebar (every build).
 fn discord_button(ui: &mut egui::Ui) {
-    let button = egui::Button::new(RichText::new(tr("💬 Ideas or bugs? Join the RustDo Discord community!")).color(Color32::WHITE))
+    let button = egui::Button::new(RichText::new(tr("💬 Join the RustDo Discord!")).color(Color32::WHITE))
         .fill(DISCORD_BLUE)
         .wrap()
         .min_size(Vec2::new(ui.available_width(), 30.0));
     if ui.add(button).on_hover_text(tr("Chat, ideas and help: opens in your browser")).on_hover_cursor(CursorIcon::PointingHand).clicked() {
         ui.ctx().open_url(egui::OpenUrl::new_tab(update::DISCORD));
+    }
+}
+
+/// Below the Discord: GitHub Issues, for bug reports and feature requests.
+fn issues_button(ui: &mut egui::Ui) {
+    let button = egui::Button::new(RichText::new(tr("🐞 Report a bug or idea")).color(Color32::WHITE))
+        .fill(Color32::from_rgb(0x24, 0x29, 0x2F))
+        .wrap()
+        .min_size(Vec2::new(ui.available_width(), 30.0));
+    let tip = tr("On GitHub Issues: opens in your browser (a free GitHub account is needed to post)");
+    if ui.add(button).on_hover_text(tip).on_hover_cursor(CursorIcon::PointingHand).clicked() {
+        ui.ctx().open_url(egui::OpenUrl::new_tab(format!("https://github.com/{}/issues/new/choose", update::REPO)));
     }
 }
 
