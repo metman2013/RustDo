@@ -27,7 +27,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install Home Assistant's test harness
-        run: pip install pytest-homeassistant-custom-component
+        run: pip install pytest-homeassistant-custom-component PyNaCl
       - name: Test
         env:
           RUSTDO_HUB_URL: http://127.0.0.1:7979

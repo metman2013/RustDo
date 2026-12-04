@@ -3,6 +3,15 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.6.0 - 2026-12-04
+
+### Neu
+- Geteilte Listen sind jetzt Ende-zu-Ende-verschlüsselt. Eine Liste, die du teilst, bekommt einen längeren Code (24 Buchstaben und Ziffern) oder einen Link zum Weitergeben; der Hub sieht nur eine verschlüsselte Fassung und kann weder den Namen der Liste noch ihre Aufgaben lesen. Beitreten geht mit dem Code oder durch Einfügen des Links. Braucht RustDo Hub 0.6 oder neuer: Mit einem älteren Hub werden Listen wie bisher geteilt.
+- Home Assistant: liest und ändert auch verschlüsselte geteilte Listen.
+
+### Verbessert
+- Bereits geteilte Listen behalten ihre Codes und synchronisieren wie immer, auch mit Leuten, die noch nicht aktualisiert haben. Wer ein älteres RustDo hat, kann einer neuen verschlüsselten Liste nicht beitreten: Bitte sie, zu aktualisieren.
+
 ## 0.5.8 - 2026-12-01
 
 ### Neu

@@ -3,6 +3,15 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.6.0 - 2026-12-04
+
+### Novedades
+- Las listas compartidas ahora están cifradas de extremo a extremo. Una lista que compartes recibe un código más largo (24 letras y números) o un enlace para enviar; el hub solo ve una versión cifrada y no puede leer el nombre de la lista ni sus tareas. Únete con el código o pegando el enlace. Necesita RustDo Hub 0.6 o posterior: con un hub más antiguo, las listas se comparten como antes.
+- Home Assistant: también lee y cambia listas compartidas cifradas.
+
+### Mejoras
+- Las listas compartidas antes conservan sus códigos y siguen sincronizándose como siempre, también con quien aún no ha actualizado. Quien tenga un RustDo más antiguo no puede unirse a una lista cifrada nueva: pídele que actualice.
+
 ## 0.5.8 - 2026-12-01
 
 ### Novedades

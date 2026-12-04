@@ -6,7 +6,13 @@
 //! keeps the newest version of each task and hands back what others changed.
 //!
 //! "My Day" and whether a reminder already fired stay personal to each device.
+//!
+//! Lists shared from 0.6 on are end-to-end encrypted (see e2e.rs): their code is a
+//! 24-character secret, the hub only ever sees an id made from it, and each item's contents
+//! are sealed before they leave the device. Lists shared before (8-character codes) sync as
+//! they always have.
 
+use crate::e2e;
 use crate::i18n::{tr, trf};
 use crate::model::{Store, Task, TaskList};
 use serde::{Deserialize, Serialize};
@@ -23,7 +29,7 @@ pub struct Share {
     pub list_id: Uuid,
     /// e.g. `http://192.168.1.20:7979`
     pub hub: String,
-    /// e.g. `K7QM-2XPD`
+    /// e.g. `K7QM-2XPD`, or a 24-character secret for an encrypted list (`K7QM-2XPD-…`).
     pub code: String,
     /// The hub revision this device has caught up to.
     #[serde(default)]
@@ -112,15 +118,61 @@ fn current(store: &Store, list_id: Uuid) -> HashMap<Uuid, (&'static str, Value)>
     out
 }
 
+/// What the hub knows a shared list by: its code, or for an encrypted list the id made
+/// from its secret (the secret itself never leaves the device).
+pub fn hub_code(code: &str) -> String {
+    match e2e::Secret::parse(code) {
+        Some(secret) => secret.list_id(),
+        None => code.to_string(),
+    }
+}
+
+/// Whether a list's code makes it end-to-end encrypted.
+pub fn is_encrypted(code: &str) -> bool {
+    e2e::Secret::parse(code).is_some()
+}
+
+/// The hub's answer with each item's contents opened (encrypted lists), and how many
+/// couldn't be: those are left out, and the revision isn't moved on, so they come again.
+fn opened(code: &str, resp: &SyncResponse) -> (SyncResponse, usize) {
+    let Some(key) = e2e::Secret::parse(code).map(|s| s.key()) else {
+        return (resp.clone(), 0);
+    };
+    let mut unreadable = 0;
+    let mut changes = Vec::with_capacity(resp.changes.len());
+    for item in &resp.changes {
+        match e2e::open(&key, &item.kind, &item.id.to_string(), &item.data) {
+            Ok(data) => changes.push(Item { data, ..item.clone() }),
+            Err(e) => {
+                log::warn!(target: "rustdo", "shared list: an item couldn't be opened: {e}");
+                unreadable += 1;
+            }
+        }
+    }
+    (SyncResponse { changes, ..resp.clone() }, unreadable)
+}
+
 /// What this device changed in a shared list since its last sync.
 pub fn outgoing(store: &Store, share: &Share, now_ms: i64) -> Outgoing {
     let now = current(store, share.list_id);
+    let key = e2e::Secret::parse(&share.code).map(|s| s.key());
     let mut changes = Vec::new();
     let mut sent = HashMap::new();
     for (id, (kind, data)) in &now {
         let fp = fingerprint(data);
         if share.known.get(id) != Some(&fp) {
-            changes.push(Item { kind: kind.to_string(), id: *id, modified: now_ms, deleted: false, data: data.clone(), rev: 0 });
+            let data = match &key {
+                None => data.clone(),
+                Some(key) => match e2e::seal(key, kind, &id.to_string(), data) {
+                    Ok(sealed) => sealed,
+                    // Not sent (nor marked as sent): it goes next round.
+                    Err(e) => {
+                        log::warn!(target: "rustdo", "shared list: couldn't encrypt: {e}");
+                        continue;
+                    }
+                },
+            };
+            changes.push(Item { kind: kind.to_string(), id: *id, modified: now_ms, deleted: false, data, rev: 0 });
             sent.insert(*id, Some(fp));
         }
     }
@@ -134,7 +186,7 @@ pub fn outgoing(store: &Store, share: &Share, now_ms: i64) -> Outgoing {
     }
     Outgoing {
         list_id: share.list_id,
-        request: SyncRequest { code: share.code.clone(), since: share.rev, changes },
+        request: SyncRequest { code: hub_code(&share.code), since: share.rev, changes },
         sent,
     }
 }
@@ -144,6 +196,8 @@ pub fn outgoing(store: &Store, share: &Share, now_ms: i64) -> Outgoing {
 /// If you edited something while the request was on its way, your edit is kept (and goes
 /// out next round, as the newest change) instead of being replaced by the hub's copy.
 pub fn apply(store: &mut Store, share: &mut Share, out: &Outgoing, resp: &SyncResponse) -> usize {
+    let (resp, unreadable) = opened(&share.code, resp);
+    let resp = &resp;
     // What this device believes the hub has, once our changes landed.
     for (id, fp) in &out.sent {
         match fp {
@@ -195,7 +249,9 @@ pub fn apply(store: &mut Store, share: &mut Share, out: &Outgoing, resp: &SyncRe
             _ => {}
         }
     }
-    share.rev = resp.rev;
+    if unreadable == 0 {
+        share.rev = resp.rev;
+    }
     applied
 }
 
@@ -204,7 +260,9 @@ pub fn join(store: &mut Store, hub: &str, code: &str, resp: &SyncResponse) -> Op
     if store.lists.iter().any(|l| l.id == resp.list_id) {
         return None;
     }
-    let name = resp
+    // The list's name, from its first answer (opened, for an encrypted list).
+    let (first, _) = opened(code, resp);
+    let name = first
         .changes
         .iter()
         .find(|i| i.kind == "list")
@@ -224,7 +282,7 @@ pub fn join(store: &mut Store, hub: &str, code: &str, resp: &SyncResponse) -> Op
     store.lists.push(list);
     let nothing_sent = Outgoing {
         list_id: share.list_id,
-        request: SyncRequest { code: code.to_string(), since: 0, changes: Vec::new() },
+        request: SyncRequest { code: hub_code(code), since: 0, changes: Vec::new() },
         sent: HashMap::new(),
     };
     apply(store, &mut share, &nothing_sent, resp);
@@ -275,8 +333,12 @@ pub fn normalize_hub(input: &str) -> Option<String> {
     Some(if has_port || with_scheme.starts_with("https://") { with_scheme } else { format!("{with_scheme}:7979") })
 }
 
-/// "k7qm2xpd" → "K7QM-2XPD".
+/// A share code as typed or pasted: "k7qm2xpd" → "K7QM-2XPD", and an encrypted list's
+/// 24-character code or link → "K7QM-2XPD-…".
 pub fn normalize_code(input: &str) -> Option<String> {
+    if let Some(secret) = e2e::Secret::parse(input) {
+        return Some(secret.display());
+    }
     let c: String = input.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_uppercase()).collect();
     (c.len() == 8).then(|| format!("{}-{}", &c[..4], &c[4..]))
 }
@@ -361,16 +423,28 @@ fn run_one(job: Job, done: impl FnOnce(Done) + Send + 'static) {
             post(&hub, "/api/sync", body, move |r| done(Done::Synced(out, parse_sync(r))));
         }
         Job::Share { hub, list_id } => {
+            // Encrypted: a new secret, and only the id made from it goes to the hub. A hub
+            // from before 0.6 doesn't know ids: it makes a code of its own, and the list is
+            // shared unencrypted, as before.
+            let secret = match e2e::Secret::generate() {
+                Ok(s) => s,
+                Err(e) => return done(Done::Shared { list_id, hub, result: Err(e) }),
+            };
+            let id = secret.list_id();
             let h = hub.clone();
-            post(&h, "/api/share", serde_json::json!({ "list_id": list_id }), move |r| {
+            post(&h, "/api/share", serde_json::json!({ "list_id": list_id, "id": id }), move |r| {
                 let result = r.and_then(|v| {
+                    let echoed = v.get("id").and_then(Value::as_str).is_some_and(|e| e.eq_ignore_ascii_case(&id));
+                    if echoed {
+                        return Ok(secret.display());
+                    }
                     v.get("code").and_then(Value::as_str).map(str::to_string).ok_or_else(|| tr("unexpected answer from the hub").into())
                 });
                 done(Done::Shared { list_id, hub, result });
             });
         }
         Job::Join { hub, code } => {
-            let req = SyncRequest { code: code.clone(), since: 0, changes: Vec::new() };
+            let req = SyncRequest { code: hub_code(&code), since: 0, changes: Vec::new() };
             let body = serde_json::to_value(&req).unwrap_or(Value::Null);
             let h = hub.clone();
             post(&h, "/api/sync", body, move |r| done(Done::Joined { hub, code, result: parse_sync(r) }));
@@ -437,6 +511,58 @@ mod tests {
         let b_share = join(&mut bob, "http://hub:7979", "AAAA-BBBB", &first).unwrap();
         assert!(join(&mut bob, "http://hub:7979", "AAAA-BBBB", &first).is_none());
         (alice, a_share, bob, b_share, hub, list)
+    }
+
+    #[test]
+    fn encrypted_lists_sync_without_the_hub_seeing_them() {
+        let secret = e2e::Secret::generate().unwrap().display();
+        let mut alice = Store::new();
+        let list = alice.add_list("Groceries").unwrap();
+        alice.add_task("Milk", crate::model::View::List(list), now());
+        let mut a_share = Share { code: secret.clone(), ..share_for(list) };
+        let mut hub = FakeHub { list_id: Some(list), ..Default::default() };
+        let out = outgoing(&alice, &a_share, 1000);
+        assert_eq!(out.request.code, e2e::Secret::parse(&secret).unwrap().list_id(), "only the id goes to the hub");
+        apply(&mut alice, &mut a_share, &out, &hub.sync(&out.request));
+        let on_hub = serde_json::to_string(&hub.items.values().collect::<Vec<_>>()).unwrap();
+        assert!(!on_hub.contains("Milk") && !on_hub.contains("Groceries"), "the hub sees no names: {on_hub}");
+        assert!(hub.items.values().all(|i| e2e::is_sealed(&i.data)));
+
+        // Bob joins with the code (as a link, even) and reads everything.
+        let link = e2e::Secret::parse(&secret).unwrap().link();
+        let code = normalize_code(&link).unwrap();
+        assert_eq!(code, secret);
+        let first = hub.sync(&SyncRequest { code: hub_code(&code), since: 0, changes: Vec::new() });
+        let mut bob = Store::new();
+        let mut b_share = join(&mut bob, "http://hub:7979", &code, &first).unwrap();
+        assert_eq!(bob.list_name(list), "Groceries");
+        assert_eq!(titles(&bob, list), ["Milk"]);
+
+        // Bob's change reaches Alice.
+        bob.add_task("Eggs", crate::model::View::List(list), now());
+        round(&mut bob, &mut b_share, &mut hub, 2000);
+        round(&mut alice, &mut a_share, &mut hub, 3000);
+        assert_eq!(titles(&alice, list), ["Eggs", "Milk"]);
+
+        // Something the hub changed (or a newer RustDo's format) isn't taken in, and is
+        // asked for again next time instead of being skipped for good.
+        let rev_before = a_share.rev;
+        let eggs = *hub.items.iter().find(|(_, i)| i.kind == "task" && i.modified == 2000).unwrap().0;
+        hub.rev += 1;
+        let tampered = hub.items.get_mut(&eggs).unwrap();
+        tampered.rev = hub.rev;
+        tampered.data["c"] = serde_json::json!("AAAA");
+        round(&mut alice, &mut a_share, &mut hub, 4000);
+        assert_eq!(titles(&alice, list), ["Eggs", "Milk"], "nothing lost or garbled");
+        assert_eq!(a_share.rev, rev_before, "not moved on: it comes again");
+    }
+
+    #[test]
+    fn old_codes_stay_unencrypted() {
+        assert_eq!(hub_code("K7QM-2XPD"), "K7QM-2XPD");
+        assert!(!is_encrypted("K7QM-2XPD"));
+        assert_eq!(normalize_code("k7qm 2xpd").as_deref(), Some("K7QM-2XPD"));
+        assert_eq!(normalize_code("K7QM-2XPD-ABCD"), None);
     }
 
     fn titles(store: &Store, list: Uuid) -> Vec<String> {

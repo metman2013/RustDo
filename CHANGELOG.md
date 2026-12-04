@@ -10,6 +10,15 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.6.0 - 2026-12-04
+
+### New
+- Shared lists are now end-to-end encrypted. A list you share gets a longer code (24 letters and numbers) or a link to send; the hub only ever sees a scrambled version, and can't read the list's name or tasks. Join with the code or by pasting the link. Needs RustDo Hub 0.6 or later: with an older hub, lists are shared as before.
+- Home Assistant: reads and changes encrypted shared lists too.
+
+### Improved
+- Lists shared before keep their codes and keep syncing as they always have, also with people who haven't updated yet. Someone on an older RustDo can't join a new encrypted list: ask them to update.
+
 ## 0.5.8 - 2026-12-01
 
 ### New

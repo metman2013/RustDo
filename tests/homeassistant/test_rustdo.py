@@ -3,6 +3,8 @@ way RustDo's own devices send them."""
 
 from datetime import date
 
+import json
+
 import aiohttp
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -133,6 +135,41 @@ async def test_shared_list_shows_up(hass: HomeAssistant, hub_url):
     titles = {i["data"]["title"] for i in got["changes"] if i["kind"] == "task"}
     assert titles == {"Pick up Sam", "Bake a cake"}
     assert all("list_id" not in i["data"] for i in got["changes"] if i["kind"] == "task")
+
+
+async def test_encrypted_shared_list(hass: HomeAssistant, hub_url):
+    """A list shared from RustDo 0.6: the hub has only sealed items; Home Assistant reads
+    and adds tasks with the secret from the person's account."""
+    from custom_components.rustdo import e2e
+
+    key = await new_account(hub_url)
+    shared = "7c1f2b8e-0000-4000-8000-00000000c0de"
+    secret = "K7QM-2XPD-ABCD-EFGH-JKMN-PQRS"
+    k = e2e.key(e2e.parse_secret(secret))
+    hub_id = e2e.list_id(e2e.parse_secret(secret))
+    task_id = "7c1f2b8e-0000-4000-8000-0000000000c1"
+    async with aiohttp.ClientSession() as s:
+        async with s.post(f"{hub_url}/api/share", json={"list_id": shared, "id": hub_id}) as r:
+            assert (await r.json())["id"].lower() == hub_id
+        data = {k2: v for k2, v in task("Pick up Sam").items() if k2 not in ("list_id", "my_day")}
+        items = [{"kind": "list", "id": shared, "modified": 1, "data": e2e.seal(k, "list", shared, {"name": "Family"})},
+                 {"kind": "task", "id": task_id, "modified": 1, "data": e2e.seal(k, "task", task_id, data)}]
+        async with s.post(f"{hub_url}/api/sync", json={"code": hub_id, "since": 0, "changes": items}) as r:
+            assert r.status == 200
+        share = {"kind": "share", "id": shared, "modified": 2, "data": {"hub": hub_url, "code": secret, "name": "Family"}}
+        async with s.post(f"{hub_url}/api/account/sync", json={"key": key, "since": 0, "changes": [share]}) as r:
+            assert r.status == 200
+    await setup(hass, hub_url, key)
+    assert hass.states.get("todo.rustdo_family").state == "1"
+    await hass.services.async_call(TODO, "add_item", {"item": "Bake a cake"},
+                                   target={"entity_id": "todo.rustdo_family"}, blocking=True)
+    async with aiohttp.ClientSession() as s:
+        async with s.post(f"{hub_url}/api/sync", json={"code": hub_id, "since": 0, "changes": []}) as r:
+            got = await r.json()
+    raw = json.dumps(got)
+    assert "Bake a cake" not in raw and "Pick up Sam" not in raw, "the hub sees no titles"
+    titles = {e2e.open_item(k, i["kind"], i["id"], i["data"])["title"] for i in got["changes"] if i["kind"] == "task"}
+    assert titles == {"Pick up Sam", "Bake a cake"}
 
 
 async def test_config_flow(hass: HomeAssistant, hub_url):

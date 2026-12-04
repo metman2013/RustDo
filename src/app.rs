@@ -2593,10 +2593,22 @@ impl TodoApp {
                 if let Some(share) = &existing {
                     ui.label(trf("“{list_name}” is shared. Anyone with this code can join it from their RustDo:", &[("list_name", &list_name)]));
                     ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        ui.add(egui::Label::new(RichText::new(&share.code).monospace().size(26.0).strong()).selectable(true));
-                        copy_button(ui, tr("Copy"), || share.code.clone());
-                    });
+                    let secret = crate::e2e::Secret::parse(&share.code);
+                    if let Some(secret) = &secret {
+                        // Encrypted (0.6): a longer code, and a link that fills it in.
+                        ui.add(egui::Label::new(RichText::new(&share.code).monospace().size(18.0).strong()).selectable(true).wrap());
+                        ui.horizontal_wrapped(|ui| {
+                            copy_button(ui, tr("Copy code"), || share.code.clone());
+                            let link = secret.link();
+                            copy_button(ui, tr("Copy link"), move || link.clone());
+                        });
+                        ui.label(RichText::new(tr("🔒 End-to-end encrypted: the hub can't read this list.")).color(Color32::from_rgb(0x16, 0xA3, 0x4A)).small());
+                    } else {
+                        ui.horizontal(|ui| {
+                            ui.add(egui::Label::new(RichText::new(&share.code).monospace().size(26.0).strong()).selectable(true));
+                            copy_button(ui, tr("Copy"), || share.code.clone());
+                        });
+                    }
                     ui.label(RichText::new(trf("Hub: {hub}", &[("hub", &share.hub)])).weak().small());
                     let status = match (&self.sync_error, share.last_sync) {
                         (Some(e), _) => RichText::new(trf("Can't sync right now: {e}", &[("e", &e)])).color(DANGER),
@@ -2633,7 +2645,7 @@ impl TodoApp {
                 submit |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && list.is_some();
                 if list.is_none() {
                     ui.label(RichText::new(tr("Share code")).small());
-                    let r = field_with_paste(ui, &mut dialog.code, tr("e.g. K7QM-2XPD"), "share_code");
+                    let r = field_with_paste(ui, &mut dialog.code, tr("Code or link"), "share_code");
                     submit |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
                 }
                 if let Some(e) = &dialog.error {
@@ -2669,7 +2681,7 @@ impl TodoApp {
                         self.dirty = true;
                     }
                     None => match sync::normalize_code(&dialog.code) {
-                        None => dialog.error = Some(tr("A share code has 8 letters and numbers, like K7QM-2XPD.").into()),
+                        None => dialog.error = Some(tr("A share code looks like K7QM-2XPD, or for an encrypted list K7QM-2XPD-… (24 letters and numbers). A share link works too.").into()),
                         Some(code) => {
                             dialog.busy = true;
                             self.sync_jobs.push(Job::Join { hub: hub.clone(), code });

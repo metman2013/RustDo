@@ -51,6 +51,19 @@ impl Item {
 #[derive(Debug, Deserialize)]
 pub struct ShareRequest {
     pub list_id: String,
+    /// End-to-end encrypted sharing (RustDo 0.6): the id the device chose for the list (32
+    /// hex characters, made from the share secret, which never comes here). Without it the
+    /// hub makes an 8-character code, as before.
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+/// What `share` answers: the code to sync with, and the device's own id echoed back when
+/// it chose one (a hub from before 0.6 ignores the id and answers with a code of its own).
+#[derive(Debug, PartialEq)]
+pub struct Shared {
+    pub code: String,
+    pub id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -241,11 +254,28 @@ impl Hub {
         Ok(())
     }
 
-    /// Starts sharing a list; returns its new code, formatted like `K7QM-2XPD`.
-    pub fn share(&mut self, req: ShareRequest) -> Result<String, String> {
+    /// Starts sharing a list: under the id the device chose (encrypted sharing), or under a
+    /// new code, formatted like `K7QM-2XPD`.
+    pub fn share(&mut self, req: ShareRequest) -> Result<Shared, String> {
         let list_id = req.list_id.trim().to_string();
         if list_id.is_empty() || list_id.len() > 64 {
             return Err("bad list id".into());
+        }
+        if let Some(id) = req.id {
+            let id = normalize_code(&id);
+            if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err("bad id".into());
+            }
+            match self.db.lists.get(&id) {
+                // Asked again (say, the answer got lost on the way): the same list, fine.
+                Some(list) if list.list_id == list_id => {}
+                Some(_) => return Err("that id is taken".into()),
+                None => {
+                    self.db.lists.insert(id.clone(), SharedList { list_id, ..Default::default() });
+                    self.save()?;
+                }
+            }
+            return Ok(Shared { code: id.clone(), id: Some(id) });
         }
         let code = loop {
             let code = new_code()?;
@@ -255,7 +285,7 @@ impl Hub {
         };
         self.db.lists.insert(code.clone(), SharedList { list_id, ..Default::default() });
         self.save()?;
-        Ok(format!("{}-{}", &code[..4], &code[4..]))
+        Ok(Shared { code: format!("{}-{}", &code[..4], &code[4..]), id: None })
     }
 
     /// Applies a device's changes and returns what it's missing. `None`: unknown code.
@@ -383,7 +413,7 @@ mod tests {
     #[test]
     fn share_and_join() {
         let mut hub = Hub::memory();
-        let code = hub.share(ShareRequest { list_id: "L1".into() }).unwrap();
+        let code = hub.share(ShareRequest { list_id: "L1".into(), id: None }).unwrap().code;
         assert_eq!(code.len(), 9);
         let r = sync(&mut hub, &code, 0, vec![task("a", 10, "Milk")]);
         assert_eq!(r.rev, 1);
@@ -398,7 +428,7 @@ mod tests {
     #[test]
     fn only_new_changes_are_sent() {
         let mut hub = Hub::memory();
-        let code = hub.share(ShareRequest { list_id: "L1".into() }).unwrap();
+        let code = hub.share(ShareRequest { list_id: "L1".into(), id: None }).unwrap().code;
         let r1 = sync(&mut hub, &code, 0, vec![task("a", 10, "Milk"), task("b", 10, "Eggs")]);
         let r2 = sync(&mut hub, &code, r1.rev, vec![task("c", 20, "Bread")]);
         assert_eq!(r2.changes.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["c"]);
@@ -409,7 +439,7 @@ mod tests {
     #[test]
     fn newest_edit_wins() {
         let mut hub = Hub::memory();
-        let code = hub.share(ShareRequest { list_id: "L1".into() }).unwrap();
+        let code = hub.share(ShareRequest { list_id: "L1".into(), id: None }).unwrap().code;
         let r = sync(&mut hub, &code, 0, vec![task("a", 100, "Milk (2%)")]);
         // An older edit from a device that was offline is turned down, and that device
         // gets the newer version back even though it isn't "new" since its revision.
@@ -425,7 +455,7 @@ mod tests {
     #[test]
     fn deletions_reach_other_devices() {
         let mut hub = Hub::memory();
-        let code = hub.share(ShareRequest { list_id: "L1".into() }).unwrap();
+        let code = hub.share(ShareRequest { list_id: "L1".into(), id: None }).unwrap().code;
         let r = sync(&mut hub, &code, 0, vec![task("a", 10, "Milk")]);
         let mut gone = task("a", 20, "");
         gone.deleted = true;
@@ -438,7 +468,7 @@ mod tests {
     #[test]
     fn list_item_is_pinned_to_the_list() {
         let mut hub = Hub::memory();
-        let code = hub.share(ShareRequest { list_id: "L1".into() }).unwrap();
+        let code = hub.share(ShareRequest { list_id: "L1".into(), id: None }).unwrap().code;
         let rename = Item { kind: "list".into(), id: "something-else".into(), modified: 5, deleted: false, data: json!({ "name": "Groceries" }), rev: 0 };
         let r = sync(&mut hub, &code, 0, vec![rename]);
         assert_eq!(r.changes[0].id, "L1");
@@ -447,7 +477,7 @@ mod tests {
     #[test]
     fn device_ahead_of_hub_gets_everything() {
         let mut hub = Hub::memory();
-        let code = hub.share(ShareRequest { list_id: "L1".into() }).unwrap();
+        let code = hub.share(ShareRequest { list_id: "L1".into(), id: None }).unwrap().code;
         sync(&mut hub, &code, 0, vec![task("a", 10, "Milk")]);
         let r = sync(&mut hub, &code, 999, vec![]);
         assert_eq!(r.changes.len(), 1);
@@ -497,7 +527,7 @@ mod tests {
         // Today's copy already exists from opening; force a fresh one.
         let today_file = backups.join(format!("hub-{}.json", today()));
         std::fs::remove_file(&today_file).unwrap();
-        hub.share(ShareRequest { list_id: "L1".into() }).unwrap();
+        hub.share(ShareRequest { list_id: "L1".into(), id: None }).unwrap().code;
         assert!(today_file.exists(), "today's backup is written");
         let count = std::fs::read_dir(&backups).unwrap().count();
         assert_eq!(count, KEEP_BACKUPS, "only the last {KEEP_BACKUPS} days are kept");
@@ -506,12 +536,31 @@ mod tests {
     }
 
     #[test]
+    fn encrypted_shares_use_the_devices_id() {
+        let mut hub = Hub::memory();
+        let id = "b021716c6b8fda426ad2ee1e01f7c887";
+        let shared = hub.share(ShareRequest { list_id: "L1".into(), id: Some(id.into()) }).unwrap();
+        assert_eq!(shared.id.as_deref(), Some("B021716C6B8FDA426AD2EE1E01F7C887"));
+        // The contents are passed through as they are: the hub can't read them anyway.
+        let sealed = Item { kind: "task".into(), id: "a".into(), modified: 10, deleted: false, data: json!({ "e2e": 1, "n": "x", "c": "y" }), rev: 0 };
+        sync(&mut hub, id, 0, vec![sealed.clone()]);
+        let joined = sync(&mut hub, &id.to_uppercase(), 0, vec![]);
+        assert_eq!(joined.list_id, "L1");
+        assert_eq!(joined.changes[0].data, sealed.data);
+        // Asking again is fine; someone else's list under the same id isn't; nor is a bad id.
+        assert!(hub.share(ShareRequest { list_id: "L1".into(), id: Some(id.into()) }).is_ok());
+        assert!(hub.share(ShareRequest { list_id: "L2".into(), id: Some(id.into()) }).is_err());
+        assert!(hub.share(ShareRequest { list_id: "L3".into(), id: Some("K7QM-2XPD".into()) }).is_err());
+        assert_eq!(hub.list_count(), 1);
+    }
+
+    #[test]
     fn saves_and_reloads() {
         let dir = std::env::temp_dir().join(format!("rustdo-hub-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let code = {
             let mut hub = Hub::open(&dir).unwrap();
-            let code = hub.share(ShareRequest { list_id: "L1".into() }).unwrap();
+            let code = hub.share(ShareRequest { list_id: "L1".into(), id: None }).unwrap().code;
             sync(&mut hub, &code, 0, vec![task("a", 10, "Milk")]);
             let key = hub.new_account().unwrap();
             hub.account_sync(AccountSyncRequest { key, since: 0, changes: vec![task("b", 1, "Eggs")] }).unwrap();

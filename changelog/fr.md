@@ -3,6 +3,15 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.6.0 - 2026-12-04
+
+### Nouveautés
+- Les listes partagées sont maintenant chiffrées de bout en bout. Une liste que vous partagez reçoit un code plus long (24 lettres et chiffres) ou un lien à envoyer ; le hub n'en voit qu'une version chiffrée et ne peut lire ni le nom de la liste ni ses tâches. Rejoignez-la avec le code ou en collant le lien. Nécessite RustDo Hub 0.6 ou plus récent : avec un hub plus ancien, les listes sont partagées comme avant.
+- Home Assistant : lit et modifie aussi les listes partagées chiffrées.
+
+### Améliorations
+- Les listes déjà partagées gardent leurs codes et se synchronisent comme toujours, y compris avec les personnes qui n'ont pas encore mis à jour. Une personne avec un RustDo plus ancien ne peut pas rejoindre une nouvelle liste chiffrée : demandez-lui de mettre à jour.
+
 ## 0.5.8 - 2026-12-01
 
 ### Nouveautés

@@ -166,15 +166,23 @@ there, reminder pop-ups already shown, backups and the background/startup settin
 
 1. In RustDo, right-click the list (on a phone, long-press it), then choose **👥 Share list…**.
 2. Enter the hub address. Just the IP is fine, e.g. `192.168.1.20`; port 7979 is assumed.
-3. Press **Share**. You get a code like `K7QM-2XPD`. Send it to the people you're
-   sharing with.
+3. Press **Share**. You get a code like `K7QM-2XPD-…` (24 letters and numbers) and a
+   link. Send either to the people you're sharing with.
 
 Shared lists show a 👥 icon. To see the code again, right-click the list and choose **👥 Sharing…**.
 
+**End-to-end encrypted (RustDo 0.6 and Hub 0.6 or later).** The code is a secret that
+never reaches the hub: the hub files the list under an id made from it, and each task is
+encrypted on the device before it's sent. Whoever runs the hub (or reads its `hub.json`)
+can't see the list's name or tasks, only how many items there are and when they change.
+Everyone joining needs RustDo 0.6 or later. With an older hub, sharing gives an
+8-character code (`K7QM-2XPD`) and the list isn't encrypted, as before; lists shared
+that way keep working unchanged.
+
 ## 4. Join a shared list
 
-**⚙ → Family sharing → Join a shared list…**, enter the hub address and the code. The
-list appears in your lists and stays in sync from then on.
+**⚙ → Family sharing → Join a shared list…**, enter the hub address and the code (or
+paste the link). The list appears in your lists and stays in sync from then on.
 
 ## How syncing works
 
@@ -229,8 +237,9 @@ then reach your lists, and the hub has no encryption of its own.
 ## Privacy and security
 
 - The share code is the only key to a list. Anyone who has the code **and** can reach the
-  hub can read and change that list. Codes are 8 random characters, about a trillion
-  possibilities.
+  hub can read and change that list. Encrypted lists (24-character codes, about 119 bits)
+  can't be read on the hub itself; older 8-character codes have about a trillion
+  possibilities and are stored readable in `hub.json`.
 - The hub's status page (`http://<hub>:7979/` in a browser) shows only its version and how
   many lists are shared. It never shows list names, tasks or codes.
 - The hub keeps a copy of its data each day in `backups/` next to `hub.json` (inside the
