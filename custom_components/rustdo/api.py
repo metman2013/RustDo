@@ -42,7 +42,11 @@ def normalize_hub(text: str) -> str | None:
 
 
 def normalize_key(text: str) -> str | None:
-    """"abcde fghjk…" → "ABCDE-FGHJK-MNPQR-STUVW"; None unless it has 20 letters and digits."""
+    """"abcde fghjk…" → "ABCDE-FGHJK-MNPQR-STUVW", and an encrypted account's 24-character
+    key (RustDo 0.6.1) → "K7QM-2XPD-…"; None for anything else."""
+    secret = e2e.parse_secret(text)
+    if secret is not None:
+        return "-".join(secret[i : i + 4] for i in range(0, 24, 4))
     c = "".join(ch for ch in text if ch.isascii() and ch.isalnum()).upper()
     if len(c) != 20:
         return None
@@ -125,16 +129,30 @@ class RustDo:
             raise HubError(f"can't reach the hub at {hub}: {e}") from e
 
     async def _account_round(self, changes: list[dict[str, Any]]) -> None:
-        resp = await self._post(
-            self.hub, "/api/account/sync", {"key": self.key, "since": self.rev, "changes": changes}
-        )
+        # An encrypted account (RustDo 0.6.1): the hub knows it by an id made from the sync
+        # key, and each item's contents go sealed.
+        secret = e2e.parse_secret(self.key)
+        k = e2e.account_key(secret) if secret else None
+        if k is not None:
+            changes = [{**c, "data": e2e.seal(k, c["kind"], c["id"], c.get("data"))} for c in changes]
+        key = e2e.account_id(secret) if secret else self.key
+        resp = await self._post(self.hub, "/api/account/sync", {"key": key, "since": self.rev, "changes": changes})
+        unreadable = False
         for item in resp.get("changes", []):
-            k = f"{item['kind']}:{item['id']}"
+            name = f"{item['kind']}:{item['id']}"
             if item.get("deleted"):
-                self.items.pop(k, None)
-            else:
-                self.items[k] = item
-        self.rev = resp.get("rev", self.rev)
+                self.items.pop(name, None)
+                continue
+            if k is not None:
+                try:
+                    item = {**item, "data": e2e.open_item(k, item["kind"], item["id"], item.get("data"))}
+                except e2e.Unreadable:
+                    # Left out, and asked for again next time.
+                    unreadable = True
+                    continue
+            self.items[name] = item
+        if not unreadable:
+            self.rev = resp.get("rev", self.rev)
 
     async def _share_round(self, share: Share, changes: list[dict[str, Any]]) -> None:
         # An encrypted list (RustDo 0.6): the hub knows it by an id made from the secret,

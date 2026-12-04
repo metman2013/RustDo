@@ -1,4 +1,4 @@
-"""End-to-end encrypted shared lists (RustDo 0.6), as in RustDo's src/e2e.rs.
+"""End-to-end encryption (RustDo 0.6: shared lists; 0.6.1: accounts), as in RustDo's src/e2e.rs.
 
 A list shared from RustDo 0.6 on has a 24-character secret as its code. The hub only ever
 sees an id made from it; each item's contents are sealed with XChaCha20-Poly1305, bound
@@ -57,6 +57,15 @@ def list_id(secret: str) -> str:
 
 def key(secret: str) -> bytes:
     return _derive(secret, b"item key")
+
+
+def account_id(secret: str) -> str:
+    """What the hub files an encrypted account (RustDo 0.6.1) under."""
+    return _derive(secret, b"account id")[:16].hex()
+
+
+def account_key(secret: str) -> bytes:
+    return _derive(secret, b"account key")
 
 
 def _aad(kind: str, item_id: str) -> bytes:

@@ -175,6 +175,38 @@ async def test_encrypted_shared_list(hass: HomeAssistant, hub_url):
     assert titles == {"Pick up Sam", "Bake a cake"}
 
 
+async def test_encrypted_account(hass: HomeAssistant, hub_url):
+    """Sync my devices, end-to-end encrypted (RustDo 0.6.1): the hub has only sealed items;
+    Home Assistant reads and adds tasks with the 24-character sync key."""
+    from custom_components.rustdo import e2e
+
+    secret = "".join(secrets.choice(e2e.ALPHABET) for _ in range(24))
+    key = "-".join(secret[i : i + 4] for i in range(0, 24, 4))
+    k = e2e.account_key(secret)
+    hub_id = e2e.account_id(secret)
+    list_id, task_id = str(uuid.uuid4()), str(uuid.uuid4())
+    async with aiohttp.ClientSession() as s:
+        async with s.post(f"{hub_url}/api/account/new", json={"id": hub_id}) as r:
+            assert (await r.json())["id"].lower() == hub_id
+        items = [
+            {"kind": "list", "id": list_id, "modified": 1, "data": e2e.seal(k, "list", list_id, {"name": "Errands", "pos": 1})},
+            {"kind": "task", "id": task_id, "modified": 1, "data": e2e.seal(k, "task", task_id, task("Post the parcel", list_id=list_id))},
+        ]
+        async with s.post(f"{hub_url}/api/account/sync", json={"key": hub_id, "since": 0, "changes": items}) as r:
+            assert r.status == 200
+    await setup(hass, hub_url, key)
+    assert hass.states.get("todo.rustdo_errands").state == "1"
+    await hass.services.async_call(TODO, "add_item", {"item": "Buy stamps"},
+                                   target={"entity_id": "todo.rustdo_errands"}, blocking=True)
+    async with aiohttp.ClientSession() as s:
+        async with s.post(f"{hub_url}/api/account/sync", json={"key": hub_id, "since": 0, "changes": []}) as r:
+            got = await r.json()
+    raw = json.dumps(got)
+    assert "Buy stamps" not in raw and "Post the parcel" not in raw and "Errands" not in raw, "the hub sees nothing"
+    titles = {e2e.open_item(k, i["kind"], i["id"], i["data"]).get("title") for i in got["changes"] if i["kind"] == "task"}
+    assert titles == {"Post the parcel", "Buy stamps"}
+
+
 async def test_config_flow(hass: HomeAssistant, hub_url):
     key = await new_account(hub_url)
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})

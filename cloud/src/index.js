@@ -1,14 +1,14 @@
-// RustDo sharing service (hub.rustdo.app): the RustDo Hub's shared-list sync on
-// Cloudflare Workers, for lists shared end-to-end encrypted (RustDo 0.6).
+// RustDo sharing service (hub.rustdo.app): the RustDo Hub's sync on Cloudflare Workers,
+// end-to-end encrypted: shared lists (RustDo 0.6) and "Sync my devices" accounts (0.6.1).
 //
-// Each shared list is a Durable Object, named by the list id a device made from the
-// list's secret (see src/e2e.rs in the app). The service never sees the secret and only
-// stores sealed contents: it refuses anything readable. It runs the same merge as the
+// Each shared list and each account is a Durable Object, named by the id a device made
+// from its secret (the share code or the sync key, see src/e2e.rs in the app). The service
+// never sees the secret and only stores sealed contents: it refuses anything readable. It runs the same merge as the
 // self-hosted hub (hub/src/store.rs): the newest change of each item wins, and a device
 // gets what changed since the revision it has.
 
 import { DurableObject } from "cloudflare:workers";
-import { DAY, KINDS, LIMITS, PROTOCOL, UNUSED, VERSION, isListId, isSealed, normalizeCode } from "./lib.js";
+import { DAY, LIMITS, PART, PROTOCOL, STORES, UNUSED, VERSION, isListId, isSealed, normalizeCode } from "./lib.js";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -40,8 +40,8 @@ const STATUS_PAGE = `<!doctype html><meta charset="utf-8"><meta name="viewport" 
 <title>RustDo sharing</title>
 <body style="font-family:system-ui,sans-serif;max-width:36rem;margin:3rem auto;padding:0 1rem;line-height:1.5">
 <h1>RustDo sharing</h1>
-<p>This service keeps RustDo's shared lists in sync. Lists are encrypted on your devices before they're sent:
-the service can't read their names or tasks, only see that something changed.</p>
+<p>This service keeps RustDo's shared lists and synced devices up to date. Everything is encrypted on your
+devices before it's sent: the service can't read your lists, tasks or notes, only see that something changed.</p>
 <p><a href="https://rustdo.app">RustDo</a> · version ${VERSION}</p>`;
 
 export default {
@@ -53,13 +53,11 @@ export default {
       return new Response(STATUS_PAGE, { headers: { "Content-Type": "text/html; charset=utf-8" } });
     }
     if (request.method === "GET" && path === "/api/hello") {
-      return json(200, { app: "rustdo-hub", version: VERSION, protocol: PROTOCOL, accounts: false, e2e: true, service: true });
+      return json(200, { app: "rustdo-hub", version: VERSION, protocol: PROTOCOL, accounts: true, e2e: true, service: true });
     }
     if (request.method !== "POST") return error(404, "not found");
-    if (path === "/api/account/new" || path === "/api/account/sync") {
-      return error(404, "Sync my devices isn't on RustDo sharing yet: use your own RustDo Hub for it.");
-    }
-    if (path !== "/api/share" && path !== "/api/sync") return error(404, "not found");
+    const routes = ["/api/share", "/api/sync", "/api/account/new", "/api/account/sync"];
+    if (!routes.includes(path)) return error(404, "not found");
     // Per address (Cloudflare's rate limiter, see wrangler.toml): a family's devices stay
     // well below; someone making lists or guessing codes by the thousand doesn't.
     if (env.BY_ADDRESS) {
@@ -74,25 +72,42 @@ export default {
     } catch {
       return error(400, "bad request");
     }
-    const id = normalizeCode(path === "/api/share" ? body?.id : body?.code);
+    const account = path.startsWith("/api/account/");
+    const creating = path === "/api/share" || path === "/api/account/new";
+    const id = normalizeCode(creating ? body?.id : account ? body?.key : body?.code);
     if (!isListId(id)) {
-      return path === "/api/share"
-        ? error(400, "RustDo sharing only takes encrypted lists: update RustDo to 0.6 or later.")
+      if (creating) return error(400, "RustDo sharing only takes encrypted data: update RustDo to 0.6.1 or later.");
+      return account
+        ? error(404, "RustDo sharing doesn't know that sync key. Check the key, or turn on sync again.")
         : error(404, "No shared list has that code. Check the code, or ask for a new one.");
     }
-    const stub = env.LISTS.get(env.LISTS.idFromName(id));
+    // Lists and accounts never share a store, even with the same id.
+    const stub = env.LISTS.get(env.LISTS.idFromName(account ? `account:${id}` : id));
     if (path === "/api/share") {
       const listId = String(body.list_id ?? "").trim();
       if (!listId || listId.length > 64) return error(400, "bad list id");
       const r = await stub.share(listId);
       return r.ok ? json(200, { code: id, id }) : error(r.status, r.error);
     }
-    const r = await stub.sync(Number(body.since) || 0, Array.isArray(body.changes) ? body.changes : []);
+    if (path === "/api/account/new") {
+      const r = await stub.newAccount();
+      return r.ok ? json(200, { key: id, id }) : error(r.status, r.error);
+    }
+    const since = Number(body.since) || 0;
+    const changes = Array.isArray(body.changes) ? body.changes : [];
+    const r = account ? await stub.accountSync(since, changes) : await stub.sync(since, changes);
     return r.ok ? json(200, r.value) : error(r.status, r.error);
   },
 };
 
-/** One shared list: its items in SQLite, the same merge as the self-hosted hub. */
+const NOT_FOUND = { ok: false, status: 404, error: "No shared list has that code. Check the code, or ask for a new one." };
+const NO_ACCOUNT = { ok: false, status: 404, error: "RustDo sharing doesn't know that sync key. Check the key, or turn on sync again." };
+const BUSY = { ok: false, status: 429, error: "too many requests: try again in a minute" };
+
+/**
+ * One shared list or one account: its items in SQLite, the same merge as the self-hosted
+ * hub. (Named SharedList since 0.6.0, when it only held lists.)
+ */
 export class SharedList extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -102,6 +117,11 @@ export class SharedList extends DurableObject {
       key TEXT PRIMARY KEY, kind TEXT NOT NULL, id TEXT NOT NULL, modified INTEGER NOT NULL,
       deleted INTEGER NOT NULL, data TEXT, rev INTEGER NOT NULL)`);
     this.sql.exec(`CREATE INDEX IF NOT EXISTS items_rev ON items (rev)`);
+    // Big contents (background pictures) in pieces; `size` is the whole length.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS parts (key TEXT NOT NULL, n INTEGER NOT NULL, part TEXT NOT NULL, PRIMARY KEY (key, n))`);
+    const columns = this.sql.exec("PRAGMA table_info(items)").toArray().map((c) => c.name);
+    if (!columns.includes("size")) this.sql.exec("ALTER TABLE items ADD COLUMN size INTEGER NOT NULL DEFAULT 0");
+    if (!columns.includes("parts")) this.sql.exec("ALTER TABLE items ADD COLUMN parts INTEGER NOT NULL DEFAULT 0");
     // Requests in the current minute (kept in memory: a rough guard is enough).
     this.window = { start: 0, count: 0 };
   }
@@ -122,7 +142,7 @@ export class SharedList extends DurableObject {
     return this.window.count > LIMITS.perMinute;
   }
 
-  /** Marks the list as used, and has it removed after a long time unused (once a day). */
+  /** Marks it as used, and has it removed after a long time unused (once a day). */
   async used() {
     const now = Date.now();
     const last = Number(this.meta("used") || 0);
@@ -142,11 +162,23 @@ export class SharedList extends DurableObject {
   }
 
   async share(listId) {
-    if (this.throttled()) return { ok: false, status: 429, error: "too many requests: try again in a minute" };
+    if (this.throttled()) return BUSY;
     const existing = this.meta("list_id");
     if (existing !== null && existing !== listId) return { ok: false, status: 409, error: "that id is taken" };
     if (existing === null) {
+      this.setMeta("store", "list");
       this.setMeta("list_id", listId);
+      this.setMeta("rev", 0);
+    }
+    await this.used();
+    return { ok: true };
+  }
+
+  async newAccount() {
+    if (this.throttled()) return BUSY;
+    // Asked again (the answer got lost on the way): the same account, fine.
+    if (this.meta("store") === null) {
+      this.setMeta("store", "account");
       this.setMeta("rev", 0);
     }
     await this.used();
@@ -155,70 +187,101 @@ export class SharedList extends DurableObject {
 
   async sync(since, changes) {
     const listId = this.meta("list_id");
-    if (listId === null) {
-      return { ok: false, status: 404, error: "No shared list has that code. Check the code, or ask for a new one." };
-    }
-    if (this.throttled()) return { ok: false, status: 429, error: "too many requests: try again in a minute" };
+    if (listId === null) return NOT_FOUND;
+    return this.merge(STORES.list, since, changes, listId);
+  }
+
+  async accountSync(since, changes) {
+    if (this.meta("store") !== "account") return NO_ACCOUNT;
+    return this.merge(STORES.account, since, changes, null);
+  }
+
+  /** An item's contents, put back together from its pieces if it has them. */
+  contents(row) {
+    if (!row.parts) return row.data;
+    return this.sql
+      .exec("SELECT part FROM parts WHERE key = ? ORDER BY n", row.key)
+      .toArray()
+      .map((p) => p.part)
+      .join("");
+  }
+
+  async merge(store, since, changes, listId) {
+    if (this.throttled()) return BUSY;
     if (changes.length > LIMITS.changes) return { ok: false, status: 413, error: "too many changes at once" };
     let rev = Number(this.meta("rev") || 0);
-    // A device that's ahead of the list (it was removed and shared again) gets everything.
+    // A device that's ahead (it was removed and made again) gets everything.
     if (since > rev) since = 0;
 
-    const stats = this.sql.exec("SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM items").one();
+    const stats = this.sql.exec("SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM items").one();
     let count = stats.n;
     let bytes = stats.bytes;
     const turnedDown = new Set();
     for (const c of changes) {
-      if (!c || !KINDS.includes(c.kind) || typeof c.id !== "string" || !c.id || c.id.length > 64) continue;
+      if (!c || !store.kinds.includes(c.kind) || typeof c.id !== "string" || !c.id || c.id.length > 64) continue;
       const item = {
         kind: c.kind,
-        // The list item always describes this list, whatever id the device sent.
-        id: c.kind === "list" ? listId : c.id,
+        // A shared list's list item always describes that list, whatever id was sent.
+        id: listId !== null && c.kind === "list" ? listId : c.id,
         modified: Number(c.modified) || 0,
         deleted: Boolean(c.deleted),
         data: c.deleted ? null : (c.data ?? null),
       };
       if (!isSealed(item.data)) {
-        return { ok: false, status: 400, error: "RustDo sharing only takes encrypted lists: update RustDo to 0.6 or later." };
+        return { ok: false, status: 400, error: "RustDo sharing only takes encrypted data: update RustDo to 0.6.1 or later." };
       }
       const data = item.data === null ? null : JSON.stringify(item.data);
-      if (data !== null && data.length > LIMITS.itemBytes) return { ok: false, status: 413, error: "an item is too big" };
+      const max = item.kind === "image" && store.imageBytes ? store.imageBytes : store.itemBytes;
+      if (data !== null && data.length > max) return { ok: false, status: 413, error: "an item is too big" };
       const key = `${item.kind}:${item.id}`;
-      const old = this.sql.exec("SELECT modified, LENGTH(data) AS len FROM items WHERE key = ?", key).toArray()[0];
+      const old = this.sql.exec("SELECT modified, size FROM items WHERE key = ?", key).toArray()[0];
       if (old && old.modified > item.modified) {
         turnedDown.add(key);
         continue;
       }
+      const size = data?.length || 0;
       const newCount = count + (old ? 0 : 1);
-      const newBytes = bytes - (old?.len || 0) + (data?.length || 0);
-      if (newCount > LIMITS.items) return { ok: false, status: 413, error: "this list has too many items" };
-      if (newBytes > LIMITS.listBytes) return { ok: false, status: 413, error: "this list is too big" };
+      const newBytes = bytes - (old?.size || 0) + size;
+      if (newCount > store.items) return { ok: false, status: 413, error: "too many items" };
+      if (newBytes > store.bytes) return { ok: false, status: 413, error: "too much data" };
       count = newCount;
       bytes = newBytes;
       rev += 1;
+      this.sql.exec("DELETE FROM parts WHERE key = ?", key);
+      let stored = data;
+      let parts = 0;
+      if (data !== null && data.length > PART) {
+        stored = null;
+        for (let at = 0; at < data.length; at += PART) {
+          this.sql.exec("INSERT INTO parts (key, n, part) VALUES (?, ?, ?)", key, parts, data.slice(at, at + PART));
+          parts += 1;
+        }
+      }
       this.sql.exec(
-        `INSERT INTO items (key, kind, id, modified, deleted, data, rev) VALUES (?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO items (key, kind, id, modified, deleted, data, rev, size, parts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(key) DO UPDATE SET modified = excluded.modified, deleted = excluded.deleted,
-           data = excluded.data, rev = excluded.rev`,
-        key, item.kind, item.id, item.modified, item.deleted ? 1 : 0, data, rev,
+           data = excluded.data, rev = excluded.rev, size = excluded.size, parts = excluded.parts`,
+        key, item.kind, item.id, item.modified, item.deleted ? 1 : 0, stored, rev, size, parts,
       );
     }
     this.setMeta("rev", rev);
     await this.used();
 
     const out = [];
-    const rows = this.sql.exec("SELECT key, kind, id, modified, deleted, data, rev FROM items WHERE rev > ? ORDER BY rev", since);
     const sent = new Set();
     const push = (r) => {
       sent.add(r.key);
-      out.push({ kind: r.kind, id: r.id, modified: r.modified, deleted: r.deleted === 1, data: r.data === null ? null : JSON.parse(r.data), rev: r.rev });
+      const data = this.contents(r);
+      out.push({ kind: r.kind, id: r.id, modified: r.modified, deleted: r.deleted === 1, data: data === null ? null : JSON.parse(data), rev: r.rev });
     };
-    for (const r of rows) push(r);
+    const columns = "key, kind, id, modified, deleted, data, rev, parts";
+    for (const r of this.sql.exec(`SELECT ${columns} FROM items WHERE rev > ? ORDER BY rev`, since)) push(r);
     for (const key of turnedDown) {
       if (sent.has(key)) continue;
-      const r = this.sql.exec("SELECT key, kind, id, modified, deleted, data, rev FROM items WHERE key = ?", key).toArray()[0];
+      const r = this.sql.exec(`SELECT ${columns} FROM items WHERE key = ?`, key).toArray()[0];
       if (r) push(r);
     }
-    return { ok: true, value: { list_id: listId, rev, changes: out } };
+    const value = listId !== null ? { list_id: listId, rev, changes: out } : { rev, changes: out };
+    return { ok: true, value };
   }
 }

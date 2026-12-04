@@ -200,6 +200,11 @@ It needs, in the repository's Settings › Secrets and variables › Actions:
 Without them the job does nothing. If it fails (for example the previous submission is still
 in certification), the GitHub release is unaffected.
 
+**Don't leave a draft open in Partner Center when releasing.** The Store allows one
+submission in progress at a time, so an open draft (say, a listing edit) makes the job fail
+(0.6.0 did). To change the listing, submit it well before or after a release, or finish the
+draft by hand: add that version's `.msix` from the run's **store** artifact and submit.
+
 **By hand** (if the job failed or isn't set up):
 
 1. Open that release's CI run on GitHub (Actions › Build › the run on `main`) and download

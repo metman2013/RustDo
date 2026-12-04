@@ -22,7 +22,7 @@ test("hello says it's an encrypted-only service", async () => {
   const r = await (await fetch(BASE + "/api/hello")).json();
   assert.equal(r.app, "rustdo-hub");
   assert.equal(r.e2e, true);
-  assert.equal(r.accounts, false);
+  assert.equal(r.accounts, true);
 });
 
 test("only encrypted lists can be shared", async () => {
@@ -84,6 +84,7 @@ test("unknown and old codes aren't found", async () => {
   assert.equal((await post("/api/sync", { code: newId(), since: 0, changes: [] })).status, 404);
   assert.equal((await post("/api/sync", { code: "K7QM-2XPD", since: 0, changes: [] })).status, 404);
   assert.equal((await post("/api/account/sync", { key: "x", since: 0, changes: [] })).status, 404);
+  assert.equal((await post("/api/account/sync", { key: newId(), since: 0, changes: [] })).status, 404);
 });
 
 test("limits keep it from being used as storage", async () => {
@@ -100,4 +101,46 @@ test("the browser app may call it (CORS)", async () => {
   const r = await fetch(BASE + "/api/sync", { method: "OPTIONS" });
   assert.equal(r.status, 204);
   assert.equal(r.headers.get("access-control-allow-origin"), "*");
+});
+
+const item = (kind, id, modified, data, deleted = false) => ({ kind, id, modified, deleted, data, rev: 0 });
+
+test("accounts (Sync my devices) take every kind, encrypted only", async () => {
+  // An app from before 0.6.1 asks for a key: told to update.
+  assert.equal((await post("/api/account/new", {})).status, 400);
+  const id = newId();
+  const made = await post("/api/account/new", { id });
+  assert.equal(made.status, 200);
+  assert.equal(made.body.id.toLowerCase(), id);
+  assert.equal((await post("/api/account/new", { id })).status, 200, "asked again: fine");
+  const kinds = ["list", "task", "note", "settings", "share", "image"];
+  const first = await post("/api/account/sync", { key: id, since: 0, changes: kinds.map((k, i) => item(k, `${k}1`, 10 + i, sealed(k))) });
+  assert.equal(first.status, 200);
+  assert.equal(first.body.rev, 6);
+  assert.equal(first.body.list_id, undefined);
+  assert.equal(first.body.changes.length, 6);
+  // Another device catches up from a revision; readable contents are refused.
+  const second = await post("/api/account/sync", { key: id.toUpperCase(), since: 5, changes: [] });
+  assert.deepEqual(second.body.changes.map((i) => i.kind), ["image"]);
+  assert.equal((await post("/api/account/sync", { key: id, since: 6, changes: [item("note", "n2", 1, { text: "hi" })] })).status, 400);
+  // An account and a list with the same id are different things.
+  assert.equal((await post("/api/sync", { code: id, since: 0, changes: [] })).status, 404);
+});
+
+test("background pictures are stored in pieces and come back whole", async () => {
+  const id = newId();
+  await post("/api/account/new", { id });
+  // About 1.4 MB of sealed contents, more than a stored row holds.
+  const big = { e2e: 1, n: "nonce", c: randomBytes(1_050_000).toString("base64") };
+  const r = await post("/api/account/sync", { key: id, since: 0, changes: [item("image", "bg-1", 1, big)] });
+  assert.equal(r.status, 200);
+  const back = await post("/api/account/sync", { key: id, since: 0, changes: [] });
+  assert.equal(back.body.changes[0].data.c, big.c);
+  // Replaced by a small one: the pieces go.
+  await post("/api/account/sync", { key: id, since: 1, changes: [item("image", "bg-1", 2, sealed("small"))] });
+  const again = await post("/api/account/sync", { key: id, since: 0, changes: [] });
+  assert.equal(again.body.changes[0].data.c, sealed("small").c);
+  // Too big even for a picture.
+  const huge = { e2e: 1, n: "x", c: "A".repeat(4 * 1024 * 1024 + 10) };
+  assert.equal((await post("/api/account/sync", { key: id, since: 0, changes: [item("image", "bg-2", 3, huge)] })).status, 413);
 });

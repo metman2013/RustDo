@@ -10,6 +10,19 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.6.1 - 2026-12-04
+
+### New
+- Sync my devices works with RustDo sharing too: no hub to run. Turn on sync in Settings and pick RustDo sharing (it's the default). Your lists, tasks, sticky notes, settings and background pictures are end-to-end encrypted with your sync key before they leave the device; RustDo can't read them.
+- Already syncing through your own hub? Settings › Sync my devices › Move to RustDo sharing gives you a new, encrypted sync key to enter on your other devices. Or keep using your hub: it's still a choice.
+- Home Assistant: connects to RustDo sharing too (the address is filled in), with your 24-character sync key.
+
+### Fixed
+- Phones (Android and web): dialogs with a long title, such as How syncing and sharing work, went off both sides of the screen.
+
+### Improved
+- How syncing and sharing work explains RustDo sharing first, and your own hub as the option for keeping everything at home.
+
 ## 0.6.0 - 2026-12-04
 
 ### New

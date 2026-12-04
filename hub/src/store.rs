@@ -263,7 +263,7 @@ impl Hub {
         }
         if let Some(id) = req.id {
             let id = normalize_code(&id);
-            if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+            if !is_device_id(&id) {
                 return Err("bad id".into());
             }
             match self.db.lists.get(&id) {
@@ -312,7 +312,27 @@ impl Hub {
     }
 
     /// Starts a new account; returns its sync key, formatted like `ABCDE-FGHJK-MNPQR-STUVW`.
+    /// A new account with a 20-character key (tests).
+    #[cfg(test)]
     pub fn new_account(&mut self) -> Result<String, String> {
+        self.new_account_with(None).map(|s| s.code)
+    }
+
+    /// Starts a new account: under the id the device chose (encrypted, RustDo 0.6.1: made
+    /// from the sync key, which never comes here), or under a new 20-character key.
+    pub fn new_account_with(&mut self, id: Option<String>) -> Result<Shared, String> {
+        if let Some(id) = id {
+            let id = normalize_code(&id);
+            if !is_device_id(&id) {
+                return Err("bad id".into());
+            }
+            // Asked again (the answer got lost): the same account, fine.
+            if !self.db.accounts.contains_key(&id) {
+                self.db.accounts.insert(id.clone(), Account::default());
+                self.save()?;
+            }
+            return Ok(Shared { code: id.clone(), id: Some(id) });
+        }
         let key = loop {
             let key = random_code(20)?;
             if !self.db.accounts.contains_key(&key) {
@@ -321,13 +341,14 @@ impl Hub {
         };
         self.db.accounts.insert(key.clone(), Account::default());
         self.save()?;
-        Ok(key.as_bytes().chunks(5).map(|c| String::from_utf8_lossy(c).into_owned()).collect::<Vec<_>>().join("-"))
+        let key = key.as_bytes().chunks(5).map(|c| String::from_utf8_lossy(c).into_owned()).collect::<Vec<_>>().join("-");
+        Ok(Shared { code: key, id: None })
     }
 
     /// Syncs one person's devices. `None`: unknown sync key.
     pub fn account_sync(&mut self, req: AccountSyncRequest) -> Result<Option<AccountSyncResponse>, String> {
         let key = normalize_code(&req.key);
-        if key.len() != 20 {
+        if key.len() != 20 && !is_device_id(&key) {
             return Ok(None);
         }
         let Some(account) = self.db.accounts.get_mut(&key) else {
@@ -368,6 +389,11 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 /// "k7qm 2xpd", "K7QM-2XPD" → "K7QM2XPD".
 pub fn normalize_code(code: &str) -> String {
     code.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_uppercase()).collect()
+}
+
+/// An id a device made from a secret (encrypted lists and accounts): 32 hex characters.
+fn is_device_id(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 fn new_code() -> Result<String, String> {
@@ -527,7 +553,7 @@ mod tests {
         // Today's copy already exists from opening; force a fresh one.
         let today_file = backups.join(format!("hub-{}.json", today()));
         std::fs::remove_file(&today_file).unwrap();
-        hub.share(ShareRequest { list_id: "L1".into(), id: None }).unwrap().code;
+        hub.share(ShareRequest { list_id: "L1".into(), id: None }).unwrap();
         assert!(today_file.exists(), "today's backup is written");
         let count = std::fs::read_dir(&backups).unwrap().count();
         assert_eq!(count, KEEP_BACKUPS, "only the last {KEEP_BACKUPS} days are kept");
@@ -552,6 +578,23 @@ mod tests {
         assert!(hub.share(ShareRequest { list_id: "L2".into(), id: Some(id.into()) }).is_err());
         assert!(hub.share(ShareRequest { list_id: "L3".into(), id: Some("K7QM-2XPD".into()) }).is_err());
         assert_eq!(hub.list_count(), 1);
+    }
+
+    #[test]
+    fn encrypted_accounts_use_the_devices_id() {
+        let mut hub = Hub::memory();
+        let id = "7e9a24a4c9cc8d08245bdbe7937faf6c";
+        let made = hub.new_account_with(Some(id.into())).unwrap();
+        assert_eq!(made.id.as_deref(), Some("7E9A24A4C9CC8D08245BDBE7937FAF6C"));
+        let sealed = Item { kind: "note".into(), id: "n1".into(), modified: 5, deleted: false, data: json!({ "e2e": 1, "n": "x", "c": "y" }), rev: 0 };
+        let r = hub.account_sync(AccountSyncRequest { key: id.into(), since: 0, changes: vec![sealed.clone()] }).unwrap().unwrap();
+        assert_eq!(r.changes[0].data, sealed.data);
+        // Again: the same account, nothing lost.
+        hub.new_account_with(Some(id.into())).unwrap();
+        let again = hub.account_sync(AccountSyncRequest { key: id.to_uppercase(), since: 0, changes: vec![] }).unwrap().unwrap();
+        assert_eq!(again.changes.len(), 1);
+        assert!(hub.new_account_with(Some("nope".into())).is_err());
+        assert_eq!(hub.account_count(), 1);
     }
 
     #[test]
