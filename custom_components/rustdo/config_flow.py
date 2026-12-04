@@ -11,7 +11,7 @@ from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import BadKey, HubError, RustDo, normalize_hub, normalize_key
-from .const import CONF_HUB, CONF_KEY, DOMAIN
+from .const import CONF_HUB, CONF_KEY, DOMAIN, SERVICE
 
 
 class RustDoConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -47,7 +47,8 @@ class RustDoConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_create_entry(title="RustDo", data=data)
         schema = vol.Schema(
             {
-                vol.Required(CONF_HUB, default=(user_input or {}).get(CONF_HUB, "")): str,
+                # RustDo sharing unless you use your own hub.
+                vol.Required(CONF_HUB, default=(user_input or {}).get(CONF_HUB, SERVICE)): str,
                 vol.Required(CONF_KEY, default=(user_input or {}).get(CONF_KEY, "")): str,
             }
         )

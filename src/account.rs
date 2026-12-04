@@ -22,6 +22,7 @@ use crate::model::{Store, Task, TaskList};
 use crate::backgrounds::Images;
 use crate::notes::{Notes, StickyNote};
 use crate::sync::Share;
+use crate::e2e;
 use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -41,7 +42,9 @@ const SETTINGS_ID: &str = "settings";
 pub struct Account {
     /// e.g. `https://todo.example.com` or `http://192.168.1.20:7979`
     pub hub: String,
-    /// e.g. `ABCDE-FGHJK-MNPQR-STUVW`
+    /// e.g. `ABCDE-FGHJK-MNPQR-STUVW`, or from 0.6.1 a 24-character secret
+    /// (`K7QM-2XPD-…`): then the hub only sees an id made from it, and every item is
+    /// encrypted (see e2e.rs).
     pub key: String,
     /// The hub revision this device has caught up to.
     #[serde(default)]
@@ -240,15 +243,61 @@ pub fn clear_for_pull(store: &mut Store) {
 }
 
 /// What this device changed since its last sync.
+/// What the hub knows an account by: its key, or for an encrypted account (0.6.1) the id
+/// made from it (the key itself never leaves the device).
+pub fn hub_key(key: &str) -> String {
+    match e2e::Secret::parse(key) {
+        Some(secret) => secret.account_id(),
+        None => key.to_string(),
+    }
+}
+
+/// Whether an account's key makes it end-to-end encrypted.
+pub fn is_encrypted(key: &str) -> bool {
+    e2e::Secret::parse(key).is_some()
+}
+
+/// The hub's answer with each item's contents opened (encrypted accounts), and how many
+/// couldn't be: those are left out, and the revision isn't moved on, so they come again.
+fn opened(key: &str, resp: &SyncResponse) -> (SyncResponse, usize) {
+    let Some(k) = e2e::Secret::parse(key).map(|s| s.account_key()) else {
+        return (resp.clone(), 0);
+    };
+    let mut unreadable = 0;
+    let mut changes = Vec::with_capacity(resp.changes.len());
+    for item in &resp.changes {
+        match e2e::open(&k, &item.kind, &item.id, &item.data) {
+            Ok(data) => changes.push(Item { data, ..item.clone() }),
+            Err(e) => {
+                log::warn!(target: "rustdo", "sync: an item couldn't be opened: {e}");
+                unreadable += 1;
+            }
+        }
+    }
+    (SyncResponse { changes, ..resp.clone() }, unreadable)
+}
+
 pub fn outgoing(store: &Store, notes: Option<&Notes>, images: Option<&Images>, account: &Account, now_ms: i64) -> Outgoing {
     let mut changes = Vec::new();
     let mut sent = HashMap::new();
+    let seal_key = e2e::Secret::parse(&account.key).map(|s| s.account_key());
     if !account.pull_only {
         let now = current(store, notes, images);
         for (k, (kind, id, data)) in &now {
             let fp = fingerprint(data);
             if account.known.get(k) != Some(&fp) {
-                changes.push(Item { kind: kind.to_string(), id: id.clone(), modified: now_ms, deleted: false, data: data.clone(), rev: 0 });
+                let data = match &seal_key {
+                    None => data.clone(),
+                    Some(key) => match e2e::seal(key, kind, id, data) {
+                        Ok(sealed) => sealed,
+                        // Not sent (nor marked as sent): it goes next round.
+                        Err(e) => {
+                            log::warn!(target: "rustdo", "sync: couldn't encrypt: {e}");
+                            continue;
+                        }
+                    },
+                };
+                changes.push(Item { kind: kind.to_string(), id: id.clone(), modified: now_ms, deleted: false, data, rev: 0 });
                 sent.insert(k.clone(), Some(fp));
             }
         }
@@ -263,7 +312,7 @@ pub fn outgoing(store: &Store, notes: Option<&Notes>, images: Option<&Images>, a
         // Lists before their tasks, so a device applying them in order finds the list.
         changes.sort_by_key(|i| order(&i.kind));
     }
-    Outgoing { request: SyncRequest { key: account.key.clone(), since: account.rev, changes }, sent }
+    Outgoing { request: SyncRequest { key: hub_key(&account.key), since: account.rev, changes }, sent }
 }
 
 fn order(kind: &str) -> u8 {
@@ -299,6 +348,8 @@ pub fn apply(
     out: &Outgoing,
     resp: &SyncResponse,
 ) -> Applied {
+    let (resp, unreadable) = opened(&account.key, resp);
+    let resp = &resp;
     for (k, fp) in &out.sent {
         match fp {
             Some(fp) => account.known.insert(k.clone(), *fp),
@@ -474,7 +525,9 @@ pub fn apply(
             account.known.insert(k, fingerprint(&item.data));
         }
     }
-    account.rev = resp.rev;
+    if unreadable == 0 {
+        account.rev = resp.rev;
+    }
     account.pull_only = false;
     applied
 }
@@ -540,8 +593,12 @@ fn incoming_note(notes: &Notes, id: Uuid, data: &Value) -> Option<StickyNote> {
     serde_json::from_value(data).ok()
 }
 
-/// "abcde fghjk…" → "ABCDE-FGHJK-MNPQR-STUVW"; `None` unless it has 20 letters and digits.
+/// "abcde fghjk…" → "ABCDE-FGHJK-MNPQR-STUVW", and an encrypted account's 24-character
+/// key → "K7QM-2XPD-…"; `None` for anything else.
 pub fn normalize_key(input: &str) -> Option<String> {
+    if let Some(secret) = e2e::Secret::parse(input) {
+        return Some(secret.display());
+    }
     let c: String = input.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_uppercase()).collect();
     (c.len() == 20).then(|| c.as_bytes().chunks(5).map(|p| String::from_utf8_lossy(p).into_owned()).collect::<Vec<_>>().join("-"))
 }
@@ -557,12 +614,27 @@ pub enum Done {
 /// Whether this build can sync with a hub (all of them: the web app too, over HTTPS).
 pub const SUPPORTED: bool = true;
 
-/// Asks the hub for a new account.
+/// Asks the hub for a new account: encrypted (0.6.1), with a new secret as the sync key and
+/// only the id made from it sent. A hub from before 0.6.1 ignores the id and gives a key
+/// of its own: the account then syncs unencrypted, as before.
 pub fn create(hub: String, ctx: &eframe::egui::Context) -> std::sync::mpsc::Receiver<Done> {
     let (tx, rx) = std::sync::mpsc::channel();
     let ctx = ctx.clone();
-    post(&hub.clone(), "/api/account/new", Value::Object(Default::default()), move |result| {
-        let result = result.and_then(|v| v.get("key").and_then(Value::as_str).map(str::to_string).ok_or_else(|| tr("unexpected answer from the hub").to_string()));
+    let secret = match e2e::Secret::generate() {
+        Ok(s) => s,
+        Err(e) => {
+            let _ = tx.send(Done::Created { hub, result: Err(e) });
+            return rx;
+        }
+    };
+    let id = secret.account_id();
+    post(&hub.clone(), "/api/account/new", serde_json::json!({ "id": id }), move |result| {
+        let result = result.and_then(|v| {
+            if v.get("id").and_then(Value::as_str).is_some_and(|e| e.eq_ignore_ascii_case(&id)) {
+                return Ok(secret.display());
+            }
+            v.get("key").and_then(Value::as_str).map(str::to_string).ok_or_else(|| tr("unexpected answer from the hub").to_string())
+        });
         let _ = tx.send(Done::Created { hub, result });
         ctx.request_repaint();
     });
@@ -673,6 +745,53 @@ mod tests {
         let id = t.id;
         store.tasks.push(t);
         id
+    }
+
+    #[test]
+    fn encrypted_accounts_sync_without_the_hub_seeing_them() {
+        let key = e2e::Secret::generate().unwrap().display();
+        let mut hub = FakeHub::default();
+        let mut pc = Device::new();
+        pc.account.key = key.clone();
+        let mut phone = Device::new();
+        phone.account.key = key.clone();
+        add_task(&mut pc.store, "Dentist on Tuesday");
+        let note = pc.notes.add(now(), None);
+        pc.notes.get_mut(note).unwrap().text = "Wi-Fi password".into();
+        let out = outgoing(&pc.store, Some(&pc.notes), Some(&pc.images), &pc.account, 1);
+        assert_eq!(out.request.key, e2e::Secret::parse(&key).unwrap().account_id(), "only the id goes to the hub");
+        pc.round(&mut hub, 1);
+        let on_hub = serde_json::to_string(&hub.items.values().collect::<Vec<_>>()).unwrap();
+        for secret in ["Dentist", "Wi-Fi", "Tasks"] {
+            assert!(!on_hub.contains(secret), "the hub sees {secret}");
+        }
+        assert!(hub.items.values().all(|i| e2e::is_sealed(&i.data)));
+
+        // The phone (same key) gets everything, readable.
+        phone.round(&mut hub, 2);
+        assert!(phone.store.tasks.iter().any(|t| t.title == "Dentist on Tuesday"));
+        assert_eq!(phone.notes.get(note).unwrap().text, "Wi-Fi password");
+
+        // Something changed on the hub is refused and asked for again, nothing lost.
+        let rev = phone.account.rev;
+        let k = hub.items.iter().find(|(_, i)| i.kind == "note").unwrap().0.clone();
+        hub.rev += 1;
+        let tampered = hub.items.get_mut(&k).unwrap();
+        tampered.rev = hub.rev;
+        tampered.data["c"] = serde_json::json!("AAAA");
+        phone.round(&mut hub, 3);
+        assert_eq!(phone.notes.get(note).unwrap().text, "Wi-Fi password");
+        assert_eq!(phone.account.rev, rev, "not moved on: it comes again");
+    }
+
+    #[test]
+    fn old_sync_keys_stay_unencrypted() {
+        assert_eq!(hub_key("ABCDE-FGHJK-MNPQR-STUVW"), "ABCDE-FGHJK-MNPQR-STUVW");
+        assert!(!is_encrypted("ABCDE-FGHJK-MNPQR-STUVW"));
+        assert_eq!(normalize_key("abcde fghjk mnpqr stuvw").as_deref(), Some("ABCDE-FGHJK-MNPQR-STUVW"));
+        let secret = e2e::Secret::generate().unwrap().display();
+        assert_eq!(normalize_key(&secret.to_lowercase().replace('-', " ")), Some(secret.clone()));
+        assert!(is_encrypted(&secret));
     }
 
     #[test]

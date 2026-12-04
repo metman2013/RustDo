@@ -113,6 +113,17 @@ impl Secret {
     pub fn key(&self) -> Key {
         Key(self.derive(b"item key"))
     }
+
+    /// "Sync my devices" (0.6.1): the sync key is a secret too. What the hub files the
+    /// account under, kept apart from a list's id.
+    pub fn account_id(&self) -> String {
+        self.derive(b"account id").iter().take(16).map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// The key for an account's items.
+    pub fn account_key(&self) -> Key {
+        Key(self.derive(b"account key"))
+    }
 }
 
 /// Whether an item's contents are sealed (by any version of this scheme).
@@ -210,6 +221,19 @@ mod tests {
         assert!(!s.list_id().to_uppercase().contains(&s.0[..8]));
         assert_ne!(s.list_id().as_bytes(), &s.key().0[..32]);
     }
+
+    #[test]
+    fn accounts_get_their_own_id_and_key() {
+        let s = secret();
+        assert_eq!(s.account_id(), FIXED_ACCOUNT_ID);
+        assert_ne!(s.account_id(), s.list_id());
+        let sealed = seal(&s.account_key(), "task", "t1", &json!({ "title": "Milk" })).unwrap();
+        assert!(open(&s.key(), "task", "t1", &sealed).is_err(), "a list's key doesn't open account items");
+        assert_eq!(open(&s.account_key(), "task", "t1", &sealed).unwrap(), json!({ "title": "Milk" }));
+    }
+
+    // Checked with a separate HKDF (Python's hmac), like the list id.
+    const FIXED_ACCOUNT_ID: &str = "7e9a24a4c9cc8d08245bdbe7937faf6c";
 
     // Made by `print_fixed_values`, and checked against libsodium's XChaCha20-Poly1305 and
     // a separate HKDF.

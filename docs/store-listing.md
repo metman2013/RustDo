@@ -54,8 +54,8 @@ RustDo
 RustDo: tasks and sticky notes
 
 ### Short description [1,000; shown on the Store tile]
-A fast, private to-do app with My Day, reminders, subtasks, sticky notes and list sharing
-that's end-to-end encrypted. No account, no ads, no tracking.
+A fast, private to-do app with My Day, reminders, subtasks and sticky notes. Sync your
+devices and share lists, end-to-end encrypted. No account, no ads, no tracking.
 
 ### Description [10,000]
 
@@ -88,16 +88,22 @@ Make lists for home, work, groceries or a project. Set repeating tasks (daily, w
 weekly, monthly or yearly), add notes, and find anything with search. Move a task to
 another list by dragging it onto the list.
 
+**The same on all your devices**
+Turn on Sync my devices and your lists, tasks, sticky notes and settings stay the same on
+your PC, phone, tablet and the web app. There's nothing to set up and no account to create:
+your devices share a sync key, and everything is end-to-end encrypted with it before it
+leaves the device, so nobody else can read it, not even RustDo.
+
 **Share lists with family and friends**
 Share the grocery list or the chores with the people you choose: pick Share list, send them
 the code or link, and you're done. Changes show up on everyone's devices within seconds, at
 home or out at the store, on Windows, Linux, Android and the web. Shared lists are
-end-to-end encrypted on your devices, so nobody else can read them, not even RustDo.
-Prefer to keep everything at home? Run your own RustDo Hub instead.
+end-to-end encrypted too, and each has its own code: people see only the lists you share.
+Prefer to keep everything at home? Run your own RustDo Hub for syncing and sharing instead.
 
 **Your data stays yours**
 Your tasks and notes are saved on your computer, in your Documents folder, so they're easy
-to find and easy to back up. Only lists you choose to share ever leave it, encrypted.
+to find and easy to back up. Only what you choose to sync or share ever leaves it, encrypted.
 RustDo makes a backup every day and can export and restore backups whenever you like.
 
 **Coming from Microsoft To Do?**
@@ -133,6 +139,7 @@ Welcome to RustDo in the Microsoft Store! This version adds:
 14. Free and open source
 15. Move tasks between lists by dragging them onto a list
 16. Import from Google Keep and Microsoft Sticky Notes
+17. Sync your PC, phone and the web app, end-to-end encrypted, with no account
 
 ### Search terms [up to 7, each 30 characters]
 
@@ -199,6 +206,11 @@ It needs, in the repository's Settings › Secrets and variables › Actions:
 
 Without them the job does nothing. If it fails (for example the previous submission is still
 in certification), the GitHub release is unaffected.
+
+**Don't leave a draft open in Partner Center when releasing.** The Store allows one
+submission in progress at a time, so an open draft (say, a listing edit) makes the job fail
+(0.6.0 did). To change the listing, submit it well before or after a release, or finish the
+draft by hand: add that version's `.msix` from the run's **store** artifact and submit.
 
 **By hand** (if the job failed or isn't set up):
 

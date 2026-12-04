@@ -3,6 +3,19 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.6.1 - 2026-12-04
+
+### Neu
+- „Meine Geräte synchronisieren“ geht jetzt auch mit RustDo-Teilen: kein Hub nötig. Schalte die Synchronisierung in den Einstellungen ein und wähle RustDo-Teilen (die Voreinstellung). Deine Listen, Aufgaben, Haftnotizen, Einstellungen und Hintergrundbilder werden mit deinem Sync-Schlüssel Ende-zu-Ende-verschlüsselt, bevor sie das Gerät verlassen; RustDo kann sie nicht lesen.
+- Du synchronisierst schon über deinen eigenen Hub? Einstellungen › Meine Geräte synchronisieren › Zu RustDo-Teilen umziehen gibt dir einen neuen, verschlüsselten Sync-Schlüssel für deine anderen Geräte. Oder nutze weiter deinen Hub: Er bleibt eine Wahl.
+- Home Assistant: verbindet sich auch mit RustDo-Teilen (die Adresse ist vorausgefüllt), mit deinem 24-stelligen Sync-Schlüssel.
+
+### Behoben
+- Handys (Android und Web): Fenster mit langem Titel, etwa „So funktionieren Synchronisieren und Teilen“, ragten auf beiden Seiten über den Bildschirm hinaus.
+
+### Verbessert
+- „So funktionieren Synchronisieren und Teilen“ erklärt zuerst RustDo-Teilen und den eigenen Hub als Möglichkeit, alles zu Hause zu behalten.
+
 ## 0.6.0 - 2026-12-04
 
 ### Neu

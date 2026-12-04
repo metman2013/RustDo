@@ -3,6 +3,19 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.6.1 - 2026-12-04
+
+### Novedades
+- Sincronizar mis dispositivos también funciona con Compartir de RustDo: sin hub que mantener. Activa la sincronización en Configuración y elige Compartir de RustDo (es la opción predeterminada). Tus listas, tareas, notas rápidas, ajustes e imágenes de fondo se cifran de extremo a extremo con tu clave de sincronización antes de salir del dispositivo; RustDo no puede leerlos.
+- ¿Ya sincronizas con tu propio hub? Configuración › Sincronizar mis dispositivos › Pasar a Compartir de RustDo te da una clave de sincronización nueva y cifrada para tus otros dispositivos. O sigue usando tu hub: sigue siendo una opción.
+- Home Assistant: también se conecta a Compartir de RustDo (la dirección ya viene puesta), con tu clave de sincronización de 24 caracteres.
+
+### Correcciones
+- Teléfonos (Android y web): los diálogos con un título largo, como Cómo funcionan la sincronización y el uso compartido, se salían por ambos lados de la pantalla.
+
+### Mejoras
+- Cómo funcionan la sincronización y el uso compartido explica primero Compartir de RustDo, y tu propio hub como opción para tenerlo todo en casa.
+
 ## 0.6.0 - 2026-12-04
 
 ### Novedades

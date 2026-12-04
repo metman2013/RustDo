@@ -123,6 +123,10 @@ fn resume_ms_import(_ctx: &egui::Context) -> Option<MsImportDialog> {
 
 /// "Sync my devices": turning sync on, or showing the sync key.
 struct AccountDialog {
+    /// "My own RustDo Hub" (with `hub`) instead of RustDo sharing.
+    own_hub: bool,
+    /// Moving this device's sync to RustDo sharing (a new, encrypted account).
+    moving: bool,
     hub: String,
     /// Joining an account another device started (else: start a new one).
     join: bool,
@@ -765,9 +769,7 @@ impl TodoApp {
         let mut pick = false;
         let mut close = false;
         let signed_in = self.store.account.is_some();
-        // Phones: a shorter title (a window is never narrower than its title).
-        let title = if ctx.screen_rect().width() < NARROW_WIDTH { tr("Microsoft Sticky Notes") } else { tr("Import from Microsoft Sticky Notes") };
-        dialog_window(ctx, title, self.insets).open(&mut open).show(ctx, |ui| {
+        dialog_window(ctx, tr("Import from Microsoft Sticky Notes"), self.insets).open(&mut open).show(ctx, |ui| {
             ui.set_max_width(dialog_width(ui, 460.0));
             egui::ScrollArea::vertical().max_height(ctx.screen_rect().height() * 0.7).show(ui, |ui| {
                 ui.add(egui::Label::new(tr("Sticky Notes keeps your notes on a Windows PC, so they come from there.")).wrap());
@@ -2101,14 +2103,18 @@ impl TodoApp {
         match &self.store.account {
             None => {
                 ui.label(
-                    RichText::new(tr("Keep your lists, tasks and sticky notes the same on all your devices, through your own RustDo Hub."))
+                    RichText::new(tr("Keep your lists, tasks and sticky notes the same on all your devices, end-to-end encrypted."))
                         .weak()
                         .small(),
                 );
                 ui.horizontal_wrapped(|ui| {
                     if ui.button(tr("Turn on sync…")).clicked() {
+                        // Someone with their own hub keeps using it; everyone else gets RustDo sharing.
+                        let hub = self.store.settings.hub.clone().filter(|h| !sync::is_service(h)).unwrap_or_default();
                         self.account_dialog = Some(AccountDialog {
-                            hub: self.store.settings.hub.clone().unwrap_or_default(),
+                            own_hub: !hub.is_empty(),
+                            moving: false,
+                            hub,
                             join: false,
                             key: String::new(),
                             busy: false,
@@ -2126,7 +2132,11 @@ impl TodoApp {
                         format!(
                             "{} · {} · {}",
                             tr("On"),
-                            acc.hub.trim_start_matches("https://").trim_start_matches("http://"),
+                            if sync::is_service(&acc.hub) {
+                                tr("RustDo sharing").to_string()
+                            } else {
+                                acc.hub.trim_start_matches("https://").trim_start_matches("http://").to_string()
+                            },
                             acc.last_sync.map_or(tr("not synced yet").into(), |t| trf("last synced {time}", &[("time", &format_time(t, self.store.settings.clock_24h))]))
                         ),
                         ui.visuals().weak_text_color(),
@@ -2134,12 +2144,41 @@ impl TodoApp {
                 };
                 ui.label(RichText::new(text).color(color).small());
                 let (hub, key) = (acc.hub.clone(), acc.key.clone());
+                let movable = !(sync::is_service(&hub) && account::is_encrypted(&key));
                 ui.horizontal_wrapped(|ui| {
                     if ui.button(tr("Sync now")).clicked() {
                         self.account_last = None;
                     }
                     if ui.button(tr("Sync key…")).on_hover_text(tr("Show the key to turn on sync on another device")).clicked() {
-                        self.account_dialog = Some(AccountDialog { hub, join: true, key: String::new(), busy: false, error: None, show_key: Some(key) });
+                        self.account_dialog = Some(AccountDialog {
+                            own_hub: !sync::is_service(&hub),
+                            moving: false,
+                            hub: hub.clone(),
+                            join: true,
+                            key: String::new(),
+                            busy: false,
+                            error: None,
+                            show_key: Some(key.clone()),
+                        });
+                        self.close_settings(ui);
+                    }
+                    // Synced through a hub (or not encrypted yet): offer RustDo sharing.
+                    if movable
+                        && ui
+                            .button(tr("Move to RustDo sharing…"))
+                            .on_hover_text(tr("Encrypted, and it works anywhere. You get a new sync key for your other devices."))
+                            .clicked()
+                    {
+                        self.account_dialog = Some(AccountDialog {
+                            own_hub: false,
+                            moving: true,
+                            hub: String::new(),
+                            join: false,
+                            key: String::new(),
+                            busy: false,
+                            error: None,
+                            show_key: None,
+                        });
                         self.close_settings(ui);
                     }
                     if ui.button(tr("Turn off")).on_hover_text(tr("Stop syncing this device. Your tasks and notes stay here.")).clicked() {
@@ -2211,8 +2250,11 @@ impl TodoApp {
                 match result {
                     Ok(key) => {
                         dialog.show_key = Some(key.clone());
+                        // Moving: everything goes up again, encrypted, to the new account.
                         self.store.account = Some(account::Account::new(hub.clone(), key));
-                        self.store.settings.hub = Some(hub);
+                        if !sync::is_service(&hub) {
+                            self.store.settings.hub = Some(hub);
+                        }
                         self.account_error = None;
                         self.account_last = None;
                         self.dirty = true;
@@ -2221,7 +2263,7 @@ impl TodoApp {
                 }
             }
             account::Done::Synced(out, result) => {
-                let Some(mut acc) = self.store.account.take().filter(|a| a.key == out.request.key) else { return };
+                let Some(mut acc) = self.store.account.take().filter(|a| account::hub_key(&a.key) == out.request.key) else { return };
                 let joining = self.account_dialog.as_ref().is_some_and(|d| d.busy);
                 match result {
                     Ok(resp) => {
@@ -2304,20 +2346,36 @@ impl TodoApp {
         let mut close = false;
         let mut submit = false;
         let mut guide = false;
-        let title = if dialog.show_key.is_some() { tr("Your sync key") } else { tr("Turn on sync") };
+        let title = match (&dialog.show_key, dialog.moving) {
+            (Some(_), _) => tr("Your sync key"),
+            (None, true) => tr("Move to RustDo sharing"),
+            (None, false) => tr("Turn on sync"),
+        };
         dialog_window(ctx, title, self.insets).show(ctx, |ui| {
             ui.set_max_width(dialog_width(ui, 440.0));
             if let Some(key) = &dialog.show_key {
-                ui.add(egui::Label::new(tr("To sync another device, open Settings there, choose Turn on sync, pick \"I already have a sync key\", and enter the hub address and this key.")).wrap());
+                let service = !dialog.own_hub;
+                if dialog.moving {
+                    ui.add(egui::Label::new(tr("This device now syncs through RustDo sharing, encrypted. On each of your other devices: open Settings, Sync my devices, Turn off, then Turn on sync, choose \"I already have a sync key\" and enter this key.")).wrap());
+                } else if service {
+                    ui.add(egui::Label::new(tr("To sync another device, open Settings there, choose Turn on sync, pick \"I already have a sync key\", and enter this key.")).wrap());
+                } else {
+                    ui.add(egui::Label::new(tr("To sync another device, open Settings there, choose Turn on sync, pick \"I already have a sync key\", and enter the hub address and this key.")).wrap());
+                }
                 ui.add_space(6.0);
-                ui.label(RichText::new(tr("Hub address")).small());
-                ui.label(RichText::new(&dialog.hub).monospace());
+                if !service {
+                    ui.label(RichText::new(tr("Hub address")).small());
+                    ui.label(RichText::new(&dialog.hub).monospace());
+                }
                 ui.label(RichText::new(tr("Sync key")).small());
-                ui.label(RichText::new(key).monospace().size(20.0).strong());
+                ui.add(egui::Label::new(RichText::new(key).monospace().size(18.0).strong()).selectable(true).wrap());
                 ui.add_space(4.0);
+                if account::is_encrypted(key) {
+                    ui.add(egui::Label::new(RichText::new(tr("🔒 End-to-end encrypted: your tasks and notes are locked with this key before they leave the device.")).color(Color32::from_rgb(0x16, 0xA3, 0x4A)).small()).wrap());
+                }
                 ui.add(
                     egui::Label::new(
-                        RichText::new(tr("Keep it private: anyone who has this key and can reach your hub can see and change your tasks and notes."))
+                        RichText::new(tr("Keep it private, like a password: it's the key to all your tasks and notes. If you lose it, your devices still have everything; turn on sync again for a new one."))
                             .weak()
                             .small(),
                     )
@@ -2332,22 +2390,32 @@ impl TodoApp {
                 });
                 return;
             }
-            ui.add(egui::Label::new(tr("Your lists, tasks, sticky notes and settings stay the same on every device that uses the same RustDo Hub and sync key. Lists you share with family keep their own codes.")).wrap());
-            ui.add_space(6.0);
-            ui.label(RichText::new(tr("Hub address")).small());
-            field_with_paste(ui, &mut dialog.hub, tr("e.g. https://todo.example.com or 192.168.1.20"), "sync_hub");
-            ui.add_space(4.0);
-            ui.radio_value(&mut dialog.join, false, tr("This is my first device: start syncing"));
-            ui.radio_value(&mut dialog.join, true, tr("I already have a sync key"));
-            if dialog.join {
-                field_with_paste(ui, &mut dialog.key, tr("ABCDE-FGHJK-MNPQR-STUVW"), "sync_key");
+            if dialog.moving {
+                ui.add(egui::Label::new(tr("Your tasks and notes will sync through RustDo sharing instead: free, encrypted on your devices, and it works anywhere. This device gets a new sync key; your other devices need it too (they stop syncing with this one until they switch).")).wrap());
+            } else {
+                ui.add(egui::Label::new(tr("Your lists, tasks, sticky notes and settings stay the same on every device with the same sync key. Lists you share with family keep their own codes.")).wrap());
+                ui.add_space(4.0);
+                ui.radio_value(&mut dialog.own_hub, false, tr("RustDo sharing: free, encrypted, works anywhere"));
+                ui.radio_value(&mut dialog.own_hub, true, tr("My own RustDo Hub"));
+                if dialog.own_hub {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(tr("Hub address")).small());
+                    field_with_paste(ui, &mut dialog.hub, tr("e.g. https://todo.example.com or 192.168.1.20"), "sync_hub");
+                }
+                ui.add_space(4.0);
+                ui.radio_value(&mut dialog.join, false, tr("This is my first device: start syncing"));
+                ui.radio_value(&mut dialog.join, true, tr("I already have a sync key"));
+                if dialog.join {
+                    field_with_paste(ui, &mut dialog.key, tr("Sync key"), "sync_key");
+                }
             }
             if let Some(err) = &dialog.error {
-                ui.label(RichText::new(err).color(DANGER).small());
+                ui.add(egui::Label::new(RichText::new(err).color(DANGER).small()).wrap());
             }
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                if ui.add_enabled(!dialog.busy, egui::Button::new(tr("Turn on sync"))).clicked() {
+                let label = if dialog.moving { tr("Move") } else { tr("Turn on sync") };
+                if ui.add_enabled(!dialog.busy, egui::Button::new(label)).clicked() {
                     submit = true;
                 }
                 if ui.button(tr("Cancel")).clicked() {
@@ -2357,7 +2425,7 @@ impl TodoApp {
                     ui.spinner();
                 }
             });
-            if ui.add(egui::Button::new(RichText::new(tr("No hub yet? How syncing works")).small()).frame(false)).clicked() {
+            if dialog.own_hub && ui.add(egui::Button::new(RichText::new(tr("No hub yet? How syncing works")).small()).frame(false)).clicked() {
                 guide = true;
             }
         });
@@ -2366,7 +2434,7 @@ impl TodoApp {
         }
         if close {
             // Cancelled while joining: don't stay half-linked.
-            if dialog.busy && dialog.show_key.is_none() {
+            if dialog.busy && dialog.show_key.is_none() && !dialog.moving {
                 self.store.account = None;
                 self.account_rx = None;
             }
@@ -2377,22 +2445,34 @@ impl TodoApp {
             return;
         }
         dialog.error = None;
-        let Some(hub) = sync::normalize_hub(&dialog.hub) else {
-            dialog.error = Some(tr("Enter the hub's address, e.g. https://todo.example.com or 192.168.1.20").into());
-            return;
-        };
-        dialog.hub = hub.clone();
-        if dialog.join {
-            let Some(key) = account::normalize_key(&dialog.key) else {
-                dialog.error = Some(tr("A sync key has 20 letters and numbers, like ABCDE-FGHJK-MNPQR-STUVW.").into());
+        let hub = if dialog.own_hub {
+            let Some(hub) = sync::normalize_hub(&dialog.hub) else {
+                dialog.error = Some(tr("Enter the hub's address, e.g. https://todo.example.com or 192.168.1.20").into());
                 return;
             };
+            dialog.hub = hub.clone();
+            hub
+        } else {
+            sync::service()
+        };
+        if dialog.join && !dialog.moving {
+            let Some(key) = account::normalize_key(&dialog.key) else {
+                dialog.error = Some(tr("A sync key has 24 letters and numbers, like K7QM-2XPD-…, or 20 for a key from a RustDo Hub.").into());
+                return;
+            };
+            // A hub's 20-character key can't be on RustDo sharing.
+            if !dialog.own_hub && !account::is_encrypted(&key) {
+                dialog.error = Some(tr("That key is from a RustDo Hub: choose “My own RustDo Hub” and enter the hub's address.").into());
+                return;
+            }
             let fresh = account::is_fresh(&self.store, (notes::AVAILABLE).then(|| notes_ui::lock(&self.notes).notes.clone()).as_ref());
             let mut acc = account::Account::new(hub.clone(), key);
             // An empty device takes the account as it is; otherwise both are combined.
             acc.pull_only = fresh;
             self.store.account = Some(acc);
-            self.store.settings.hub = Some(hub);
+            if dialog.own_hub {
+                self.store.settings.hub = Some(hub);
+            }
             self.account_rx = None;
             self.account_last = None;
             self.account_error = None;
@@ -2411,11 +2491,7 @@ impl TodoApp {
         let status = if shared == 0 {
             // No arrows here: egui's built-in fonts have no "→" and draw a box instead.
             let how = if is_touch(ui) { tr("long-press it and choose Share list") } else { tr("right-click it and choose Share list") };
-            if cfg!(target_arch = "wasm32") {
-                trf("Share a list with people at home: {how}. Needs a RustDo Hub with an https:// address.", &[("how", &how)])
-            } else {
-                trf("Share a list with people at home: {how}. Needs a RustDo Hub on your network.", &[("how", &how)])
-            }
+            trf("Share a list with family and friends: {how}. It's encrypted, and works anywhere.", &[("how", &how)])
         } else if let Some(err) = &self.sync_error {
             trf("Can't sync right now: {err}", &[("err", &err)])
         } else {
@@ -3194,7 +3270,7 @@ impl TodoApp {
         let mut close = false;
         let max_h = (ctx.screen_rect().height() - self.insets[1] - self.insets[3] - 170.0).clamp(160.0, 520.0);
         let releases = format!("https://github.com/{}/releases", update::REPO);
-        dialog_window(ctx, tr("Syncing and sharing with RustDo Hub"), self.insets).show(ctx, |ui| {
+        dialog_window(ctx, tr("How syncing and sharing work"), self.insets).show(ctx, |ui| {
             ui.set_max_width(dialog_width(ui, 500.0));
             egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
                 let para = |ui: &mut egui::Ui, text: &str| {
@@ -3202,12 +3278,21 @@ impl TodoApp {
                 };
                 let step = |ui: &mut egui::Ui, n: &str, title: &str| {
                     ui.add_space(8.0);
-                    ui.label(RichText::new(format!("{n}. {title}")).strong().color(ACCENT));
+                    ui.add(egui::Label::new(RichText::new(format!("{n}. {title}")).strong().color(ACCENT)).wrap());
                 };
-                para(ui, tr("A RustDo Hub is a small program you run yourself, on a PC, a NAS or a home server. RustDo uses it to keep your own devices in sync, and to share lists with the people you live with. Nothing goes through anyone's cloud."));
+                para(ui, tr("RustDo can keep your own devices in sync and share lists with the people you choose. Both work with RustDo sharing, which is free and needs nothing set up, or with a RustDo Hub you run yourself."));
 
-                step(ui, "1", tr("Start a RustDo Hub (once, on one machine)"));
-                para(ui, tr("Pick a PC, NAS or home server that's usually on. One hub is enough for the whole family."));
+                step(ui, "1", tr("Share a list with family and friends"));
+                let how = if is_touch(ui) { tr("Long-press") } else { tr("Right-click") };
+                para(ui, &trf("{how} the list in the menu and choose Share list. With RustDo sharing, press Share: you get a code and a link to send to the people you're sharing with. They open the link, or choose Join a shared list in Settings, under Family sharing, and enter the code.", &[("how", &how)]));
+                para(ui, tr("A shared list has its own code: they see only that list, never your other lists. The list is encrypted on your devices before it's sent, and the code is the key, so nobody else can read it, not even RustDo."));
+
+                step(ui, "2", tr("Sync your own devices"));
+                para(ui, tr("On your first device: Settings, Sync my devices, Turn on sync, and choose \"This is my first device\". RustDo shows a sync key."));
+                para(ui, tr("On each other device: Turn on sync, choose \"I already have a sync key\", and enter the key. Your lists, tasks, sticky notes and a few settings (theme, clock, sort order) then stay the same everywhere, within about 30 seconds. Each device keeps its own reminder pop-ups."));
+
+                step(ui, "3", tr("Your own RustDo Hub (optional)"));
+                para(ui, tr("Prefer to keep everything at home? Run a RustDo Hub on a PC, NAS or home server that's usually on, and choose \"My own RustDo Hub\" when sharing or turning on sync. One hub is enough for the whole family."));
                 ui.label(RichText::new(tr("On Windows")).strong());
                 para(ui, tr("Download RustDo-Hub-<version>-windows.exe from the RustDo releases page and run it. It shows the hub's address, e.g. http://192.168.1.20:7979. When Windows Firewall asks, allow it on Private networks."));
                 ui.hyperlink_to(tr("RustDo releases"), releases);
@@ -3224,23 +3309,12 @@ impl TodoApp {
                 ui.label(RichText::new(tr("On Linux without Docker")).strong());
                 para(ui, tr("Download RustDo-Hub-<version>-linux-x86_64 (or -linux-arm64 for a Raspberry Pi), rustdo-hub.service and install-linux.sh from the releases page into one folder, then run: sudo sh install-linux.sh. The hub then starts with the computer."));
 
-                step(ui, "2", tr("Sync your own devices"));
-                para(ui, tr("On your first device: Settings, Sync my devices, Turn on sync. Enter the hub's address and choose \"This is my first device\". RustDo shows a sync key."));
-                para(ui, tr("On each other device: Turn on sync, choose \"I already have a sync key\", and enter the same hub address and the key. Your lists, tasks, sticky notes and a few settings (theme, clock, sort order) then stay the same everywhere, within about 30 seconds."));
-                para(ui, tr("Each device keeps its own reminder pop-ups and where its sticky notes sit on screen. The web app needs the hub on an https:// address (see below)."));
-
-                step(ui, "3", tr("Share a list with family"));
-                let how = if is_touch(ui) { tr("Long-press") } else { tr("Right-click") };
-                para(ui, &trf("{how} the list in the menu, choose Share list, enter the hub's address (just the IP is fine, e.g. 192.168.1.20) and press Share. You get a code like K7QM-2XPD: send it to the people you're sharing with. They choose Join a shared list in Settings, under Family sharing, and enter the address and the code.", &[("how", &how)]));
-                para(ui, tr("A shared list uses its own code, separate from your sync key: they see only that list, never your other lists. Your other devices join it by themselves when sync is on."));
-
                 step(ui, "?", tr("Good to know"));
                 for item in [
                     tr("If the same task is changed in two places at the same time, the later change wins. Shared lists show a 👥 icon."),
-                    tr("Away from home or the hub is off? RustDo keeps working and catches up when it can reach the hub again."),
-                    tr("To sync away from home, use a VPN such as Tailscale, or put the hub behind an HTTPS reverse proxy on your own subdomain (e.g. https://todo.example.com) and enter that address instead. Don't open port 7979 on your router directly."),
-                    tr("Sync my devices and shared lists work everywhere, including the web app (with the hub on an https:// address)."),
-                    tr("Keep your sync key private, like a password: anyone with it who can reach your hub can see and change your tasks."),
+                    tr("Offline? RustDo keeps working and catches up when it's back online."),
+                    tr("Your own hub only answers at home. To use it away from home, use a VPN such as Tailscale, or put the hub behind an HTTPS reverse proxy on your own subdomain (e.g. https://todo.example.com). Don't open port 7979 on your router directly. In the web app, a hub needs an https:// address."),
+                    tr("Keep your sync key private, like a password: it's the key to all your tasks and notes."),
                 ] {
                     ui.horizontal_top(|ui| {
                         ui.label("•");
@@ -5833,8 +5907,16 @@ fn back_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
 /// A dialog that fits the screen. Wide screens: centred. Phones: near the top (below the
 /// status bar), so the on-screen keyboard doesn't cover its text fields. Long content
 /// (import summaries, pasted backups) scrolls inside the dialog's own ScrollArea.
-fn dialog_window<'a>(ctx: &egui::Context, title: impl Into<egui::WidgetText>, insets: [f32; 4]) -> egui::Window<'a> {
-    let window = egui::Window::new(title).collapsible(false).resizable(false);
+fn dialog_window<'a>(ctx: &egui::Context, title: impl Into<String>, insets: [f32; 4]) -> egui::Window<'a> {
+    // A window is never narrower than its title (it doesn't wrap): on a phone a long one
+    // would push the dialog off both sides of the screen, so it gets a smaller font.
+    let title: String = title.into();
+    let heading = ctx.style().text_styles.get(&egui::TextStyle::Heading).cloned().unwrap_or_else(|| FontId::proportional(20.0));
+    let wide = ctx.fonts(|f| f.layout_no_wrap(title.clone(), heading.clone(), Color32::WHITE).size().x);
+    // Room for the window's margins, the close button and a gap to the screen edges.
+    let room = ctx.screen_rect().width() - 84.0;
+    let size = if wide > room { (heading.size * room / wide).max(11.0) } else { heading.size };
+    let window = egui::Window::new(RichText::new(title).size(size)).collapsible(false).resizable(false);
     // The on-screen keyboard is up (Android): move the dialog to the top, into the space
     // above it. Only its position changes: making it scroll here (0.4.11) wrapped its
     // contents in a new scroll area, which egui treats as new widgets, so the selected

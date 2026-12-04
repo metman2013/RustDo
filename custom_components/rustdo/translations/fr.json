@@ -2,15 +2,15 @@
   "config": {
     "step": {
       "user": {
-        "title": "Se connecter à votre RustDo Hub",
+        "title": "Se connecter à RustDo",
         "description": "Les listes de RustDo deviennent ici des listes de tâches. Dans RustDo, ouvrez Paramètres › Synchronisation et partage, activez Synchroniser mes appareils si ce n'est pas déjà fait, puis copiez la clé de synchronisation.",
         "data": {
           "hub": "Adresse du hub",
           "key": "Clé de synchronisation"
         },
         "data_description": {
-          "hub": "L'adresse qu'utilise RustDo, par ex. 192.168.1.20:7979 ou https://todo.example.com",
-          "key": "par ex. ABCDE-FGHJK-MNPQR-STUVW"
+          "hub": "Partage RustDo (https://hub.rustdo.app), ou l'adresse de votre propre RustDo Hub, p. ex. 192.168.1.20:7979",
+          "key": "p. ex. K7QM-2XPD-ABCD-EFGH-JKMN-PQRS"
         }
       },
       "reauth_confirm": {
@@ -24,7 +24,7 @@
     },
     "error": {
       "bad_hub": "Cela ne ressemble pas à une adresse de hub.",
-      "bad_key": "Une clé de synchronisation compte 20 lettres et chiffres, comme ABCDE-FGHJK-MNPQR-STUVW.",
+      "bad_key": "Une clé de synchronisation a 24 lettres et chiffres (K7QM-2XPD-…), ou 20 pour une clé d'un RustDo Hub (ABCDE-FGHJK-…).",
       "unknown_key": "Le hub ne reconnaît pas cette clé. Vérifiez-la dans Paramètres › Synchronisation et partage de RustDo.",
       "cannot_connect": "Impossible de joindre le hub. Est-il démarré, et Home Assistant peut-il joindre cette adresse ?"
     },

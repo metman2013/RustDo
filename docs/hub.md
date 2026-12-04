@@ -3,8 +3,8 @@
 > **You don't need a hub to share a list.** Since RustDo 0.6, *Share list* uses
 > **RustDo sharing** by default: a free service at `hub.rustdo.app` that works anywhere
 > and can't read your lists (they're end-to-end encrypted on your devices). Run your own
-> hub if you'd rather keep everything at home, or for *Sync my devices*, which still
-> needs one. Choose **My own RustDo Hub** when sharing.
+> hub if you'd rather keep everything at home: choose **My own RustDo Hub** when sharing
+> or turning on *Sync my devices* (RustDo sharing covers that too since 0.6.1).
 
 RustDo Hub is a tiny program you run at home: on a PC, a NAS, a Raspberry Pi or any
 machine with Docker. RustDo apps on your network use it to keep **shared lists** in sync.

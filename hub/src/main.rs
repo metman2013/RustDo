@@ -126,10 +126,16 @@ fn handle(hub: &mut Hub, mut request: Request) {
             200,
             serde_json::json!({ "app": "rustdo-hub", "version": VERSION, "protocol": store::PROTOCOL, "accounts": true, "e2e": true }),
         ),
-        (Method::Post, "/api/account/new") => match hub.new_account() {
-            Ok(key) => json(200, serde_json::json!({ "key": key })),
-            Err(e) => error(500, &e),
-        },
+        (Method::Post, "/api/account/new") => {
+            // RustDo 0.6.1 sends the id it made from the sync key; older apps send nothing.
+            let id = read_json::<serde_json::Value>(&mut request)
+                .ok()
+                .and_then(|v| v.get("id").and_then(|i| i.as_str()).map(str::to_string));
+            match hub.new_account_with(id) {
+                Ok(made) => json(200, serde_json::json!({ "key": made.code, "id": made.id })),
+                Err(e) => error(400, &e),
+            }
+        }
         (Method::Post, "/api/account/sync") => match read_json::<AccountSyncRequest>(&mut request) {
             Ok(req) => match hub.account_sync(req) {
                 Ok(Some(resp)) => json(200, serde_json::to_value(resp).unwrap_or_default()),
