@@ -358,6 +358,26 @@ pub enum Job {
     Join { hub: String, code: String },
 }
 
+/// RustDo sharing: the free service run for RustDo (Cloudflare, see cloud/), which only
+/// takes encrypted lists.
+pub const SERVICE: &str = "https://hub.rustdo.app";
+
+/// RustDo sharing's address: [`SERVICE`], or on a computer `RUSTDO_SERVICE_URL` (for
+/// testing against a local copy, see cloud/README.md).
+pub fn service() -> String {
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    if let Ok(url) = std::env::var("RUSTDO_SERVICE_URL") {
+        return url.trim_end_matches('/').to_string();
+    }
+    SERVICE.to_string()
+}
+
+/// Whether a hub address is RustDo sharing.
+pub fn is_service(hub: &str) -> bool {
+    let hub = hub.trim_end_matches('/');
+    hub.eq_ignore_ascii_case(SERVICE) || hub.eq_ignore_ascii_case(&service())
+}
+
 /// Whether this build can talk to a hub: all of them. The web app needs the hub on an
 /// https:// address (a page served over HTTPS may not call a plain-HTTP address).
 pub const SUPPORTED: bool = true;

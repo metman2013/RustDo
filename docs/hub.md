@@ -1,5 +1,11 @@
 # RustDo Hub: share lists with family and friends
 
+> **You don't need a hub to share a list.** Since RustDo 0.6, *Share list* uses
+> **RustDo sharing** by default: a free service at `hub.rustdo.app` that works anywhere
+> and can't read your lists (they're end-to-end encrypted on your devices). Run your own
+> hub if you'd rather keep everything at home, or for *Sync my devices*, which still
+> needs one. Choose **My own RustDo Hub** when sharing.
+
 RustDo Hub is a tiny program you run at home: on a PC, a NAS, a Raspberry Pi or any
 machine with Docker. RustDo apps on your network use it to keep **shared lists** in sync.
 Groceries, chores, a holiday packing list: everyone sees the same list and changes show

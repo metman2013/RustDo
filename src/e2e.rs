@@ -26,9 +26,9 @@ use serde_json::Value;
 pub const SECRET_LEN: usize = 24;
 /// The same characters as the hub's codes: no 0/O, 1/I/L to mix up.
 const ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-/// Where a share link points; the secret goes after `#`, which browsers never send to a
-/// server.
-pub const LINK_PREFIX: &str = "https://rustdo.app/join#";
+/// Where a share link points: the web app, which opens "Join a shared list" with the code
+/// filled in. The secret goes after `#`, which browsers never send to a server.
+pub const LINK_PREFIX: &str = "https://rustdo.app/#join=";
 /// Marks a sealed item's contents, and which version of this scheme made them.
 const VERSION: u64 = 1;
 const SALT: &[u8] = b"rustdo-e2e-v1";
@@ -82,6 +82,7 @@ impl Secret {
     pub fn parse(input: &str) -> Option<Self> {
         let input = input.trim();
         let code = input.rsplit_once('#').map_or(input, |(_, after)| after);
+        let code = code.strip_prefix("join=").unwrap_or(code);
         let code: String = code.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_uppercase()).collect();
         (code.len() == SECRET_LEN && code.bytes().all(|b| ALPHABET.contains(&b))).then_some(Self(code))
     }
@@ -187,7 +188,7 @@ mod tests {
     fn codes_are_read_however_they_are_typed() {
         let s = secret();
         assert_eq!(s.display(), "K7QM-2XPD-ABCD-EFGH-JKMN-PQRS");
-        for typed in ["k7qm 2xpd abcd efgh jkmn pqrs", "K7QM2XPDABCDEFGHJKMNPQRS", "https://rustdo.app/join#K7QM-2XPD-ABCD-EFGH-JKMN-PQRS"] {
+        for typed in ["k7qm 2xpd abcd efgh jkmn pqrs", "K7QM2XPDABCDEFGHJKMNPQRS", "https://rustdo.app/#join=K7QM-2XPD-ABCD-EFGH-JKMN-PQRS"] {
             assert_eq!(Secret::parse(typed), Some(s.clone()), "{typed}");
         }
         // Old 8-character codes, typos and look-alike characters aren't secrets.

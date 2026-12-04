@@ -36,6 +36,8 @@ def parse_secret(text: str) -> str | None:
     text = text.strip()
     if "#" in text:
         text = text.rsplit("#", 1)[1]
+    if text.startswith("join="):
+        text = text[len("join="):]
     code = "".join(c for c in text if c.isascii() and c.isalnum()).upper()
     if len(code) == SECRET_LEN and all(c in ALPHABET for c in code):
         return code

@@ -4,6 +4,8 @@ way RustDo's own devices send them."""
 from datetime import date
 
 import json
+import secrets
+import uuid
 
 import aiohttp
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -143,11 +145,12 @@ async def test_encrypted_shared_list(hass: HomeAssistant, hub_url):
     from custom_components.rustdo import e2e
 
     key = await new_account(hub_url)
-    shared = "7c1f2b8e-0000-4000-8000-00000000c0de"
-    secret = "K7QM-2XPD-ABCD-EFGH-JKMN-PQRS"
+    shared = str(uuid.uuid4())
+    # A new secret each run: the hub may still have lists from earlier runs.
+    secret = "".join(secrets.choice(e2e.ALPHABET) for _ in range(24))
     k = e2e.key(e2e.parse_secret(secret))
     hub_id = e2e.list_id(e2e.parse_secret(secret))
-    task_id = "7c1f2b8e-0000-4000-8000-0000000000c1"
+    task_id = str(uuid.uuid4())
     async with aiohttp.ClientSession() as s:
         async with s.post(f"{hub_url}/api/share", json={"list_id": shared, "id": hub_id}) as r:
             assert (await r.json())["id"].lower() == hub_id
