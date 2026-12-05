@@ -380,9 +380,15 @@ fn paste_id(target: &str) -> eframe::egui::Id {
 /// Reads the clipboard for the field `target`; [`take_paste`] hands the text over (right
 /// away on Android, a moment later in the browser, which may first ask for permission).
 pub fn request_paste(ctx: &eframe::egui::Context, target: &'static str) {
+    request_paste_into(ctx, paste_id(target));
+}
+
+/// Reads the clipboard into the slot `key`: [`take_paste_from`] hands the text over.
+pub fn request_paste_into(ctx: &eframe::egui::Context, key: eframe::egui::Id) {
     #[cfg(target_os = "android")]
     if let Some(text) = android::clipboard_text() {
-        ctx.data_mut(|d| d.insert_temp(paste_id(target), text));
+        ctx.data_mut(|d| d.insert_temp(key, text));
+        ctx.request_repaint();
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -392,7 +398,7 @@ pub fn request_paste(ctx: &eframe::egui::Context, target: &'static str) {
             match wasm_bindgen_futures::JsFuture::from(promise).await {
                 Ok(v) => {
                     if let Some(text) = v.as_string() {
-                        ctx.data_mut(|d| d.insert_temp(paste_id(target), text));
+                        ctx.data_mut(|d| d.insert_temp(key, text));
                         ctx.request_repaint();
                     }
                 }
@@ -402,14 +408,22 @@ pub fn request_paste(ctx: &eframe::egui::Context, target: &'static str) {
     }
     #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
     match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
-        Ok(text) => ctx.data_mut(|d| d.insert_temp(paste_id(target), text)),
+        Ok(text) => {
+            ctx.data_mut(|d| d.insert_temp(key, text));
+            ctx.request_repaint();
+        }
         Err(e) => log::warn!(target: "rustdo", "couldn't read the clipboard: {e}"),
     }
 }
 
 /// Text pasted into the field `target`, once.
 pub fn take_paste(ctx: &eframe::egui::Context, target: &'static str) -> Option<String> {
-    ctx.data_mut(|d| d.remove_temp::<String>(paste_id(target)))
+    take_paste_from(ctx, paste_id(target))
+}
+
+/// Text read by [`request_paste_into`] for `key`, once.
+pub fn take_paste_from(ctx: &eframe::egui::Context, key: eframe::egui::Id) -> Option<String> {
+    ctx.data_mut(|d| d.remove_temp::<String>(key))
 }
 
 /// Folder for the app's data on Android (the app's private internal storage).

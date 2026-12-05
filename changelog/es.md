@@ -3,6 +3,15 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.6.4 - 2026-12-05
+
+### Novedades
+- Busca en tus notas rápidas: la página de notas rápidas tiene un cuadro de búsqueda (Ctrl+F allí). Encuentra notas por su texto, elementos de lista o sección, muestra solo esas (una al lado de otra en una pared ancha; tu orden vuelve al borrar la búsqueda) y también busca en el Archivo.
+- La búsqueda de la parte superior de la barra lateral ahora también encuentra notas rápidas: aparecen bajo las tareas, con la línea que coincide. Haz clic en una para abrirla en la página de notas rápidas.
+- Listas ancladas: arrastra una tarea hacia arriba o abajo en la tarjeta (en la pared o en el escritorio) para reordenar la lista. La lista pasa a «Mi orden», como al arrastrar en la lista de tareas.
+- Las notas y listas ancladas del escritorio pueden ser transparentes: ⚙ (o 🎨) › Transparencia deja ver el escritorio a través del papel, y el texto sigue opaco.
+- Clic derecho (o pulsación larga) en cualquier cuadro de texto: Cortar, Copiar, Pegar y Seleccionar todo.
+
 ## 0.6.3 - 2026-12-04
 
 ### Novedades

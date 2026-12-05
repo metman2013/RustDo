@@ -599,6 +599,12 @@ mod process {
     }
 
     impl eframe::App for Companion {
+        /// Clear behind the panels, so see-through sticky note windows really are.
+        #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+        fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+            [0.0; 4]
+        }
+
         fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
             while let Ok(cmd) = self.commands.try_recv() {
                 self.handle(ctx, cmd);
