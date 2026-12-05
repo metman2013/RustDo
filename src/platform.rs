@@ -236,6 +236,48 @@ mod android {
         .is_some()
     }
 
+    // ---------------------------------------------------------------- updates (Updater.java)
+
+    fn string_call(name: &str) -> String {
+        with_env(|env, activity| {
+            let s = env.call_method(activity, name, "()Ljava/lang/String;", &[])?.l()?;
+            if s.is_null() {
+                return Ok(String::new());
+            }
+            Ok(env.get_string(&jni::objects::JString::from(s))?.into())
+        })
+        .unwrap_or_default()
+    }
+
+    pub fn update_supported() -> bool {
+        with_env(|env, activity| env.call_method(activity, "updateSupported", "()Z", &[])?.z()).unwrap_or(false)
+    }
+
+    pub fn update_allowed() -> bool {
+        with_env(|env, activity| env.call_method(activity, "updateAllowed", "()Z", &[])?.z()).unwrap_or(false)
+    }
+
+    pub fn install_update(path: &std::path::Path, version: &str) -> bool {
+        with_env(|env, activity| {
+            let p = env.new_string(path.to_string_lossy())?;
+            let v = env.new_string(version)?;
+            env.call_method(activity, "installUpdate", "(Ljava/lang/String;Ljava/lang/String;)Z", &[JValue::Object(&p), JValue::Object(&v)])?.z()
+        })
+        .unwrap_or(false)
+    }
+
+    pub fn set_pending_update(path: &std::path::Path, version: &str) {
+        with_env(|env, activity| {
+            let p = env.new_string(path.to_string_lossy())?;
+            let v = env.new_string(version)?;
+            env.call_method(activity, "setPendingUpdate", "(Ljava/lang/String;Ljava/lang/String;)V", &[JValue::Object(&p), JValue::Object(&v)]).map(|_| ())
+        });
+    }
+
+    pub fn take_update_error() -> String {
+        string_call("takeUpdateError")
+    }
+
     /// The link RustDo was opened with (App Links: rustdo.app/join and /sync), once.
     pub fn take_link() -> Option<String> {
         with_env(|env, activity| {
@@ -424,6 +466,64 @@ pub fn take_paste(ctx: &eframe::egui::Context, target: &'static str) -> Option<S
 /// Text read by [`request_paste_into`] for `key`, once.
 pub fn take_paste_from(ctx: &eframe::egui::Context, key: eframe::egui::Id) -> Option<String> {
     ctx.data_mut(|d| d.remove_temp::<String>(key))
+}
+
+/// Updating the Android app from GitHub (the APK only; Google Play updates its own build).
+/// Elsewhere these say "not here".
+pub mod self_update {
+    use std::path::Path;
+
+    /// Whether this build can install its own updates.
+    pub fn supported() -> bool {
+        #[cfg(target_os = "android")]
+        return super::android::update_supported();
+        #[cfg(not(target_os = "android"))]
+        false
+    }
+
+    /// Whether Android lets RustDo install apps ("Install unknown apps").
+    pub fn allowed() -> bool {
+        #[cfg(target_os = "android")]
+        return super::android::update_allowed();
+        #[cfg(not(target_os = "android"))]
+        false
+    }
+
+    /// Opens Android's "Install unknown apps" page for RustDo.
+    pub fn open_settings() {
+        #[cfg(target_os = "android")]
+        super::android::call_void("openUpdateSettings");
+    }
+
+    /// Installs the downloaded APK now (RustDo closes when Android puts it in).
+    pub fn install(path: &Path, version: &str) -> bool {
+        #[cfg(target_os = "android")]
+        return super::android::install_update(path, version);
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = (path, version);
+            false
+        }
+    }
+
+    /// Installs the downloaded APK when you leave RustDo.
+    pub fn install_when_left(path: &Path, version: &str) {
+        #[cfg(target_os = "android")]
+        super::android::set_pending_update(path, version);
+        #[cfg(not(target_os = "android"))]
+        let _ = (path, version);
+    }
+
+    /// Why the last update didn't install, once.
+    pub fn take_error() -> Option<String> {
+        #[cfg(target_os = "android")]
+        {
+            let e = super::android::take_update_error();
+            return (!e.is_empty()).then_some(e);
+        }
+        #[cfg(not(target_os = "android"))]
+        None
+    }
 }
 
 /// Folder for the app's data on Android (the app's private internal storage).

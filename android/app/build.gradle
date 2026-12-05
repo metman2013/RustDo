@@ -30,6 +30,15 @@ android {
         }
     }
 
+    // Two builds of the same app: "github" (the APK on GitHub, which updates itself from
+    // RustDo's releases) and "play" (the App Bundle for Google Play, which Play updates;
+    // no permission to install apps).
+    flavorDimensions "source"
+    productFlavors {
+        github { dimension "source" }
+        play { dimension "source" }
+    }
+
     buildTypes {
         release {
             minifyEnabled false

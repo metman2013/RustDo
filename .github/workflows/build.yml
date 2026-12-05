@@ -409,7 +409,8 @@ jobs:
         working-directory: android
         run: |
           set -o pipefail
-          gradle --no-daemon assembleRelease bundleRelease 2>&1 | tee -a "$RUNNER_TEMP/apk.log"
+          # The APK on GitHub updates itself; the App Bundle is the Google Play build.
+          gradle --no-daemon assembleGithubRelease bundlePlayRelease 2>&1 | tee -a "$RUNNER_TEMP/apk.log"
       - name: Report Android build errors
         # Job logs need a GitHub sign-in to read; annotations are visible to everyone.
         if: failure()
@@ -420,8 +421,8 @@ jobs:
         # Never ship an unsigned APK: Android refuses to install it.
         run: |
           V=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
-          APK=android/app/build/outputs/apk/release/app-release.apk
-          AAB=android/app/build/outputs/bundle/release/app-release.aab
+          APK=android/app/build/outputs/apk/github/release/app-github-release.apk
+          AAB=android/app/build/outputs/bundle/playRelease/app-play-release.aab
           for f in "$APK" "$AAB"; do
             if [ ! -f "$f" ]; then echo "::error::$f was not produced"; find android/app/build/outputs -type f; exit 1; fi
           done

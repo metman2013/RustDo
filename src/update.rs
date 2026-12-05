@@ -20,6 +20,8 @@ pub struct Release {
     /// Windows installer (desktop) or APK (Android) for this release, if attached.
     pub download_url: Option<String>,
     pub download_name: Option<String>,
+    /// The download's SHA-256 (hex), when GitHub lists it ("digest": "sha256:…").
+    pub sha256: Option<String>,
 }
 
 #[derive(Debug)]
@@ -92,6 +94,12 @@ pub fn parse_release(json: &str) -> Result<Release, String> {
             .and_then(|u| u.as_str())
             .map(str::to_string),
         download_name: asset.and_then(|a| a.get("name")).and_then(|n| n.as_str()).map(str::to_string),
+        sha256: asset
+            .and_then(|a| a.get("digest"))
+            .and_then(|d| d.as_str())
+            .and_then(|d| d.strip_prefix("sha256:"))
+            .filter(|h| h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit()))
+            .map(str::to_lowercase),
     })
 }
 
@@ -142,19 +150,53 @@ pub fn check_in_background(_ctx: eframe::egui::Context) -> Receiver<CheckResult>
     rx
 }
 
-/// Desktop: downloads the installer to the temp folder and returns its path.
-#[cfg(all(windows, feature = "updates"))]
-pub fn download_installer(url: &str, name: &str) -> Result<std::path::PathBuf, String> {
+/// Downloads the installer (Windows: to the temp folder) or the APK (Android: to RustDo's
+/// own files, replacing an older one) and returns its path. When GitHub lists the file's
+/// SHA-256, a download that doesn't match is thrown away.
+#[cfg(all(any(windows, target_os = "android"), feature = "updates"))]
+pub fn download_installer(url: &str, name: &str, sha256: Option<&str>) -> Result<std::path::PathBuf, String> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Write};
     // Only accept files from this project's GitHub releases.
     let allowed = format!("https://github.com/{REPO}/releases/download/");
     if !url.starts_with(&allowed) {
         return Err("unexpected download location".into());
     }
     let safe_name: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || "-_.".contains(*c)).collect();
-    let path = std::env::temp_dir().join(if safe_name.is_empty() { "RustDo-setup.exe".into() } else { safe_name });
+    #[cfg(target_os = "android")]
+    let dir = {
+        let dir = crate::platform::android_data_dir().ok_or("no app folder")?.join("updates");
+        // Only the newest download is kept.
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        dir
+    };
+    #[cfg(not(target_os = "android"))]
+    let dir = std::env::temp_dir();
+    let fallback = if cfg!(target_os = "android") { "RustDo.apk" } else { "RustDo-setup.exe" };
+    let path = dir.join(if safe_name.is_empty() { fallback.into() } else { safe_name });
     let resp = agent().get(url).call().map_err(|e| e.to_string())?;
+    let mut reader = resp.into_reader();
     let mut file = std::fs::File::create(&path).map_err(|e| e.to_string())?;
-    std::io::copy(&mut resp.into_reader(), &mut file).map_err(|e| e.to_string())?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+    }
+    file.flush().map_err(|e| e.to_string())?;
+    drop(file);
+    if let Some(expected) = sha256 {
+        let got: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        if got != expected {
+            let _ = std::fs::remove_file(&path);
+            return Err("the download was damaged (its checksum doesn't match); try again later".into());
+        }
+    }
     Ok(path)
 }
 
@@ -179,8 +221,22 @@ mod tests {
                       {"name":"RustDo-0.3.0-setup.exe","browser_download_url":"https://github.com/metman2013/RustDo/releases/download/v0.3.0/RustDo-0.3.0-setup.exe"}]}"#;
         let r = parse_release(json).unwrap();
         assert_eq!(r.version, "0.3.0");
+        assert_eq!(r.sha256, None);
         if cfg!(windows) {
             assert_eq!(r.download_name.as_deref(), Some("RustDo-0.3.0-setup.exe"));
         }
+    }
+
+    #[test]
+    fn reads_the_downloads_checksum() {
+        let json = r#"{"tag_name":"v0.7.0","assets":[
+            {"name":"RustDo-0.7.0.apk","digest":"sha256:ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef0123456789","browser_download_url":"https://github.com/metman2013/RustDo/releases/download/v0.7.0/RustDo-0.7.0.apk"},
+            {"name":"RustDo-0.7.0-setup.exe","digest":"sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789","browser_download_url":"https://github.com/metman2013/RustDo/releases/download/v0.7.0/RustDo-0.7.0-setup.exe"}]}"#;
+        let r = parse_release(json).unwrap();
+        if cfg!(any(windows, target_os = "android")) {
+            assert_eq!(r.sha256.as_deref(), Some("abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"));
+        }
+        let bad = json.replace("sha256:ABCDEF", "md5:ABCDEF").replace("sha256:abcdef", "md5:abcdef");
+        assert_eq!(parse_release(&bad).unwrap().sha256, None);
     }
 }

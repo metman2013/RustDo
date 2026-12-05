@@ -1,7 +1,7 @@
 // Helpers and limits for the sharing service (index.js), kept apart so tests can load them
 // (a Worker's main module may only export its handler and Durable Object classes).
 
-export const VERSION = "0.6.4";
+export const VERSION = "0.6.5";
 export const PROTOCOL = 1;
 
 // Limits, so the service can't be used as free storage. RustDo itself stays far below.

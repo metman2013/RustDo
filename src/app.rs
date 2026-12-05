@@ -220,6 +220,14 @@ pub struct TodoApp {
     install_now: bool,
     /// A downloaded installer waiting to run.
     ready_installer: Option<std::path::PathBuf>,
+    /// Android: the update is being downloaded on its own, to go in when you leave RustDo.
+    android_auto: bool,
+    /// Android: waiting for you to allow RustDo to install apps (then it installs).
+    awaiting_install_permission: bool,
+    /// Android: the "Allow RustDo to install updates" explanation is open.
+    install_permission_help: bool,
+    /// Android: the last update's outcome has been looked at this session.
+    update_error_checked: bool,
     /// The upcoming reminders last handed to the OS (None = not yet this session).
     /// The reminder helper has been started (or stopped) for the current setting.
     helper_handled: bool,
@@ -417,6 +425,10 @@ impl TodoApp {
             auto_installing: false,
             install_now: false,
             ready_installer: None,
+            android_auto: false,
+            awaiting_install_permission: false,
+            install_permission_help: false,
+            update_error_checked: false,
             helper_handled: false,
             pending_restore: None,
             pending_notes_restore: None,
@@ -961,6 +973,11 @@ impl TodoApp {
         cfg!(all(windows, feature = "updates")) && self.store.settings.auto_update && update::is_installed_copy()
     }
 
+    /// Android: whether this build updates itself from GitHub (the APK, not Google Play's).
+    fn android_updates(&self) -> bool {
+        cfg!(all(target_os = "android", feature = "updates")) && platform::self_update::supported()
+    }
+
     /// Starts an update check: at launch when auto-update is on (Windows), otherwise at
     /// most once a day (desktop and Android; the web app updates itself).
     fn maybe_check_updates(&mut self, ctx: &egui::Context, now: NaiveDateTime) {
@@ -1009,7 +1026,16 @@ impl TodoApp {
                                 &[("version", &version)],
                             ));
                         }
+                        let android_auto = self.android_updates()
+                            && self.store.settings.auto_update
+                            && release.download_url.is_some()
+                            && !failed_before;
                         self.update_available = Some(release);
+                        if android_auto {
+                            // Downloaded now, installed when you leave RustDo.
+                            self.android_auto = true;
+                            self.start_download(ctx);
+                        }
                         if auto {
                             self.auto_installing = true;
                             self.install_update(ctx);
@@ -1029,6 +1055,11 @@ impl TodoApp {
                 self.install_rx = None;
                 match result {
                     Ok(installer) => {
+                        if self.android_auto && !self.install_now {
+                            if let Some(r) = &self.update_available {
+                                platform::self_update::install_when_left(&installer, &r.version);
+                            }
+                        }
                         self.ready_installer = Some(installer);
                         // An automatic update that took too long to download becomes a
                         // "Restart to update" banner instead of restarting out of the blue.
@@ -1039,10 +1070,28 @@ impl TodoApp {
                     }
                     Err(e) => {
                         self.auto_installing = false;
+                        self.android_auto = false;
+                        self.install_now = false;
                         self.notify(trf("Couldn't download the update: {e}", &[("e", &e)]));
                     }
                 }
             }
+        }
+        // Android: the last update didn't go in (Android said why), and coming back from
+        // "Install unknown apps" with it allowed.
+        if !ctx.input(|i| i.focused) {
+            // Checked again when you come back (an install can fail while you're away).
+            self.update_error_checked = false;
+        } else if cfg!(target_os = "android") && !self.update_error_checked {
+            self.update_error_checked = true;
+            if let Some(e) = platform::self_update::take_error() {
+                self.notify(trf("The update didn't install: {e}", &[("e", &e)]));
+            }
+        }
+        if self.awaiting_install_permission && ctx.input(|i| i.focused) && platform::self_update::allowed() {
+            self.awaiting_install_permission = false;
+            self.install_permission_help = false;
+            self.install_now = true;
         }
         // Manual "Update & restart": install now. Automatic: wait until you're not typing.
         if self.ready_installer.is_some() && !self.auto_installing_waiting(ctx) && (self.auto_installing || self.install_now) {
@@ -1066,8 +1115,33 @@ impl TodoApp {
                 || self.share_dialog.is_some())
     }
 
+    /// Android: hands the downloaded APK to Android, which closes RustDo to put it in
+    /// (asking first the first time). Without permission to install apps, explains that.
+    fn install_apk(&mut self) {
+        let Some(apk) = self.ready_installer.clone() else { return };
+        self.install_now = false;
+        let version = self.update_available.as_ref().map(|r| r.version.clone()).unwrap_or_default();
+        if !platform::self_update::allowed() {
+            self.install_permission_help = true;
+            return;
+        }
+        self.persist();
+        if platform::self_update::install(&apk, &version) {
+            self.store.settings.update_attempt = Some(version);
+            self.dirty = true;
+            self.notify(tr("Installing the update… RustDo closes for a moment, then it's updated."));
+        } else {
+            let e = platform::self_update::take_error().unwrap_or_else(|| tr("Android refused it").to_string());
+            self.notify(trf("The update didn't install: {e}", &[("e", &e)]));
+        }
+    }
+
     /// Runs the downloaded installer silently (no wizard; it reopens RustDo when done).
     fn launch_installer(&mut self, ctx: &egui::Context) {
+        if cfg!(target_os = "android") {
+            self.install_apk();
+            return;
+        }
         let Some(installer) = self.ready_installer.take() else { return };
         self.install_now = false;
         // Test hook (debug builds only): stop right before installing.
@@ -1116,22 +1190,67 @@ impl TodoApp {
         if !self.auto_installing {
             self.install_now = true;
         }
+        if self.install_rx.is_some() {
+            return;
+        }
         let Some(release) = self.update_available.clone() else { return };
-        #[cfg(all(windows, feature = "updates"))]
-        if let (Some(url), Some(name)) = (release.download_url.clone(), release.download_name.clone()) {
-            let (tx, rx) = std::sync::mpsc::channel();
-            let ctx2 = ctx.clone();
-            std::thread::spawn(move || {
-                let _ = tx.send(update::download_installer(&url, &name));
-                ctx2.request_repaint();
-            });
-            self.install_rx = Some(rx);
+        if (cfg!(windows) || self.android_updates()) && self.start_download(ctx) {
             self.notify(tr("Downloading the update…"));
             return;
         }
         // Android (APK) and anything without an installer: open the download in the browser.
         let url = release.download_url.unwrap_or(release.notes_url);
         ctx.open_url(egui::OpenUrl::new_tab(url));
+    }
+
+    /// Downloads the update's installer or APK in the background. False where there's
+    /// nothing to download (or this build can't).
+    fn start_download(&mut self, ctx: &egui::Context) -> bool {
+        #[cfg(all(any(windows, target_os = "android"), feature = "updates"))]
+        if let Some(release) = &self.update_available {
+            if let (Some(url), Some(name)) = (release.download_url.clone(), release.download_name.clone()) {
+                let sha256 = release.sha256.clone();
+                let (tx, rx) = std::sync::mpsc::channel();
+                let ctx2 = ctx.clone();
+                std::thread::spawn(move || {
+                    let _ = tx.send(update::download_installer(&url, &name, sha256.as_deref()));
+                    ctx2.request_repaint();
+                });
+                self.install_rx = Some(rx);
+                return true;
+            }
+        }
+        let _ = ctx;
+        false
+    }
+
+    /// Android: "Allow RustDo to install updates", shown when Android doesn't let it yet.
+    fn install_permission_dialog(&mut self, ctx: &egui::Context) {
+        if !self.install_permission_help {
+            return;
+        }
+        let mut open = true;
+        let mut close = false;
+        dialog_window(ctx, tr("Allow RustDo to install updates"), self.insets).open(&mut open).show(ctx, |ui| {
+            ui.set_width(dialog_width(ui, 380.0));
+            ui.add(egui::Label::new(tr("Android asks you once to let RustDo install apps, so it can put in its own updates from GitHub (only RustDo's, signed like this one; Android checks).")).wrap());
+            ui.add_space(4.0);
+            ui.add(egui::Label::new(RichText::new(tr("In the page that opens, turn on “Allow from this source”, then come back: the update installs.")).weak()).wrap());
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.add(egui::Button::new(RichText::new(tr("Open Android settings")).color(Color32::WHITE)).fill(ACCENT)).clicked() {
+                    platform::self_update::open_settings();
+                    self.awaiting_install_permission = true;
+                }
+                if ui.button(tr("Cancel")).clicked() {
+                    close = true;
+                }
+            });
+        });
+        if !open || close {
+            self.install_permission_help = false;
+            self.awaiting_install_permission = false;
+        }
     }
 
     /// Web app: "RustDo is also an app", with the Microsoft Store, Android and Linux (the
@@ -1260,7 +1379,12 @@ impl TodoApp {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(trf("RustDo {version} is available.", &[("version", &release.version)])).strong());
                     let busy = self.install_rx.is_some() || (self.auto_installing && self.ready_installer.is_some());
-                    let label = if self.auto_installing && self.ready_installer.is_some() {
+                    let android = cfg!(target_os = "android") && self.android_updates();
+                    let label = if android && busy {
+                        tr("Downloading…")
+                    } else if android {
+                        tr("Install now")
+                    } else if self.auto_installing && self.ready_installer.is_some() {
                         tr("Updating when you finish typing…")
                     } else if busy {
                         tr("Downloading…")
@@ -1276,6 +1400,9 @@ impl TodoApp {
                         .clicked()
                     {
                         install = true;
+                    }
+                    if android && self.android_auto && self.ready_installer.is_some() {
+                        ui.label(RichText::new(tr("Or it installs when you leave RustDo.")).weak());
                     }
                     ui.hyperlink_to(tr("What's new"), &release.notes_url);
                     if ui.button(tr("Later")).clicked() {
@@ -1499,6 +1626,23 @@ impl TodoApp {
                     tr("Only for the installed version (this is the portable exe).")
                 };
                 ui.label(RichText::new(note).weak().small());
+            }
+            if cfg!(target_os = "android") && self.android_updates() {
+                let r = ui.add_enabled(
+                    self.store.settings.check_updates,
+                    egui::Checkbox::new(&mut self.store.settings.auto_update, tr("Install updates automatically")),
+                );
+                if r.changed() {
+                    self.dirty = true;
+                }
+                ui.label(
+                    RichText::new(tr("Downloads new versions from GitHub and installs them when you leave RustDo. Android asks once to allow RustDo to install apps."))
+                        .weak()
+                        .small(),
+                );
+                if !platform::self_update::allowed() && ui.button(tr("Allow installing updates…")).clicked() {
+                    self.install_permission_help = true;
+                }
             }
             ui.label(
                 RichText::new(tr("Asks GitHub for the latest version. No task data is sent."))
@@ -6118,6 +6262,7 @@ impl eframe::App for TodoApp {
         self.restore_dialog(ctx);
         self.whats_new_dialog(ctx);
         self.get_apps_dialog(ctx);
+        self.install_permission_dialog(ctx);
         self.keep_help_dialog(ctx);
         self.ms_notes_help_dialog(ctx);
         self.hub_guide_dialog(ctx);

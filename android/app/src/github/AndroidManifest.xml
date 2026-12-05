@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The APK on GitHub updates itself from RustDo's GitHub releases (Updater.java). The
+     Google Play build ("play") leaves this out: Play installs its updates. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+</manifest>

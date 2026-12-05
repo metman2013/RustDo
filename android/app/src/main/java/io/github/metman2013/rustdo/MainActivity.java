@@ -93,6 +93,16 @@ public class MainActivity extends NativeActivity {
     }
 
     @Override
+    protected void onStop() {
+        super.onStop();
+        // Left RustDo (not just for the photo or file picker): an automatic update that's
+        // downloaded goes in now, since installing closes the app.
+        if (pickState != 0 && fileState != 0 && !isChangingConfigurations()) {
+            Updater.installPending(getApplicationContext());
+        }
+    }
+
+    @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         Log.i(TAG, "window focus: " + hasFocus);
         super.onWindowFocusChanged(hasFocus);
@@ -112,6 +122,39 @@ public class MainActivity extends NativeActivity {
         String l = link;
         link = null;
         return l;
+    }
+
+    // ------------------------------------------------------------------ updates (see Updater)
+
+    /** Whether this build can update itself (the APK from GitHub, not Google Play's). */
+    public boolean updateSupported() {
+        return Updater.supported(this);
+    }
+
+    /** Whether you've let RustDo install apps (Android's "Install unknown apps"). */
+    public boolean updateAllowed() {
+        return Updater.allowed(this);
+    }
+
+    /** Opens Android's "Install unknown apps" page for RustDo. */
+    public void openUpdateSettings() {
+        runOnUiThread(() -> Updater.openSettings(this));
+    }
+
+    /** Installs the downloaded update now ("Install update" was tapped). */
+    public boolean installUpdate(String path, String version) {
+        Updater.clearPending(this);
+        return Updater.install(getApplicationContext(), path, version);
+    }
+
+    /** Automatic updates: install this one when you leave RustDo. */
+    public void setPendingUpdate(String path, String version) {
+        Updater.setPending(this, path, version);
+    }
+
+    /** Why the last update didn't go in, once ("" if it did, or there was none). */
+    public String takeUpdateError() {
+        return Updater.takeError(this);
     }
 
     /** The Rust app saved tasks.json. (Off the app's thread: it shouldn't wait for this.) */

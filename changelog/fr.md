@@ -3,6 +3,13 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.6.5 - 2026-12-05
+
+### Nouveau
+- Android : RustDo peut maintenant se mettre à jour tout seul (l'APK de GitHub). Quand une nouvelle version sort, il la télécharge et l'installe quand vous quittez l'application, pour qu'elle soit à jour la prochaine fois que vous l'ouvrez. Ou touchez Installer maintenant dans le bandeau.
+- La première fois, Android vous demande d'autoriser RustDo à installer des applications, et une fois de confirmer la mise à jour. Ensuite (Android 12 et plus), les mises à jour s'installent sans rien demander. Désactivez-le dans Paramètres › À propos › Installer les mises à jour automatiquement.
+- Chaque téléchargement est vérifié avec la somme de contrôle publiée par GitHub, et Android ne l'accepte que s'il est signé comme votre application. La version Google Play ne le fait pas : Google Play la met à jour.
+
 ## 0.6.4 - 2026-12-05
 
 ### Nouveautés
