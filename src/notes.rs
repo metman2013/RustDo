@@ -119,6 +119,20 @@ pub struct StickyNote {
     /// Desktop: the window is folded up to its title bar (per device, not synced).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub collapsed: bool,
+    /// Desktop: how solid its window's paper is, in percent (100 = not see-through).
+    #[serde(default = "full_opacity", skip_serializing_if = "is_full_opacity")]
+    pub opacity: u8,
+}
+
+/// The least a window's paper may be (below this the note is hard to find and read).
+pub const MIN_OPACITY: u8 = 30;
+
+fn full_opacity() -> u8 {
+    100
+}
+
+fn is_full_opacity(o: &u8) -> bool {
+    *o >= 100
 }
 
 /// Checklist lines are ordinary text starting with these, so older versions (and other
@@ -177,6 +191,7 @@ impl StickyNote {
             list: None,
             show_done: false,
             collapsed: false,
+            opacity: 100,
         }
     }
 

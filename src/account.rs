@@ -32,7 +32,7 @@ use uuid::Uuid;
 /// Task fields that stay on each device.
 const DEVICE_TASK_FIELDS: [&str; 1] = ["reminder_fired"];
 /// Sticky note fields that stay on each device.
-const DEVICE_NOTE_FIELDS: [&str; 5] = ["pos", "window_pos", "open", "on_top", "collapsed"];
+const DEVICE_NOTE_FIELDS: [&str; 6] = ["pos", "window_pos", "open", "on_top", "collapsed", "opacity"];
 /// Settings that sync (the rest, like backups and the background companion, are per device).
 const SYNCED_SETTINGS: [&str; 6] = ["sort", "theme", "clock_24h", "background", "background_dim", "list_backgrounds"];
 const SETTINGS_ID: &str = "settings";

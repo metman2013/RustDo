@@ -8,6 +8,9 @@ traduites. Les versions absentes ici s'affichent en anglais.
 ### Nouveautés
 - Cherchez dans vos pense-bêtes : la page des pense-bêtes a un champ de recherche (Ctrl+F sur cette page). Il trouve les notes par leur texte, les éléments de liste ou la section, n'affiche que celles-là (côte à côte sur un mur large ; votre disposition revient quand vous effacez la recherche) et cherche aussi dans les Archives.
 - La recherche en haut de la barre latérale trouve maintenant aussi les pense-bêtes : les notes correspondantes s'affichent sous les tâches, avec la ligne trouvée. Cliquez sur l'une d'elles pour l'ouvrir sur la page des pense-bêtes.
+- Listes épinglées : faites glisser une tâche vers le haut ou le bas sur la carte (sur le mur ou sur le bureau) pour réordonner la liste. La liste passe à « Mon ordre », comme en faisant glisser dans la liste des tâches.
+- Les notes et listes épinglées sur le bureau peuvent être transparentes : ⚙ (ou 🎨) › Transparence laisse voir le bureau à travers le papier, le texte reste opaque.
+- Clic droit (ou appui long) sur n'importe quel champ de texte : Couper, Copier, Coller et Tout sélectionner.
 
 ## 0.6.3 - 2026-12-04
 

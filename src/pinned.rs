@@ -53,6 +53,16 @@ impl CardList {
                 }
             }
             CardAction::ReminderFired(_) => {}
+            CardAction::Move(_, id, to) => {
+                let open: Vec<usize> = (0..self.tasks.len()).filter(|i| !self.tasks[*i].done).collect();
+                if let Some(from) = self.tasks.iter().position(|t| t.id == *id && !t.done) {
+                    let task = self.tasks.remove(from);
+                    // `to` counts open tasks without the moved one.
+                    let rest: Vec<usize> = open.into_iter().filter(|i| *i != from).map(|i| if i > from { i - 1 } else { i }).collect();
+                    let at = rest.get(*to).copied().unwrap_or_else(|| rest.last().map_or(0, |i| i + 1));
+                    self.tasks.insert(at, task);
+                }
+            }
             CardAction::Add(_, title) => self.tasks.insert(
                 0,
                 CardTask { id: Uuid::new_v4(), title: title.clone(), done: false, important: false, due: None, overdue: false },
@@ -70,6 +80,9 @@ pub enum CardAction {
     Add(Uuid, String),
     /// Android: the reminder was shown as a notification while RustDo was in the background.
     ReminderFired(Uuid),
+    /// A task dragged to place `to` among the list's open tasks (counted without it):
+    /// the list switches to "My order", like dragging in the task list.
+    Move(Uuid, Uuid, usize),
 }
 
 /// The note fallback text: older RustDo versions show a pinned list as this plain note.
@@ -104,8 +117,7 @@ pub fn cards_from_store(store: &Store, lists: impl IntoIterator<Item = Uuid>, to
         if out.contains_key(&list) || !store.lists.iter().any(|l| l.id == list) {
             continue;
         }
-        let mut open: Vec<&crate::model::Task> = store.tasks.iter().filter(|t| t.list_id == list && !t.done).collect();
-        sort_tasks(&mut open, store.settings.sort);
+        let open = open_tasks(store, list);
         let mut done: Vec<&crate::model::Task> = store.tasks.iter().filter(|t| t.list_id == list && t.done).collect();
         done.sort_by_key(|t| std::cmp::Reverse(t.completed_at));
         let card = |t: &crate::model::Task| CardTask {
@@ -127,6 +139,13 @@ pub fn cards_from_store(store: &Store, lists: impl IntoIterator<Item = Uuid>, to
         );
     }
     out
+}
+
+/// A list's open tasks in the order a card shows them.
+fn open_tasks(store: &Store, list: Uuid) -> Vec<&crate::model::Task> {
+    let mut open: Vec<&crate::model::Task> = store.tasks.iter().filter(|t| t.list_id == list && !t.done).collect();
+    sort_tasks(&mut open, store.settings.sort);
+    open
 }
 
 /// Carries out card actions on the tasks. Returns whether anything changed.
@@ -151,6 +170,11 @@ pub fn apply(store: &mut Store, actions: &[CardAction], now: NaiveDateTime) -> b
                     t.reminder_fired = true;
                     changed = true;
                 }
+            }
+            CardAction::Move(list, id, to) => {
+                let shown: Vec<Uuid> = open_tasks(store, *list).iter().map(|t| t.id).collect();
+                // `move_task` counts places without the moved task too.
+                changed |= store.move_task(&shown, *id, *to);
             }
             CardAction::Add(list, title) => {
                 if store.lists.iter().any(|l| l.id == *list) && store.add_task(title, View::List(*list), now).is_some() {
@@ -242,6 +266,27 @@ mod tests {
         assert!(store.task(milk).unwrap().important);
         assert!(!store.tasks.iter().any(|t| t.title == "Nowhere"));
         assert!(!apply(&mut store, &actions[..2], now()), "already done");
+    }
+
+    #[test]
+    fn dragging_on_a_card_reorders_the_list() {
+        let mut store = Store::new();
+        let list = store.add_list("Chores").unwrap();
+        let a = store.add_task("A", View::List(list), now()).unwrap();
+        store.add_task("B", View::List(list), now());
+        store.add_task("C", View::List(list), now());
+        let titles = |store: &Store| cards_from_store(store, [list], now().date())[&list].tasks.iter().map(|t| t.title.clone()).collect::<Vec<_>>();
+        let before = titles(&store);
+        // The first task shown goes to the end.
+        let first = cards_from_store(&store, [list], now().date())[&list].tasks[0].id;
+        let mut card = cards_from_store(&store, [list], now().date()).remove(&list).unwrap();
+        card.preview(&CardAction::Move(list, first, 2));
+        assert!(apply(&mut store, &[CardAction::Move(list, first, 2)], now()));
+        let after = titles(&store);
+        assert_eq!(after, [before[1].clone(), before[2].clone(), before[0].clone()]);
+        assert_eq!(card.tasks.iter().map(|t| t.title.clone()).collect::<Vec<_>>(), after, "the preview matches");
+        assert_eq!(store.settings.sort, crate::model::SortMode::Manual);
+        let _ = a;
     }
 
     #[test]

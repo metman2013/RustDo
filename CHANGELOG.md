@@ -15,6 +15,9 @@ Each release needs its entry in all three (a test checks the current version).
 ### New
 - Search your sticky notes: the Sticky notes page has a search box (Ctrl+F there). It finds notes by their text, checklist items or section, shows just those (side by side on a wide wall; your arrangement comes back when you clear the search), and also looks in the Archive.
 - The search at the top of the sidebar now finds sticky notes too: matching notes are listed under the tasks, with the line that matched. Click one to open it on the Sticky notes page.
+- Pinned lists: drag a task up or down on the card (on the wall or on your desktop) to reorder the list. The list switches to "My order", like dragging in the task list.
+- Notes and pinned lists on your desktop can be see-through: ⚙ (or 🎨) › See-through lets your desktop show through the paper, while the text stays solid.
+- Right-click (or long-press) any text box for Cut, Copy, Paste and Select all.
 
 ## 0.6.3 - 2026-12-04
 

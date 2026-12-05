@@ -8,6 +8,9 @@
 ### Neu
 - Haftnotizen durchsuchen: Die Seite „Haftnotizen“ hat ein Suchfeld (dort Strg+F). Es findet Notizen nach Text, Checklisten-Einträgen oder Bereich, zeigt nur diese (auf einer breiten Wand nebeneinander; deine Anordnung kommt zurück, wenn du die Suche leerst) und sucht auch im Archiv.
 - Die Suche oben in der Seitenleiste findet jetzt auch Haftnotizen: Passende Notizen stehen unter den Aufgaben, mit der passenden Zeile. Ein Klick öffnet sie auf der Seite „Haftnotizen“.
+- Angeheftete Listen: Zieh eine Aufgabe auf der Karte (an der Wand oder auf dem Desktop) nach oben oder unten, um die Liste neu zu ordnen. Die Liste wechselt zu „Meine Reihenfolge“, wie beim Ziehen in der Aufgabenliste.
+- Notizen und angeheftete Listen auf dem Desktop können durchsichtig sein: ⚙ (oder 🎨) › Durchsichtig lässt den Desktop durch das Papier scheinen, der Text bleibt deckend.
+- Rechtsklick (oder langes Drücken) auf jedes Textfeld: Ausschneiden, Kopieren, Einfügen und Alles auswählen.
 
 ## 0.6.3 - 2026-12-04
 

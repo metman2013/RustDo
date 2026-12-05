@@ -4051,7 +4051,8 @@ impl TodoApp {
                     ui.set_max_width(dialog_width(ui, 420.0));
                     ui.label(tr("Paste the backup text you saved earlier:"));
                     egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
-                        ui.add(egui::TextEdit::multiline(text).desired_rows(6).desired_width(f32::INFINITY));
+                        let r = ui.add(egui::TextEdit::multiline(text).desired_rows(6).desired_width(f32::INFINITY));
+                        crate::textmenu::text_menu(&r, text);
                     });
                     ui.horizontal(|ui| {
                         if ui.button(tr("Continue")).clicked() {
@@ -4443,6 +4444,7 @@ impl TodoApp {
                         .desired_width(f32::INFINITY),
                 )
                 .on_hover_text(tr("Searches tasks, their steps and notes, and sticky notes"));
+                crate::textmenu::text_menu(&r, &mut self.search);
                 if self.focus_search {
                     r.request_focus();
                     self.focus_search = false;
@@ -4503,6 +4505,7 @@ impl TodoApp {
                                 let r = ui.add(
                                     egui::TextEdit::singleline(buf).desired_width(f32::INFINITY),
                                 );
+                                crate::textmenu::text_menu(&r, buf);
                                 if self.rename_focus {
                                     r.request_focus();
                                     self.rename_focus = false;
@@ -4633,6 +4636,7 @@ impl TodoApp {
                         .vertical_align(Align::Center)
                         .desired_width(f32::INFINITY),
                 );
+                crate::textmenu::text_menu(&r, &mut self.new_list);
                 keep_above_keyboard(&r);
                 if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                     if let Some(id) = self.store.add_list(&self.new_list) {
@@ -4952,6 +4956,7 @@ impl TodoApp {
                                 .vertical_align(Align::Center)
                                 .desired_width(ui.available_width()),
                         );
+                        crate::textmenu::text_menu(&r, &mut self.new_task);
                         (r, add)
                     }).inner)
                     .inner;
@@ -5394,7 +5399,7 @@ impl TodoApp {
                                         .frame(false)
                                         .desired_width(ui.available_width()),
                                 );
-                                changed |= r.changed();
+                                changed |= r.changed() | crate::textmenu::text_menu(&r, &mut task.title);
                             });
                         });
                         ui.add_space(4.0);
@@ -5415,7 +5420,7 @@ impl TodoApp {
                                             .frame(false)
                                             .desired_width(ui.available_width()),
                                     );
-                                    changed |= r.changed();
+                                    changed |= r.changed() | crate::textmenu::text_menu(&r, &mut step.title);
                                 });
                             });
                         }
@@ -5448,6 +5453,7 @@ impl TodoApp {
                                         .vertical_align(Align::Center)
                                         .desired_width(ui.available_width()),
                                 );
+                                crate::textmenu::text_menu(&r, new_step);
                                 enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
                             });
                             if (plus.clicked() || add || enter) && !new_step.trim().is_empty() {
@@ -5649,7 +5655,7 @@ impl TodoApp {
                                 .frame(false)
                                 .desired_width(f32::INFINITY),
                         );
-                        changed |= r.changed();
+                        changed |= r.changed() | crate::textmenu::text_menu(&r, &mut task.notes);
                     });
 
                     ui.add_space(4.0);
@@ -5914,6 +5920,12 @@ impl TodoApp {
 }
 
 impl eframe::App for TodoApp {
+    /// Clear behind the panels, so see-through sticky note windows really are.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        [0.0; 4]
+    }
+
     /// Don't lose the last second of typing in a sticky note.
     #[cfg(not(target_arch = "wasm32"))]
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
@@ -6322,18 +6334,10 @@ fn field_with_paste(ui: &mut egui::Ui, value: &mut String, hint: &str, target: &
     if let Some(text) = platform::take_paste(ui.ctx(), target) {
         *value = text.trim().to_string();
     }
-    // Right-click (or long-press) the field: Paste, like other apps' text boxes.
-    let menu = |r: &egui::Response| {
-        r.context_menu(|ui| {
-            if ui.button(tr("📋 Paste")).clicked() {
-                platform::request_paste(ui.ctx(), target);
-                ui.close_menu();
-            }
-        });
-    };
+    // Right-click (or long-press) the field: Cut, Copy, Paste, like other apps' text boxes.
     if !platform::CAN_PASTE {
         let r = ui.add(egui::TextEdit::singleline(value).hint_text(hint).min_size(field_height(ui)).desired_width(f32::INFINITY));
-        menu(&r);
+        crate::textmenu::text_menu(&r, value);
         keep_above_keyboard(&r);
         return r;
     }
@@ -6346,7 +6350,7 @@ fn field_with_paste(ui: &mut egui::Ui, value: &mut String, hint: &str, target: &
                 .vertical_align(Align::Center)
                 .desired_width((ui.available_width() - button_w - ui.spacing().item_spacing.x).max(80.0)),
         );
-        menu(&r);
+        crate::textmenu::text_menu(&r, value);
         keep_above_keyboard(&r);
         if ui.add(egui::Button::new(tr("📋 Paste")).min_size(Vec2::new(button_w, field_height(ui).y))).clicked() {
             platform::request_paste(ui.ctx(), target);
@@ -7015,6 +7019,7 @@ fn subtask_rows(ui: &mut egui::Ui, t: &Task, input: &mut String, actions: &mut V
                     .vertical_align(Align::Center)
                     .desired_width(ui.available_width()),
             );
+            crate::textmenu::text_menu(&r, input);
             enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             lost = r.lost_focus();
             keep_above_keyboard(&r);
