@@ -65,6 +65,14 @@
 
         <receiver android:name=".Reminders$Receiver" android:exported="false" />
 
+        <!-- Updates from GitHub (the permission is only in the GitHub APK: src/github). -->
+        <receiver android:name=".Updater$Result" android:exported="false" />
+        <receiver android:name=".Updater$Replaced" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <receiver android:name=".Reminders$Restore" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

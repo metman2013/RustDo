@@ -13,4 +13,9 @@
     <string name="tomorrow">Tomorrow</string>
     <string name="reminder">Reminder</string>
     <string name="reminders">Reminders</string>
+    <string name="updates">Updates</string>
+    <string name="update_tap_title">Tap to finish updating RustDo</string>
+    <string name="update_tap_text">Android needs your OK to install the new version.</string>
+    <string name="update_done_title">RustDo updated to %1$s</string>
+    <string name="update_done_text">Tap to open it.</string>
 </resources>

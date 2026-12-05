@@ -10,6 +10,13 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.6.5 - 2026-12-05
+
+### New
+- Android: RustDo can now update itself (the APK from GitHub). When a new version is out, it downloads it and installs it when you leave the app, so it's up to date the next time you open it. Or tap Install now in the banner.
+- The first time, Android asks you to allow RustDo to install apps, and once to confirm the update. After that (Android 12 and later), updates go in without asking. Turn it off in Settings › About › Install updates automatically.
+- Each download is checked against the checksum GitHub publishes, and Android only accepts it when it's signed like the app you have. The Google Play version doesn't do this: Google Play updates it.
+
 ## 0.6.4 - 2026-12-05
 
 ### New
