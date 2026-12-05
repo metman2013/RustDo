@@ -25,23 +25,34 @@ in the release and in the CI artifacts) for Play.
 | `SCHEDULE_EXACT_ALARM` | Reminders on time. Optional: users can allow it in *Alarms & reminders*; without it reminders may be a few minutes late. Not `USE_EXACT_ALARM` (Play reserves that for alarm and calendar apps). |
 | `RECEIVE_BOOT_COMPLETED` | Setting reminders again after the phone restarts. |
 
-## Data safety form (draft)
+## Data safety form (draft, updated for 0.6)
 
-- **Does your app collect or share any of the required user data types?** No.
-  - Tasks, notes and pictures stay on the device. Syncing sends them only to a server the
-    user runs themselves (their RustDo Hub), at an address they type in; the developer never
-    receives them. Google's guidance treats data sent to a server the user controls, at
-    their request, as not collected by the developer. Re-check this wording against the
-    current Play Console help before submitting.
-  - The update check is an ordinary request to GitHub with no user data.
-- **Is all data encrypted in transit?** Answer for the case where data leaves the device:
-  sync uses the address the user chooses; `https://` hubs are encrypted, plain `http://` on
-  a home network is not. If the form needs a yes/no, "No" is the honest answer while plain
-  `http://` hubs are allowed.
-- **Can users request that data be deleted?** Yes: it's on their device (clear the app's
-  data), and on their own hub.
-- **Privacy policy URL:** https://rustdo.app/privacy.html (updated for 0.5: photo picker,
-  imports, widget and reminders, Home Assistant).
+- **Does your app collect or share any of the required user data types?** Since 0.6 the
+  honest answer is **Yes, collected** (not shared), only when the user turns on sharing or
+  sync:
+  - RustDo sharing (hub.rustdo.app, run by the developer on Cloudflare) receives the lists
+    a user shares and, with Sync my devices, their tasks, notes, settings and pictures. All
+    of it is **end-to-end encrypted on the device**: the service stores ciphertext, random
+    ids and times, and can't read it. Google's form still counts encrypted data sent to the
+    developer's server, so declare it, with the encryption noted.
+  - Data types to tick: **App activity › Other user-generated content** (tasks and notes)
+    and **Photos and videos › Photos** (background pictures, only with Sync my devices).
+    Purpose: **App functionality**. Optional: yes (sharing and sync are off by default).
+    Collected only when the user turns it on; not processed ephemerally (kept until deleted).
+  - Not collected: personal info, contacts, location, identifiers, analytics, crash logs.
+    No account is made; the update check is an ordinary request to GitHub with no user data.
+  - A user's own RustDo Hub (an address they type in) is a server they control: Google's
+    guidance treats that as not collected by the developer.
+  - Re-check this wording against the current Play Console help before submitting.
+- **Is all data encrypted in transit?** Yes for RustDo sharing (HTTPS, and end-to-end
+  encrypted). A self-hosted hub may be plain `http://` on a home network; if the form
+  needs one yes/no for the app, answer for what the developer handles: Yes.
+- **Can users request that data be deleted?** Yes, in the app: Settings › Sync my devices ›
+  Turn off… (tick "Also delete everything…"), and Share list › Stop syncing on this
+  device… (tick "Also delete the list…"), since 0.6.3. Unused sync accounts are deleted
+  after 400 days. Local data: clear the app's data.
+- **Privacy policy URL:** https://rustdo.app/privacy.html (updated for 0.6.3: RustDo sharing,
+  where it's stored, how long, how to delete).
 
 ## Store listing
 
