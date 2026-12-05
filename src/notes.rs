@@ -247,6 +247,41 @@ impl StickyNote {
         self.text_color.unwrap_or_else(|| auto_text_color(self.color))
     }
 
+    /// Whether the note's text or section holds `query` (which must already be lowercase).
+    pub fn matches_query(&self, query: &str) -> bool {
+        self.text.to_lowercase().contains(query) || self.section.as_deref().is_some_and(|s| s.to_lowercase().contains(query))
+    }
+
+    /// The first line holding `query` (lowercase) other than the title, without its
+    /// checklist box, shortened to about `max` characters around the match.
+    pub fn snippet(&self, query: &str, max: usize) -> Option<String> {
+        let title = self.title();
+        let line = self
+            .text
+            .lines()
+            .map(|l| l.strip_prefix(UNCHECKED).or_else(|| l.strip_prefix(CHECKED)).unwrap_or(l).trim())
+            .filter(|l| !l.is_empty() && *l != title)
+            .find(|l| l.to_lowercase().contains(query))?;
+        let chars: Vec<char> = line.chars().collect();
+        if chars.len() <= max {
+            return Some(line.to_string());
+        }
+        // Start a little before the match, so it's in view.
+        let lower: Vec<char> = line.to_lowercase().chars().collect();
+        let q: Vec<char> = query.chars().collect();
+        let at = (0..lower.len().saturating_sub(q.len()) + 1).find(|&i| lower[i..].starts_with(&q)).unwrap_or(0);
+        let start = at.saturating_sub(max / 3).min(chars.len().saturating_sub(max));
+        let end = (start + max).min(chars.len());
+        let mut out: String = chars[start..end].iter().collect();
+        if start > 0 {
+            out.insert(0, '…');
+        }
+        if end < chars.len() {
+            out.push('…');
+        }
+        Some(out)
+    }
+
     /// First non-empty line, for lists and window titles (without a checklist box).
     pub fn title(&self) -> &str {
         self.text
@@ -753,6 +788,23 @@ mod tests {
         assert_eq!(n.ink(), DARK_INK);
         n.text_color = Some([0xC0, 0, 0]);
         assert_eq!(n.ink(), [0xC0, 0, 0]);
+    }
+
+    #[test]
+    fn search_finds_text_checklist_items_and_sections() {
+        let mut n = StickyNote::new(now(), [0xFF, 0xF1, 0x76]);
+        n.text = "Groceries\n☐ Oat milk\n☑ Bread".into();
+        assert!(n.matches_query("milk"));
+        assert!(n.matches_query("groc"));
+        assert!(!n.matches_query("eggs"));
+        n.section = Some("Home".into());
+        assert!(n.matches_query("home"));
+        assert_eq!(n.snippet("milk", 40).as_deref(), Some("Oat milk"));
+        // The title is shown anyway, so it isn't repeated as the snippet.
+        assert_eq!(n.snippet("groc", 40), None);
+        n.text = format!("Notes\n{}needle{}", "a".repeat(100), "b".repeat(100));
+        let snip = n.snippet("needle", 30).unwrap();
+        assert!(snip.contains("needle") && snip.starts_with('…') && snip.ends_with('…'), "{snip}");
     }
 
     #[test]

@@ -10,6 +10,12 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.6.4 - 2026-12-05
+
+### New
+- Search your sticky notes: the Sticky notes page has a search box (Ctrl+F there). It finds notes by their text, checklist items or section, shows just those (side by side on a wide wall; your arrangement comes back when you clear the search), and also looks in the Archive.
+- The search at the top of the sidebar now finds sticky notes too: matching notes are listed under the tasks, with the line that matched. Click one to open it on the Sticky notes page.
+
 ## 0.6.3 - 2026-12-04
 
 ### New

@@ -4331,6 +4331,7 @@ impl TodoApp {
             self.show_settings = false;
         } else if !self.search.is_empty() {
             self.search.clear();
+        } else if self.notes_page && !self.show_nav && notes_ui::clear_search(ctx) {
         } else if self.selected.is_some() {
             self.selected = None;
         } else if self.show_nav {
@@ -4364,13 +4365,19 @@ impl TodoApp {
             self.focus_add = true;
         }
         if find {
-            self.focus_search = true;
+            // On the Sticky notes page, its own search box; elsewhere, the sidebar's.
+            if self.notes_page && self.search.trim().is_empty() {
+                notes_ui::focus_search(ctx);
+            } else {
+                self.focus_search = true;
+            }
         }
         if esc {
             if self.show_list.is_some() {
                 self.show_list = None;
             } else if !self.search.is_empty() {
                 self.search.clear();
+            } else if self.notes_page && notes_ui::clear_search(ctx) {
             } else {
                 self.selected = None;
             }
@@ -4434,7 +4441,8 @@ impl TodoApp {
                         .min_size(min)
                         .vertical_align(Align::Center)
                         .desired_width(f32::INFINITY),
-                );
+                )
+                .on_hover_text(tr("Searches tasks, their steps and notes, and sticky notes"));
                 if self.focus_search {
                     r.request_focus();
                     self.focus_search = false;
@@ -4826,6 +4834,7 @@ impl TodoApp {
     fn main_panel(&mut self, ctx: &egui::Context, now: NaiveDateTime, narrow: bool) {
         let today = now.date();
         let mut actions = Vec::new();
+        let mut open_notes = false;
         egui::CentralPanel::default().show(ctx, |ui| {
             let query = self.search.trim().to_lowercase();
             let searching = !query.is_empty();
@@ -4976,6 +4985,27 @@ impl TodoApp {
             let selected = self.selected;
             let sort = store.settings.sort;
             let show_list = searching || !matches!(view, View::List(_));
+            // Sticky notes matching the search, shown under the tasks.
+            let note_hits: Vec<NoteHit> = if searching && notes::AVAILABLE {
+                let shared = notes_ui::lock(&self.notes);
+                let mut hits: Vec<NoteHit> = shared
+                    .notes
+                    .notes
+                    .iter()
+                    .filter(|n| n.matches_query(&query))
+                    .map(|n| NoteHit {
+                        title: n.title().to_string(),
+                        snippet: n.snippet(&query, 90),
+                        color: Color32::from_rgb(n.color[0], n.color[1], n.color[2]),
+                        archived: n.archived,
+                        section: n.section.clone(),
+                    })
+                    .collect();
+                hits.sort_by_key(|h| h.archived);
+                hits
+            } else {
+                Vec::new()
+            };
             let scroll = egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
                 let expanded = &self.expanded;
                 let step_inputs = &mut self.step_inputs;
@@ -4993,11 +5023,27 @@ impl TodoApp {
                         store.tasks.iter().filter(|t| t.matches_query(&query)).collect();
                     sort_tasks(&mut found, sort);
                     found.sort_by_key(|t| t.done);
-                    if found.is_empty() {
-                        empty_state(ui, "🔍", tr("No matching tasks."));
+                    if found.is_empty() && note_hits.is_empty() {
+                        empty_state(ui, "🔍", tr("No tasks or sticky notes match."));
+                        return;
+                    }
+                    if !note_hits.is_empty() {
+                        section_header(ui, tr("Tasks"), found.len());
+                        if found.is_empty() {
+                            ui.label(RichText::new(tr("No matching tasks.")).weak());
+                        }
                     }
                     for t in found {
                         row(ui, t, &mut actions, None);
+                    }
+                    if !note_hits.is_empty() {
+                        ui.add_space(8.0);
+                        section_header(ui, tr("📝 Sticky notes"), note_hits.len());
+                        for hit in &note_hits {
+                            if note_hit_row(ui, hit).clicked() {
+                                open_notes = true;
+                            }
+                        }
                     }
                     return;
                 }
@@ -5115,6 +5161,14 @@ impl TodoApp {
         });
         for a in actions {
             self.apply(a, now);
+        }
+        // A sticky note in the search results: the Sticky notes page, searching for the same.
+        if open_notes {
+            notes_ui::set_search(ctx, self.search.trim());
+            self.search.clear();
+            self.selected = None;
+            self.show_nav = false;
+            self.notes_page = true;
         }
     }
 
@@ -5982,7 +6036,7 @@ impl eframe::App for TodoApp {
                 self.settings_page(ctx);
             } else if self.show_nav {
                 self.sidebar(ctx, today, true);
-            } else if self.notes_page {
+            } else if self.notes_page && self.search.trim().is_empty() {
                 self.notes_panel(ctx);
             } else if let Some(id) = self.selected {
                 self.detail_panel(ctx, id, now, true);
@@ -5996,7 +6050,8 @@ impl eframe::App for TodoApp {
             if self.show_settings {
                 self.settings_pane(ctx);
             }
-            if self.notes_page {
+            // A search from the sidebar shows its results, also over the Sticky notes page.
+            if self.notes_page && self.search.trim().is_empty() {
                 self.notes_panel(ctx);
             } else {
                 if let (Some(id), false) = (self.selected, self.show_settings) {
@@ -6513,6 +6568,42 @@ fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
             add(ui);
         });
     ui.add_space(6.0);
+}
+
+/// A sticky note found by the sidebar's search.
+struct NoteHit {
+    title: String,
+    snippet: Option<String>,
+    color: Color32,
+    archived: bool,
+    section: Option<String>,
+}
+
+/// One found sticky note: its colour, title and the matching line; click to open it.
+fn note_hit_row(ui: &mut egui::Ui, hit: &NoteHit) -> egui::Response {
+    let inner = egui::Frame::new().inner_margin(egui::Margin::symmetric(6, 5)).corner_radius(6).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(Vec2::new(14.0, 14.0), Sense::hover());
+            ui.painter().rect_filled(r, 3.0, hit.color);
+            ui.painter().rect_stroke(r, 3.0, Stroke::new(1.0_f32, ui.visuals().weak_text_color().gamma_multiply(0.5)), egui::StrokeKind::Inside);
+            ui.add(egui::Label::new(RichText::new(&hit.title).strong()).truncate().selectable(false));
+            if let Some(section) = &hit.section {
+                ui.add(egui::Label::new(RichText::new(section).weak().small()).selectable(false));
+            }
+            if hit.archived {
+                ui.add(egui::Label::new(RichText::new(tr("🗄 Archived")).weak().small()).selectable(false));
+            }
+        });
+        if let Some(snippet) = &hit.snippet {
+            ui.add(egui::Label::new(RichText::new(snippet).weak()).wrap().selectable(false));
+        }
+    });
+    let r = ui.interact(inner.response.rect, ui.id().with(("note_hit", &hit.title, inner.response.rect.min.y as i32)), Sense::click());
+    if r.hovered() {
+        ui.painter().rect_filled(inner.response.rect, 6.0, ui.visuals().widgets.hovered.weak_bg_fill.gamma_multiply(0.35));
+    }
+    r.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tr("Open on the Sticky notes page"))
 }
 
 fn section_header(ui: &mut egui::Ui, title: &str, count: usize) {

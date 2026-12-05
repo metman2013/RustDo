@@ -3,6 +3,12 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.6.4 - 2026-12-05
+
+### Nouveautés
+- Cherchez dans vos pense-bêtes : la page des pense-bêtes a un champ de recherche (Ctrl+F sur cette page). Il trouve les notes par leur texte, les éléments de liste ou la section, n'affiche que celles-là (côte à côte sur un mur large ; votre disposition revient quand vous effacez la recherche) et cherche aussi dans les Archives.
+- La recherche en haut de la barre latérale trouve maintenant aussi les pense-bêtes : les notes correspondantes s'affichent sous les tâches, avec la ligne trouvée. Cliquez sur l'une d'elles pour l'ouvrir sur la page des pense-bêtes.
+
 ## 0.6.3 - 2026-12-04
 
 ### Nouveautés

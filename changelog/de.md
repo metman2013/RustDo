@@ -3,6 +3,12 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.6.4 - 2026-12-05
+
+### Neu
+- Haftnotizen durchsuchen: Die Seite „Haftnotizen“ hat ein Suchfeld (dort Strg+F). Es findet Notizen nach Text, Checklisten-Einträgen oder Bereich, zeigt nur diese (auf einer breiten Wand nebeneinander; deine Anordnung kommt zurück, wenn du die Suche leerst) und sucht auch im Archiv.
+- Die Suche oben in der Seitenleiste findet jetzt auch Haftnotizen: Passende Notizen stehen unter den Aufgaben, mit der passenden Zeile. Ein Klick öffnet sie auf der Seite „Haftnotizen“.
+
 ## 0.6.3 - 2026-12-04
 
 ### Neu

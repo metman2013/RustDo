@@ -1247,10 +1247,35 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
             ui.add(egui::Label::new(RichText::new(trf("No sticky notes yet. {verb} “+ New note” to add one.", &[("verb", &verb)])).weak()).wrap());
         });
         if archived_count > 0 {
-            archive_section(ui, &mut s);
+            archive_section(ui, &mut s, "");
         }
         return page_action;
     }
+
+    // Search: only the notes holding the words, laid out together (wide walls keep
+    // their own arrangement for when the search is cleared).
+    let search_id = Id::new(SEARCH_ID);
+    let mut search: String = ui.ctx().data(|d| d.get_temp(search_id)).unwrap_or_default();
+    ui.horizontal(|ui| {
+        let width = if narrow { ui.available_width() - 34.0 } else { 280.0 };
+        let r = ui.add(
+            egui::TextEdit::singleline(&mut search)
+                .hint_text(if crate::app::is_touch(ui) { tr("🔍 Search notes") } else { tr("🔍 Search notes  (Ctrl+F)") })
+                .min_size(Vec2::new(0.0, if crate::app::is_touch(ui) { 40.0 } else { 26.0 }))
+                .vertical_align(Align::Center)
+                .desired_width(width),
+        );
+        if ui.ctx().data_mut(|d| d.remove_temp::<bool>(Id::new(SEARCH_FOCUS_ID))).unwrap_or(false) {
+            r.request_focus();
+        }
+        if !search.is_empty() && ui.add(egui::Button::new("✖").frame(false)).on_hover_text(tr("Clear the search")).clicked() {
+            search.clear();
+        }
+    });
+    ui.ctx().data_mut(|d| d.insert_temp(search_id, search.clone()));
+    let query = search.trim().to_lowercase();
+    let searching = !query.is_empty();
+    ui.add_space(4.0);
 
     // Filter chips (once there are two or more sections): All · Pinned · each section.
     let filter_id = Id::new("note_filter");
@@ -1282,6 +1307,20 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
         }
     }
     ui.ctx().data_mut(|d| d.insert_temp(filter_id, filter.clone()));
+    let visible = |n: &StickyNote| !n.archived && filter.matches(n) && (!searching || n.matches_query(&query));
+    if searching && !s.notes.notes.iter().any(visible) {
+        let archived_hits = s.notes.notes.iter().filter(|n| n.archived && n.matches_query(&query)).count();
+        ui.add_space(30.0);
+        ui.vertical_centered(|ui| {
+            ui.label(RichText::new("🔍").size(36.0).weak());
+            ui.add(egui::Label::new(RichText::new(trf("No notes match “{query}”.", &[("query", &search.trim())])).weak()).wrap());
+        });
+        if archived_hits > 0 {
+            ui.add_space(12.0);
+            archive_section(ui, &mut s, &query);
+        }
+        return page_action;
+    }
 
     let wall_width = ui.available_width();
     if tidy {
@@ -1301,11 +1340,11 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
             let mut shown: Vec<Uuid> = Vec::new();
             let mut rects: Vec<(Uuid, egui::Rect)> = Vec::new();
             for (group, ids) in groups {
-                let ids: Vec<Uuid> = ids.into_iter().filter(|id| s.notes.get(*id).is_some_and(|n| filter.matches(n))).collect();
+                let ids: Vec<Uuid> = ids.into_iter().filter(|id| s.notes.get(*id).is_some_and(visible)).collect();
                 if ids.is_empty() {
                     continue;
                 }
-                if headings && filter == NoteFilter::All {
+                if headings && filter == NoteFilter::All && !searching {
                     let title = match &group {
                         notes::Group::Pinned => tr("📍 Pinned").to_string(),
                         notes::Group::Section(name) => name.clone(),
@@ -1385,8 +1424,48 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
             }
             if archived_count > 0 {
                 ui.add_space(8.0);
-                archive_section(ui, &mut s);
+                archive_section(ui, &mut s, &query);
             }
+        });
+    } else if searching {
+        // The matching notes side by side, in reading order of the wall, at their own
+        // sizes; they can't be moved here (the wall's arrangement is kept for later).
+        egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
+            let mut ids: Vec<(Uuid, [f32; 2])> = s.notes.notes.iter().filter(|n| visible(n)).map(|n| (n.id, n.pos.unwrap_or([0.0, 0.0]))).collect();
+            ids.sort_by(|a, b| (a.1[1], a.1[0]).partial_cmp(&(b.1[1], b.1[0])).unwrap_or(std::cmp::Ordering::Equal));
+            let gap = notes::WALL_GAP;
+            let width = ui.available_width();
+            let mut places: Vec<(Uuid, egui::Rect)> = Vec::new();
+            let (mut x, mut y, mut row_h) = (0.0_f32, 0.0_f32, 0.0_f32);
+            for (id, _) in ids {
+                let Some(note) = s.notes.get(id) else { continue };
+                let size = wall_size(ui, note).min(Vec2::new(width, f32::INFINITY));
+                if x > 0.0 && x + size.x > width {
+                    x = 0.0;
+                    y += row_h + gap;
+                    row_h = 0.0;
+                }
+                places.push((id, egui::Rect::from_min_size(Pos2::new(x, y), size)));
+                x += size.x + gap;
+                row_h = row_h.max(size.y);
+            }
+            let (area, _) = ui.allocate_exact_size(Vec2::new(width, y + row_h + gap), Sense::hover());
+            ui.ctx().data_mut(|d| d.insert_temp(Id::new(SEARCH_FLOW_ID), true));
+            for (id, rect) in places {
+                let Shared { notes, confirm_delete, focus, cards, card_actions, .. } = &mut *s;
+                let Some(note) = notes.get_mut(id) else { continue };
+                let rect = rect.translate(area.min.to_vec2());
+                let focus_this = *focus == Some(id);
+                let card = note.list.and_then(|l| cards.get(&l));
+                if let Some(a) = wall_card(ui, note, rect, *confirm_delete == Some(id), focus_this, false, &sections, card, card_actions) {
+                    actions.push((id, a));
+                }
+                if focus_this {
+                    *focus = None;
+                }
+            }
+            ui.ctx().data_mut(|d| d.insert_temp(Id::new(SEARCH_FLOW_ID), false));
+            archive_section(ui, &mut s, &query);
         });
     } else {
         // Dragging is for moving and resizing notes, so the wall scrolls with the wheel and
@@ -1432,7 +1511,7 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
             }
             if archived_count > 0 {
                 ui.add_space(8.0);
-                archive_section(ui, &mut s);
+                archive_section(ui, &mut s, &query);
             }
         });
     }
@@ -1608,8 +1687,9 @@ fn wall_card(
                 action = Some(WallAction::Desktop(!on));
             }
         }
-        // The phone column: a ≡ handle drags the note up or down (the rest scrolls).
-        if !movable {
+        // The phone column: a ≡ handle drags the note up or down (the rest scrolls). Not
+        // in a wide wall's search results, which keep no order of their own.
+        if !movable && !ui.ctx().data(|d| d.get_temp::<bool>(Id::new(SEARCH_FLOW_ID))).unwrap_or(false) {
             let size = if touch { tap } else { Vec2::new(24.0, 20.0) };
             let (r, handle) = ui.allocate_exact_size(size, Sense::drag());
             let handle = handle.on_hover_text(tr("Drag to move the note up or down")).on_hover_cursor(CursorIcon::Grab);
@@ -2015,6 +2095,30 @@ fn checklist_body(ui: &mut egui::Ui, note: &mut StickyNote, ink: Color32) -> boo
     changed
 }
 
+const SEARCH_ID: &str = "note_search";
+const SEARCH_FOCUS_ID: &str = "note_search_focus";
+const SEARCH_FLOW_ID: &str = "note_search_flow";
+
+/// Opens the Sticky notes page's search with `query` in it (from the sidebar's search).
+pub fn set_search(ctx: &egui::Context, query: &str) {
+    ctx.data_mut(|d| d.insert_temp(Id::new(SEARCH_ID), query.to_string()));
+}
+
+/// Puts the cursor in the Sticky notes page's search box (Ctrl+F on that page).
+pub fn focus_search(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.insert_temp(Id::new(SEARCH_FOCUS_ID), true));
+}
+
+/// Clears the Sticky notes page's search; false if there was nothing to clear (Esc, Back).
+pub fn clear_search(ctx: &egui::Context) -> bool {
+    let id = Id::new(SEARCH_ID);
+    let had = ctx.data(|d| d.get_temp::<String>(id)).is_some_and(|q| !q.is_empty());
+    if had {
+        ctx.data_mut(|d| d.insert_temp(id, String::new()));
+    }
+    had
+}
+
 /// Which notes the wall shows.
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
 enum NoteFilter {
@@ -2035,13 +2139,24 @@ impl NoteFilter {
 }
 
 /// "🗄 Archive (3)": the notes put away, folded up; restore or delete each.
-fn archive_section(ui: &mut egui::Ui, s: &mut Shared) {
-    let archived: Vec<(Uuid, String)> = s.notes.notes.iter().filter(|n| n.archived).map(|n| (n.id, n.title().to_string())).collect();
+/// While searching (`query` not empty), only the archived notes that match, opened up.
+fn archive_section(ui: &mut egui::Ui, s: &mut Shared, query: &str) {
+    let archived: Vec<(Uuid, String)> = s
+        .notes
+        .notes
+        .iter()
+        .filter(|n| n.archived && (query.is_empty() || n.matches_query(query)))
+        .map(|n| (n.id, n.title().to_string()))
+        .collect();
+    if archived.is_empty() {
+        return;
+    }
     let mut restore = None;
     let mut delete = None;
     egui::CollapsingHeader::new(RichText::new(trf("🗄 Archive ({n})", &[("n", &archived.len())])).strong())
         .id_salt("note_archive")
         .default_open(false)
+        .open((!query.is_empty()).then_some(true))
         .show(ui, |ui| {
             for (id, title) in &archived {
                 ui.horizontal(|ui| {
