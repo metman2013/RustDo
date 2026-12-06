@@ -203,6 +203,8 @@ pub struct TodoApp {
     /// Held while this window is open, so the tray's "Open RustDo" brings it to the front.
     _app_lock: Option<std::fs::File>,
     keyboard_shown: bool,
+    /// Android: the keyboard's text field, kept in step with the selected text box.
+    ime: crate::keyboard::ImeSync,
     /// Whether the window had the focus last frame (to bring the keyboard back on return).
     window_focused: Option<bool>,
     update_rx: Option<Receiver<CheckResult>>,
@@ -414,6 +416,7 @@ impl TodoApp {
             confirm_turn_off: None,
             _app_lock: if companion::SUPPORTED { companion::lock_app() } else { None },
             keyboard_shown: false,
+            ime: Default::default(),
             window_focused: None,
             update_rx: None,
             update_manual: false,
@@ -6085,6 +6088,9 @@ impl eframe::App for TodoApp {
         if hold_back_pointer_gone(&mut raw_input.events, &mut self.held_pointer_gone) {
             ctx.request_repaint();
         }
+        if cfg!(target_os = "android") {
+            self.ime.before_frame(ctx, raw_input);
+        }
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
@@ -6231,7 +6237,11 @@ impl eframe::App for TodoApp {
             self.sync_soon = true;
             self.account_soon = true;
         }
-        if wants_keyboard != self.keyboard_shown || (wants_keyboard && (tapped || came_back)) {
+        if cfg!(target_os = "android") {
+            // A real text field for the keyboard (suggestions, autocorrect): see keyboard.rs.
+            self.ime.after_frame(ctx, wants_keyboard && (tapped || came_back));
+            self.keyboard_shown = wants_keyboard;
+        } else if wants_keyboard != self.keyboard_shown || (wants_keyboard && (tapped || came_back)) {
             platform::show_keyboard(wants_keyboard);
             self.keyboard_shown = wants_keyboard;
         }

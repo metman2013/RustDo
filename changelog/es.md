@@ -3,6 +3,11 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.6.7 - 2026-12-06
+
+### Correcciones
+- Android: el teclado ahora muestra sugerencias de palabras, corrige automáticamente y permite escribir deslizando en los cuadros de texto de RustDo. Antes RustDo recibía la escritura tecla a tecla, así que el teclado no podía ver las palabras.
+
 ## 0.6.6 - 2026-12-06
 
 ### Correcciones

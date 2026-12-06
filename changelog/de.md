@@ -3,6 +3,11 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.6.7 - 2026-12-06
+
+### Behoben
+- Android: Die Tastatur zeigt jetzt Wortvorschläge, korrigiert automatisch und lässt dich in RustDos Textfeldern wischen. Vorher kam die Eingabe Taste für Taste bei RustDo an, sodass die Tastatur die Wörter nicht sehen konnte.
+
 ## 0.6.6 - 2026-12-06
 
 ### Behoben

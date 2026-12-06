@@ -3,6 +3,11 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.6.7 - 2026-12-06
+
+### Corrections
+- Android : le clavier propose maintenant des suggestions de mots, corrige automatiquement et permet la saisie gestuelle dans les champs de texte de RustDo. Avant, RustDo recevait la saisie touche par touche, et le clavier ne voyait pas les mots.
+
 ## 0.6.6 - 2026-12-06
 
 ### Corrections

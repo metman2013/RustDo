@@ -10,6 +10,11 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.6.7 - 2026-12-06
+
+### Fixed
+- Android: the keyboard now shows word suggestions, autocorrects and lets you swipe-type in RustDo's text boxes. RustDo used to receive typing one key at a time, so the keyboard couldn't see the words.
+
 ## 0.6.6 - 2026-12-06
 
 ### Fixed
