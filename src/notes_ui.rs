@@ -1366,7 +1366,7 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
     let archived_count = s.notes.notes.iter().filter(|n| n.archived).count();
     // Which notes are shared (their top bar shows 👥).
     let shared: std::collections::HashSet<Uuid> = s.notes.shares.iter().map(|ns| ns.note).collect();
-    ui.ctx().data_mut(|d| d.insert_temp(Id::new(SHARED_NOTES_ID), shared));
+    ui.ctx().data_mut(|d| d.insert_temp(Id::new(SHARED_NOTES_ID), shared.clone()));
     if s.notes.notes.iter().all(|n| n.archived) {
         ui.add_space(40.0);
         ui.vertical_centered(|ui| {
@@ -1406,19 +1406,23 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
     let searching = !query.is_empty();
     ui.add_space(4.0);
 
-    // Filter chips (once there's a section or a pinned note): All · Pinned · each section
+    // Filter chips (once there's a section, a pinned or a shared note): All · Pinned · Shared · each section
     // · the notes in no section.
     let filter_id = Id::new("note_filter");
     let mut filter: NoteFilter = ui.ctx().data(|d| d.get_temp(filter_id)).unwrap_or_default();
     let any_pinned = s.notes.notes.iter().any(|n| n.pinned && !n.archived);
     let any_other = s.notes.notes.iter().any(|n| !n.archived && n.section.is_none());
-    if !sections.is_empty() || any_pinned {
+    let any_shared = s.notes.notes.iter().any(|n| !n.archived && shared.contains(&n.id));
+    if !sections.is_empty() || any_pinned || any_shared {
         ui.horizontal_wrapped(|ui| {
             if ui.selectable_label(filter == NoteFilter::All, tr("All")).clicked() {
                 filter = NoteFilter::All;
             }
             if any_pinned && ui.selectable_label(filter == NoteFilter::Pinned, tr("📍 Pinned")).clicked() {
                 filter = NoteFilter::Pinned;
+            }
+            if any_shared && ui.selectable_label(filter == NoteFilter::Shared, tr("👥 Shared")).on_hover_text(tr("The notes you share with others")).clicked() {
+                filter = NoteFilter::Shared;
             }
             for sec in &sections {
                 let on = matches!(&filter, NoteFilter::Section(f) if f.eq_ignore_ascii_case(sec));
@@ -1448,6 +1452,7 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
     let gone = match &filter {
         NoteFilter::Section(f) => !sections.iter().any(|s| s.eq_ignore_ascii_case(f)),
         NoteFilter::Pinned => !any_pinned,
+        NoteFilter::Shared => !any_shared,
         NoteFilter::Other => sections.is_empty() || !any_other,
         NoteFilter::All => false,
     };
@@ -1455,7 +1460,7 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
         filter = NoteFilter::All;
     }
     ui.ctx().data_mut(|d| d.insert_temp(filter_id, filter.clone()));
-    let visible = |n: &StickyNote| !n.archived && filter.matches(n) && (!searching || n.matches_query(&query));
+    let visible = |n: &StickyNote| !n.archived && filter.matches(n, &shared) && (!searching || n.matches_query(&query));
     if searching && !s.notes.notes.iter().any(visible) {
         let archived_hits = s.notes.notes.iter().filter(|n| n.archived && n.matches_query(&query)).count();
         ui.add_space(30.0);
@@ -1546,7 +1551,7 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
                 archive_section(ui, &mut s, &query);
             }
         });
-    } else if searching || filter != NoteFilter::All || (s.notes.grouped && (!sections.is_empty() || any_pinned)) {
+    } else if searching || filter != NoteFilter::All || (s.notes.grouped && (!sections.is_empty() || any_pinned || any_shared)) {
         // The matching (or filtered) notes side by side, in reading order of the wall, at
         // their own sizes; or, grouped, under their sections. They can't be moved here (the
         // wall's arrangement is kept for later).
@@ -1595,9 +1600,9 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
             }
             // Bottom note first, so the top note is drawn (and takes clicks) last. Pinned
             // notes stay on top of the others.
-            let mut ids: Vec<Uuid> = s.notes.notes.iter().filter(|n| !n.archived && filter.matches(n)).map(|n| n.id).collect();
+            let mut ids: Vec<Uuid> = s.notes.notes.iter().filter(|n| !n.archived && filter.matches(n, &shared)).map(|n| n.id).collect();
             // The note in front (just made or clicked) is on top of them all.
-            let front = s.notes.notes.iter().rev().find(|n| !n.archived && filter.matches(n)).map(|n| n.id);
+            let front = s.notes.notes.iter().rev().find(|n| !n.archived && filter.matches(n, &shared)).map(|n| n.id);
             ids.sort_by_key(|id| if Some(*id) == front { 2 } else { u8::from(s.notes.get(*id).is_some_and(|n| n.pinned)) });
             for id in ids {
                 let Shared { notes, confirm_delete, focus, cards, card_actions, .. } = &mut *s;
@@ -2311,6 +2316,7 @@ fn flow_notes(ui: &mut egui::Ui, s: &mut Shared, ids: Vec<Uuid>, sections: &[Str
 fn group_heading(ui: &mut egui::Ui, s: &mut Shared, group: &notes::Group, count: usize) -> bool {
     let title = match group {
         notes::Group::Pinned => tr("📍 Pinned").to_string(),
+        notes::Group::Shared => tr("👥 Shared").to_string(),
         notes::Group::Section(name) => name.clone(),
         notes::Group::Other => tr("Other notes").to_string(),
     };
@@ -2344,16 +2350,19 @@ enum NoteFilter {
     #[default]
     All,
     Pinned,
+    /// The notes shared with others.
+    Shared,
     Section(String),
     /// The notes in no section.
     Other,
 }
 
 impl NoteFilter {
-    fn matches(&self, n: &StickyNote) -> bool {
+    fn matches(&self, n: &StickyNote, shared: &std::collections::HashSet<Uuid>) -> bool {
         match self {
             Self::All => true,
             Self::Pinned => n.pinned,
+            Self::Shared => shared.contains(&n.id),
             Self::Section(s) => n.section.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(s)),
             Self::Other => n.section.is_none(),
         }

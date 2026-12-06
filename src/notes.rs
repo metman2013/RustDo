@@ -144,6 +144,8 @@ pub const CHECKED: &str = "☑ ";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Group {
     Pinned,
+    /// Notes shared with others (not pinned).
+    Shared,
     Section(String),
     /// Notes without a section.
     Other,
@@ -154,6 +156,7 @@ impl Group {
     pub fn key(&self) -> String {
         match self {
             Group::Pinned => "pinned".into(),
+            Group::Shared => "shared".into(),
             Group::Section(name) => format!("section:{}", name.to_lowercase()),
             Group::Other => "other".into(),
         }
@@ -939,6 +942,18 @@ mod tests {
                 (Group::Section("Tech".into()), vec![a]),
             ]
         );
+        // A shared note gets its own group after the pinned ones, out of its section; a
+        // pinned shared note stays pinned.
+        let share = |note| crate::sync::NoteShare {
+            note,
+            share: crate::sync::Share { list_id: uuid::Uuid::new_v4(), hub: String::new(), code: String::new(), rev: 0, known: Default::default(), last_sync: None },
+        };
+        n.shares = vec![share(a), share(b)];
+        assert_eq!(
+            n.column_groups(),
+            vec![(Group::Pinned, vec![b]), (Group::Shared, vec![a]), (Group::Section("Shopping".into()), vec![c])]
+        );
+        n.shares.clear();
         // Tidy up puts the pinned note first and leaves the archived one off the wall.
         n.get_mut(d).unwrap().pos = None;
         n.tidy(2000.0);
@@ -1183,7 +1198,12 @@ fn is_zero(n: &i64) -> bool {
 }
 
 impl Notes {
-    /// The phone column as groups: pinned notes, then each section, then the rest (each
+    /// True if the note is shared with others (it has a share on this device).
+    pub fn is_shared(&self, id: uuid::Uuid) -> bool {
+        self.shares.iter().any(|s| s.note == id)
+    }
+
+    /// The phone column as groups: pinned notes, then shared ones, then each section, then the rest (each
     /// in the column's order). The heading is None for the pinned group's and the rest's
     /// own label; archived notes aren't included.
     pub fn column_groups(&self) -> Vec<(Group, Vec<uuid::Uuid>)> {
@@ -1194,17 +1214,23 @@ impl Notes {
         if !pinned.is_empty() {
             groups.push((Group::Pinned, pinned));
         }
+        // A shared note sits under Shared rather than its section (each note shows once).
+        let free = |n: &StickyNote| !n.archived && !n.pinned && !self.is_shared(n.id);
+        let shared: Vec<_> = order.iter().copied().filter(|id| get(id).is_some_and(|n| !n.archived && !n.pinned && self.is_shared(n.id))).collect();
+        if !shared.is_empty() {
+            groups.push((Group::Shared, shared));
+        }
         for sec in self.sections() {
             let ids: Vec<_> = order
                 .iter()
                 .copied()
-                .filter(|id| get(id).is_some_and(|n| !n.archived && !n.pinned && n.section.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(&sec))))
+                .filter(|id| get(id).is_some_and(|n| free(n) && n.section.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(&sec))))
                 .collect();
             if !ids.is_empty() {
                 groups.push((Group::Section(sec), ids));
             }
         }
-        let rest: Vec<_> = order.iter().copied().filter(|id| get(id).is_some_and(|n| !n.archived && !n.pinned && n.section.is_none())).collect();
+        let rest: Vec<_> = order.iter().copied().filter(|id| get(id).is_some_and(|n| free(n) && n.section.is_none())).collect();
         if !rest.is_empty() {
             groups.push((Group::Other, rest));
         }
