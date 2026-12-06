@@ -14,7 +14,7 @@ export const LIMITS = {
 // What each kind of store takes: a shared list, or one person's account ("Sync my devices",
 // RustDo 0.6.1), which also holds sticky notes, settings and background pictures.
 export const STORES = {
-  list: { kinds: ["list", "task"], itemBytes: 64 * 1024, items: 5000, bytes: 16 * 1024 * 1024 },
+  list: { kinds: ["list", "task", "note"], itemBytes: 64 * 1024, items: 5000, bytes: 16 * 1024 * 1024 },
   account: {
     kinds: ["list", "task", "note", "settings", "share", "image"],
     itemBytes: 128 * 1024,

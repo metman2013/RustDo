@@ -923,7 +923,7 @@ fn note_window(ctx: &egui::Context, shared: &SharedNotes, id: Uuid) {
             ctx.request_repaint_of(ViewportId::ROOT);
         }
         // Only offered in the main window (it makes the task); not in a note window.
-        NoteAction::ToTask => {}
+        NoteAction::Convert(..) | NoteAction::Share => {}
         NoteAction::Fold => {
             let n = &mut s.notes.notes[index];
             n.collapsed = !n.collapsed;
@@ -952,8 +952,11 @@ enum NoteAction {
     Delete,
     /// Put the note away in the Archive.
     Archive,
-    /// Make a task from the note (the main window only).
-    ToTask,
+    /// Make a task or a list from the note, keeping the note (true) or not (the main
+    /// window only).
+    Convert(Convert, bool),
+    /// Share the note with someone (the main window only).
+    Share,
     /// Fold the window up to its title bar, or open it again.
     Fold,
 }
@@ -1112,9 +1115,25 @@ fn note_menu_rest(ui: &mut egui::Ui, note: &mut StickyNote, action: &mut NoteAct
         ui.checkbox(&mut note.on_top, tr("📌 Keep on top of other windows"));
         opacity_slider(ui, note);
     }
-    if in_app && ui.button(tr("✔  Turn into a task")).on_hover_text(tr("Makes a task from this note (a checklist becomes its subtasks)")).clicked() {
-        *action = NoteAction::ToTask;
-        ui.close_menu();
+    if in_app {
+        ui.menu_button(tr("✔  Task or list"), |ui| {
+            let items = [
+                (Convert::Task, false, tr("Turn into a task"), tr("Makes a task from this note (a checklist becomes its subtasks), and removes the note")),
+                (Convert::Task, true, tr("Copy as a task"), tr("Makes a task from this note and keeps the note")),
+                (Convert::List, false, tr("Turn into a list"), tr("Makes a list named after the first line, with a task for each other line (or checklist item), and removes the note")),
+                (Convert::List, true, tr("Copy as a list"), tr("Makes a list from this note and keeps the note")),
+            ];
+            for (to, keep, label, tip) in items {
+                if ui.button(label).on_hover_text(tip).clicked() {
+                    *action = NoteAction::Convert(to, keep);
+                    ui.close_menu();
+                }
+            }
+        });
+        if ui.button(tr("👥  Share…")).on_hover_text(tr("Share this note with someone: edits show up for both of you")).clicked() {
+            *action = NoteAction::Share;
+            ui.close_menu();
+        }
     }
     if ui.button(tr("🗄  Archive")).on_hover_text(tr("Puts the note away; bring it back from the Archive")).clicked() {
         *action = NoteAction::Archive;
@@ -1196,8 +1215,10 @@ pub enum PageAction {
     Restore,
     /// Phones: the ☰ button (back to the lists).
     ShowLists,
-    /// Make a task from this note (and remove the note).
-    NoteToTask(Uuid),
+    /// Make a task or a list from this note, and keep the note (true) or remove it.
+    NoteConvert(Uuid, Convert, bool),
+    /// "Share…": share this note with someone.
+    ShareNote(Uuid),
     /// A note was archived (the main window offers Undo).
     Archived(Uuid),
     /// "Import from Google Keep…" (pick a Takeout zip).
@@ -1343,6 +1364,9 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
 
     let sections = s.notes.sections();
     let archived_count = s.notes.notes.iter().filter(|n| n.archived).count();
+    // Which notes are shared (their top bar shows 👥).
+    let shared: std::collections::HashSet<Uuid> = s.notes.shares.iter().map(|ns| ns.note).collect();
+    ui.ctx().data_mut(|d| d.insert_temp(Id::new(SHARED_NOTES_ID), shared));
     if s.notes.notes.iter().all(|n| n.archived) {
         ui.add_space(40.0);
         ui.vertical_centered(|ui| {
@@ -1620,7 +1644,8 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
                 s.archive(id, true);
                 page_action = PageAction::Archived(id);
             }
-            WallAction::ToTask => page_action = PageAction::NoteToTask(id),
+            WallAction::Convert(to, keep) => page_action = PageAction::NoteConvert(id, to, keep),
+            WallAction::Share => page_action = PageAction::ShareNote(id),
             WallAction::Desktop(on) => {
                 let beside = ui.ctx().input(|i| i.viewport().outer_rect);
                 s.show_on_desktop(id, on, beside);
@@ -1645,7 +1670,17 @@ enum WallAction {
     CancelDelete,
     Delete,
     Archive,
-    ToTask,
+    Convert(Convert, bool),
+    Share,
+}
+
+/// What a note can become.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Convert {
+    /// One task: the first line its title, the rest its notes (a checklist: its subtasks).
+    Task,
+    /// A new list: the first line its name, each other line (or checklist item) a task.
+    List,
 }
 
 /// One note on the wall (or, on a phone, in the column). `movable`: drag the top bar to
@@ -1787,6 +1822,10 @@ fn wall_card(
                 ui.ctx().data_mut(|d| d.insert_temp(Id::new("note_drag"), id));
             }
         }
+        let shared = ui.ctx().data(|d| d.get_temp::<std::collections::HashSet<Uuid>>(Id::new(SHARED_NOTES_ID))).is_some_and(|s| s.contains(&id));
+        if shared && !is_card {
+            ui.label(RichText::new("👥").size(icon_size).color(bar_ink)).on_hover_text(tr("Shared: edits show up for everyone it's shared with"));
+        }
         if is_card {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| card_title(ui, list_card, bar_ink, if touch { 17.0 } else { 14.0 }));
         } else if folded {
@@ -1800,7 +1839,8 @@ fn wall_card(
             NoteAction::AskDelete => action = Some(WallAction::AskDelete),
             NoteAction::Delete => action = Some(WallAction::Delete),
             NoteAction::Archive => action = Some(WallAction::Archive),
-            NoteAction::ToTask => action = Some(WallAction::ToTask),
+            NoteAction::Convert(to, keep) => action = Some(WallAction::Convert(to, keep)),
+            NoteAction::Share => action = Some(WallAction::Share),
             _ => {}
         }
     });
@@ -2205,6 +2245,8 @@ fn checklist_body(ui: &mut egui::Ui, note: &mut StickyNote, ink: Color32) -> boo
 
 const SEARCH_ID: &str = "note_search";
 const SEARCH_FOCUS_ID: &str = "note_search_focus";
+/// The shared notes (a set of ids), for the wall cards.
+const SHARED_NOTES_ID: &str = "rustdo_shared_notes";
 const SEARCH_FLOW_ID: &str = "note_search_flow";
 
 /// Opens the Sticky notes page's search with `query` in it (from the sidebar's search).

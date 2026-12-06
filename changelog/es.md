@@ -6,6 +6,8 @@ traducidas. Las versiones que falten aquí aparecen en inglés.
 ## 0.6.7 - 2026-12-06
 
 ### Novedades
+- Comparte una nota rápida con alguien: 👥 Compartir… en el menú 🎨 de la nota te da un código y un enlace. La otra persona abre el enlace (o se une a una lista compartida con el código) y obtiene su propia copia; los cambios en el texto, la lista de verificación y los colores aparecen para los dos. Cifrado de extremo a extremo, como las listas compartidas. Las notas compartidas muestran 👥.
+- Notas rápidas: ✔ Tarea o lista en el menú 🎨 convierte una nota en una tarea (una lista de verificación pasa a ser sus subtareas) o en una lista con el nombre de la primera línea, con una tarea por cada otra línea o elemento. Copiar como tarea o Copiar como lista hace lo mismo y conserva la nota.
 - Notas rápidas en pantallas anchas: ☰ Agrupar por sección (junto a los filtros) muestra tus notas bajo 📍 Fijadas, cada sección y Otras notas, como en el teléfono. Desactívalo para recuperar tu propia disposición. Los filtros aparecen ahora en cuanto tienes una sección o una nota fijada, con Otras notas para las notas sin sección.
 
 ### Correcciones

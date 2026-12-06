@@ -225,6 +225,26 @@ impl StickyNote {
             .collect()
     }
 
+    /// The note as a list: its name (the heading or first line) and a task for each
+    /// checklist item, or each other line (bullets like "- " or "• " dropped).
+    pub fn as_list(&self) -> (String, Vec<CheckItem>) {
+        if self.is_checklist() {
+            let name = self.heading().map(str::to_string).unwrap_or_else(|| tr("Sticky note").to_string());
+            let items = self.items().into_iter().filter(|i| !i.text.trim().is_empty()).map(|i| CheckItem { text: i.text.trim().to_string(), ..i }).collect();
+            return (name, items);
+        }
+        let mut lines = self.text.lines().map(str::trim).filter(|l| !l.is_empty());
+        let name = lines.next().unwrap_or(tr("Sticky note")).to_string();
+        let items = lines
+            .map(|l| {
+                let l = ["- ", "* ", "• ", "– "].iter().find_map(|b| l.strip_prefix(b)).unwrap_or(l);
+                CheckItem { text: l.trim().to_string(), done: false }
+            })
+            .filter(|i| !i.text.is_empty())
+            .collect();
+        (name, items)
+    }
+
     /// Writes `items` back as the note's text (after its heading, if it has one).
     pub fn set_items(&mut self, items: &[CheckItem]) {
         let lines = items.iter().map(|i| format!("{}{}", if i.done { CHECKED } else { UNCHECKED }, i.text.trim_end()));
@@ -328,6 +348,9 @@ pub struct Notes {
     /// instead of where they were placed. Per device: not synced.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub grouped: bool,
+    /// Notes shared with others (each with its own code). Per device: not synced.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shares: Vec<crate::sync::NoteShare>,
 }
 
 impl Notes {
@@ -602,6 +625,8 @@ pub fn merge_three(base: &Notes, ours: &Notes, theirs: &Notes) -> Notes {
         wall_layout: ours.wall_layout || theirs.wall_layout,
         desktop_opt_in: ours.desktop_opt_in || theirs.desktop_opt_in,
         grouped: if ours.grouped == base.grouped { theirs.grouped } else { ours.grouped },
+        // Only the main window shares notes: its copy is the one that's up to date.
+        shares: if ours.shares == base.shares { theirs.shares.clone() } else { ours.shares.clone() },
     }
 }
 
@@ -786,6 +811,21 @@ pub mod browser {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_note_becomes_a_list() {
+        let now = chrono::NaiveDate::from_ymd_opt(2026, 12, 6).unwrap().and_hms_opt(9, 0, 0).unwrap();
+        let mut n = StickyNote::new(now, [255, 240, 120]);
+        n.text = "Groceries\n- Oat milk\n\n• Bread\nEggs".into();
+        let (name, items) = n.as_list();
+        assert_eq!(name, "Groceries");
+        assert_eq!(items.iter().map(|i| i.text.as_str()).collect::<Vec<_>>(), ["Oat milk", "Bread", "Eggs"]);
+        n.text = format!("Trip\n{UNCHECKED}Tickets\n{CHECKED}Passport");
+        let (name, items) = n.as_list();
+        assert_eq!(name, "Trip");
+        assert_eq!(items.len(), 2);
+        assert!(items[1].done && !items[0].done);
+    }
 
     fn now() -> NaiveDateTime {
         chrono::NaiveDate::from_ymd_opt(2026, 11, 22).unwrap().and_hms_opt(12, 0, 0).unwrap()

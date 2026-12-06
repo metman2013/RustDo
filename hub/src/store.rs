@@ -3,7 +3,8 @@
 //! Two kinds of collections, both made of items the hub doesn't look inside (RustDo apps
 //! own the format of an item's `data`):
 //! * a **shared list** (family sharing), found by its share code: one `list` item (its
-//!   name) and one `task` item per task;
+//!   name) and one `task` item per task; or a shared sticky note: a `list` item and the
+//!   `note`;
 //! * an **account** (one person's devices), found by its sync key: all their lists, tasks,
 //!   sticky notes, settings, and which shared lists they're in.
 //!
@@ -119,6 +120,8 @@ pub struct AccountSyncResponse {
 }
 
 /// What an account may hold.
+/// What a shared list (or shared sticky note) holds.
+const SHARE_KINDS: [&str; 3] = ["list", "task", "note"];
 const ACCOUNT_KINDS: [&str; 6] = ["list", "task", "note", "settings", "share", "image"];
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -295,7 +298,7 @@ impl Hub {
         };
         let list_id = list.list_id.clone();
         // The list item always describes this list, whatever id the device sent.
-        let (changes, changed) = merge(&mut list.rev, &mut list.items, req.since, req.changes, &["list", "task"], |item| {
+        let (changes, changed) = merge(&mut list.rev, &mut list.items, req.since, req.changes, &SHARE_KINDS, |item| {
             if item.kind == "list" {
                 item.id = list_id.clone();
             }
