@@ -759,7 +759,7 @@ fn note_window(ctx: &egui::Context, shared: &SharedNotes, id: Uuid) {
             ctx.send_viewport_cmd(ViewportCommand::StartDrag);
         }
         // Double-click the title bar to fold the window up to it (or open it again).
-        if drag.double_clicked() {
+        if drag.double_clicked() && !confirming {
             action = NoteAction::Fold;
         }
         let mut bar_ui = ui.new_child(
@@ -785,6 +785,12 @@ fn note_window(ctx: &egui::Context, shared: &SharedNotes, id: Uuid) {
             action = NoteAction::New;
         }
         bar_ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if confirming {
+                if let Some(delete) = delete_in_bar(ui, id, ink, Vec2::ZERO) {
+                    action = if delete { NoteAction::Delete } else { NoteAction::CancelDelete };
+                }
+                return;
+            }
             let hide_tip = tr("Take off the desktop (it stays on RustDo's Sticky notes wall)");
             if ui.add(egui::Button::new(RichText::new("✖").color(bar_ink)).frame(false)).on_hover_text(hide_tip).clicked() {
                 action = NoteAction::Hide;
@@ -821,16 +827,12 @@ fn note_window(ctx: &egui::Context, shared: &SharedNotes, id: Uuid) {
         let body = egui::Rect::from_min_max(full.min + Vec2::new(0.0, HEADER_H), full.max);
         let mut body_ui = ui.new_child(UiBuilder::new().max_rect(body.shrink(10.0)).layout(Layout::top_down(Align::Min)));
         if confirming {
+            // Delete and Cancel are in the top bar, where you clicked.
             body_ui.label(RichText::new(tr("Delete this note?")).strong().size(16.0));
             body_ui.label(RichText::new(tr("This can't be undone.")).small());
-            body_ui.horizontal(|ui| {
-                if ui.button(RichText::new(tr("Delete")).color(ink)).clicked() {
-                    action = NoteAction::Delete;
-                }
-                if ui.button(RichText::new(tr("Cancel")).color(ink)).clicked() {
-                    action = NoteAction::CancelDelete;
-                }
-            });
+            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                action = NoteAction::CancelDelete;
+            }
         } else if is_card {
             egui::ScrollArea::vertical().auto_shrink([false; 2]).show(&mut body_ui, |ui| {
                 card_body(ui, &edited, card.as_ref(), &mut card_actions, ink);
@@ -1121,6 +1123,38 @@ fn note_menu_rest(ui: &mut egui::Ui, note: &mut StickyNote, action: &mut NoteAct
     if ui.button(tr("🗑  Delete note…")).clicked() {
         *action = NoteAction::AskDelete;
         ui.close_menu();
+    }
+}
+
+/// A note's top bar while it asks "Delete this note?": a red Delete right where the 🗑
+/// (or the menu) was, so the second click is in the same place, and Cancel beside it.
+/// Some(true) to delete, Some(false) to cancel. Delete waits a moment before it works, so
+/// a double-click on 🗑 doesn't delete straight away.
+fn delete_in_bar(ui: &mut egui::Ui, id: Uuid, ink: Color32, tap: Vec2) -> Option<bool> {
+    let key = Id::new(("delete_asked", id));
+    let (now, pass) = (ui.input(|i| i.time), ui.ctx().cumulative_pass_nr());
+    let asked = match ui.ctx().data(|d| d.get_temp::<(f64, u64)>(key)) {
+        // Still the same question (shown on the frame before).
+        Some((t, p)) if p + 2 >= pass => t,
+        _ => now,
+    };
+    ui.ctx().data_mut(|d| d.insert_temp(key, (asked, pass)));
+    let ready = now - asked > 0.4;
+    if !ready {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+    }
+    let red = Color32::from_rgb(0xDC, 0x26, 0x26);
+    let delete = ui
+        .add_enabled(ready, egui::Button::new(RichText::new(tr("🗑 Delete")).color(Color32::WHITE).strong()).fill(red).min_size(tap))
+        .on_hover_text(tr("This can't be undone."))
+        .clicked();
+    let cancel = ui.add(egui::Button::new(RichText::new(tr("Cancel")).color(ink)).frame(false).min_size(tap)).clicked();
+    if delete {
+        Some(true)
+    } else if cancel {
+        Some(false)
+    } else {
+        None
     }
 }
 
@@ -1687,7 +1721,7 @@ fn wall_card(
             note.pos = Some([(x + d.x).max(0.0), (y + d.y).max(0.0)]);
         }
     }
-    let mut fold = bar_resp.double_clicked();
+    let mut fold = bar_resp.double_clicked() && !confirming;
 
     // Its own id: automatic ids follow the drawing order, which changes when a note comes to
     // the front, so a click could land on (or be lost to) the note beside it.
@@ -1731,6 +1765,12 @@ fn wall_card(
         action = Some(WallAction::New);
     }
     bar_ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        if confirming && !is_card {
+            if let Some(delete) = delete_in_bar(ui, id, ink, tap) {
+                action = Some(if delete { WallAction::Delete } else { WallAction::CancelDelete });
+            }
+            return;
+        }
         let mut menu_action = NoteAction::None;
         if touch {
             ui.spacing_mut().button_padding = Vec2::new(10.0, 6.0);
@@ -1836,40 +1876,59 @@ fn wall_card(
     }
     let mut body_ui = card.new_child(UiBuilder::new().id_salt("body").max_rect(body.shrink(10.0)).layout(Layout::top_down(Align::Min)));
     if confirming {
+        // Delete and Cancel are in the top bar, where the 🗑 was.
         body_ui.label(RichText::new(tr("Delete this note?")).strong().size(16.0));
         body_ui.label(RichText::new(tr("This can't be undone.")).small());
-        body_ui.horizontal(|ui| {
-            if ui.button(RichText::new(tr("Delete")).color(ink)).clicked() {
-                action = Some(WallAction::Delete);
-            }
-            if ui.button(RichText::new(tr("Cancel")).color(ink)).clicked() {
-                action = Some(WallAction::CancelDelete);
-            }
-        });
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            action = Some(WallAction::CancelDelete);
+        }
     } else if is_card {
         egui::ScrollArea::vertical().id_salt(("wall_card", id)).auto_shrink([false; 2]).show(&mut body_ui, |ui| {
             card_body(ui, note, list_card, card_actions, ink);
         });
     } else {
+        // Touch, while you're not typing in it: a drag scrolls the note (a text box would
+        // take it to select text, and egui then jumps the note and the page to follow the
+        // selection). A tap puts the cursor where you tapped and starts typing.
+        let edit_id = Id::new(("wall_edit", id));
+        let reading = touch && !focus_text && !ui.memory(|m| m.has_focus(edit_id));
         egui::ScrollArea::vertical()
             .id_salt(("wall_text", id))
             .auto_shrink([false; 2])
-            .drag_to_scroll(false)
+            .drag_to_scroll(reading)
             .show(&mut body_ui, |ui| {
             if note.is_checklist() {
                 checklist_body(ui, note, ink);
                 return;
             }
-            let r = ui.add(
-                egui::TextEdit::multiline(&mut note.text)
-                    .id(Id::new(("wall_edit", id)))
-                    .font(FontId::proportional(note.text_size))
-                    .text_color(ink)
-                    .hint_text(RichText::new(tr("Take a note…")).color(ink.gamma_multiply(0.5)))
-                    .frame(false)
-                    .desired_width(f32::INFINITY)
-                    .desired_rows(((body.height() - 20.0) / (note.text_size * 1.3)).max(1.0) as usize),
-            );
+            let out = egui::TextEdit::multiline(&mut note.text)
+                .id(edit_id)
+                .interactive(!reading)
+                .font(FontId::proportional(note.text_size))
+                .text_color(ink)
+                .hint_text(RichText::new(tr("Take a note…")).color(ink.gamma_multiply(0.5)))
+                .frame(false)
+                .desired_width(f32::INFINITY)
+                .desired_rows(((body.height() - 20.0) / (note.text_size * 1.3)).max(1.0) as usize)
+                .show(ui);
+            let r = if reading {
+                let tap = ui.interact(out.response.rect, edit_id.with("tap"), Sense::click());
+                if tap.clicked() {
+                    if let Some(pos) = tap.interact_pointer_pos() {
+                        let cursor = out.galley.cursor_from_pos(pos - out.galley_pos);
+                        let mut state = out.state.clone();
+                        state.cursor.set_char_range(Some(egui::text::CCursorRange::one(cursor.ccursor)));
+                        state.store(ui.ctx(), edit_id);
+                    }
+                    ui.memory_mut(|m| m.request_focus(edit_id));
+                }
+                // Long-press still offers Cut, Copy, Paste and Select all for this note.
+                let mut r = tap;
+                r.id = edit_id;
+                r
+            } else {
+                out.response
+            };
             crate::textmenu::text_menu(&r, &mut note.text);
             if focus_text {
                 r.request_focus();

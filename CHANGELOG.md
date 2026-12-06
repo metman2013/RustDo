@@ -10,6 +10,12 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.6.6 - 2026-12-06
+
+### Fixed
+- Android: scrolling inside a long sticky note works smoothly. Drag the note's text to scroll it (it used to start selecting text and jump around); tap to start typing where you tapped.
+- Deleting a sticky note: Delete and Cancel now appear in the note's top bar, right where you clicked 🗑 (or the menu), instead of on the other side of the note. A quick double-click on 🗑 only asks, it doesn't delete.
+
 ## 0.6.5 - 2026-12-05
 
 ### New

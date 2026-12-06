@@ -3,6 +3,12 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.6.6 - 2026-12-06
+
+### Behoben
+- Android: In langen Haftnotizen lässt sich jetzt flüssig scrollen. Zieh den Text der Notiz, um zu scrollen (vorher wurde Text markiert und die Notiz sprang hin und her); tippe, um an der Stelle zu schreiben.
+- Haftnotiz löschen: Löschen und Abbrechen erscheinen jetzt in der oberen Leiste der Notiz, genau dort, wo du auf 🗑 (oder das Menü) geklickt hast, statt auf der anderen Seite. Ein schneller Doppelklick auf 🗑 fragt nur nach und löscht nicht.
+
 ## 0.6.5 - 2026-12-05
 
 ### Neu
