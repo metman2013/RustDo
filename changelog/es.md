@@ -3,9 +3,15 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.6.6 - 2026-12-06
+
+### Correcciones
+- Android: desplazarse dentro de una nota rápida larga ahora es fluido. Arrastra el texto de la nota para desplazarla (antes empezaba a seleccionar texto y saltaba); toca para escribir donde tocaste.
+- Eliminar una nota rápida: Eliminar y Cancelar aparecen ahora en la barra superior de la nota, justo donde hiciste clic en 🗑 (o el menú), en vez de al otro lado de la nota. Un doble clic rápido en 🗑 solo pregunta, no elimina.
+
 ## 0.6.5 - 2026-12-05
 
-### Nuevo
+### Novedades
 - Android: RustDo ahora puede actualizarse solo (el APK de GitHub). Cuando sale una nueva versión, la descarga y la instala cuando sales de la aplicación, para que esté al día la próxima vez que la abras. O toca Instalar ahora en el aviso.
 - La primera vez, Android te pide permitir que RustDo instale aplicaciones, y una vez que confirmes la actualización. Después (Android 12 y posteriores), las actualizaciones se instalan sin preguntar. Desactívalo en Configuración › Acerca de › Instalar actualizaciones automáticamente.
 - Cada descarga se comprueba con la suma de verificación que publica GitHub, y Android solo la acepta si está firmada igual que tu aplicación. La versión de Google Play no hace esto: la actualiza Google Play.

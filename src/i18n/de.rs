@@ -152,7 +152,6 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("Created {date}", "Erstellt {date}"),
     ("Daily", "Täglich"),
     ("Daily backups will also go to {path}", "Tägliche Sicherungen gehen jetzt auch nach {path}"),
-    ("Delete", "Löschen"),
     ("Delete list", "Liste löschen"),
     ("Delete list?", "Liste löschen?"),
     ("Delete note", "Notiz löschen"),
