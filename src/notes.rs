@@ -144,6 +144,8 @@ pub const CHECKED: &str = "☑ ";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Group {
     Pinned,
+    /// Notes shared with others (not pinned).
+    Shared,
     Section(String),
     /// Notes without a section.
     Other,
@@ -154,6 +156,7 @@ impl Group {
     pub fn key(&self) -> String {
         match self {
             Group::Pinned => "pinned".into(),
+            Group::Shared => "shared".into(),
             Group::Section(name) => format!("section:{}", name.to_lowercase()),
             Group::Other => "other".into(),
         }
@@ -223,6 +226,26 @@ impl StickyNote {
                 None => CheckItem { text: l.strip_prefix(UNCHECKED).unwrap_or(l).to_string(), done: false },
             })
             .collect()
+    }
+
+    /// The note as a list: its name (the heading or first line) and a task for each
+    /// checklist item, or each other line (bullets like "- " or "• " dropped).
+    pub fn as_list(&self) -> (String, Vec<CheckItem>) {
+        if self.is_checklist() {
+            let name = self.heading().map(str::to_string).unwrap_or_else(|| tr("Sticky note").to_string());
+            let items = self.items().into_iter().filter(|i| !i.text.trim().is_empty()).map(|i| CheckItem { text: i.text.trim().to_string(), ..i }).collect();
+            return (name, items);
+        }
+        let mut lines = self.text.lines().map(str::trim).filter(|l| !l.is_empty());
+        let name = lines.next().unwrap_or(tr("Sticky note")).to_string();
+        let items = lines
+            .map(|l| {
+                let l = ["- ", "* ", "• ", "– "].iter().find_map(|b| l.strip_prefix(b)).unwrap_or(l);
+                CheckItem { text: l.trim().to_string(), done: false }
+            })
+            .filter(|i| !i.text.is_empty())
+            .collect();
+        (name, items)
     }
 
     /// Writes `items` back as the note's text (after its heading, if it has one).
@@ -324,6 +347,13 @@ pub struct Notes {
     /// and synced notes there by themselves; from now on only the ones you ask for go.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub desktop_opt_in: bool,
+    /// Wide walls: the notes under their sections (Pinned, each section, Other notes)
+    /// instead of where they were placed. Per device: not synced.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub grouped: bool,
+    /// Notes shared with others (each with its own code). Per device: not synced.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shares: Vec<crate::sync::NoteShare>,
 }
 
 impl Notes {
@@ -597,6 +627,9 @@ pub fn merge_three(base: &Notes, ours: &Notes, theirs: &Notes) -> Notes {
         collapsed_groups: if ours.collapsed_groups == base.collapsed_groups { theirs.collapsed_groups.clone() } else { ours.collapsed_groups.clone() },
         wall_layout: ours.wall_layout || theirs.wall_layout,
         desktop_opt_in: ours.desktop_opt_in || theirs.desktop_opt_in,
+        grouped: if ours.grouped == base.grouped { theirs.grouped } else { ours.grouped },
+        // Only the main window shares notes: its copy is the one that's up to date.
+        shares: if ours.shares == base.shares { theirs.shares.clone() } else { ours.shares.clone() },
     }
 }
 
@@ -782,6 +815,21 @@ pub mod browser {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_note_becomes_a_list() {
+        let now = chrono::NaiveDate::from_ymd_opt(2026, 12, 6).unwrap().and_hms_opt(9, 0, 0).unwrap();
+        let mut n = StickyNote::new(now, [255, 240, 120]);
+        n.text = "Groceries\n- Oat milk\n\n• Bread\nEggs".into();
+        let (name, items) = n.as_list();
+        assert_eq!(name, "Groceries");
+        assert_eq!(items.iter().map(|i| i.text.as_str()).collect::<Vec<_>>(), ["Oat milk", "Bread", "Eggs"]);
+        n.text = format!("Trip\n{UNCHECKED}Tickets\n{CHECKED}Passport");
+        let (name, items) = n.as_list();
+        assert_eq!(name, "Trip");
+        assert_eq!(items.len(), 2);
+        assert!(items[1].done && !items[0].done);
+    }
+
     fn now() -> NaiveDateTime {
         chrono::NaiveDate::from_ymd_opt(2026, 11, 22).unwrap().and_hms_opt(12, 0, 0).unwrap()
     }
@@ -894,6 +942,18 @@ mod tests {
                 (Group::Section("Tech".into()), vec![a]),
             ]
         );
+        // A shared note gets its own group after the pinned ones, out of its section; a
+        // pinned shared note stays pinned.
+        let share = |note| crate::sync::NoteShare {
+            note,
+            share: crate::sync::Share { list_id: uuid::Uuid::new_v4(), hub: String::new(), code: String::new(), rev: 0, known: Default::default(), last_sync: None },
+        };
+        n.shares = vec![share(a), share(b)];
+        assert_eq!(
+            n.column_groups(),
+            vec![(Group::Pinned, vec![b]), (Group::Shared, vec![a]), (Group::Section("Shopping".into()), vec![c])]
+        );
+        n.shares.clear();
         // Tidy up puts the pinned note first and leaves the archived one off the wall.
         n.get_mut(d).unwrap().pos = None;
         n.tidy(2000.0);
@@ -1138,7 +1198,12 @@ fn is_zero(n: &i64) -> bool {
 }
 
 impl Notes {
-    /// The phone column as groups: pinned notes, then each section, then the rest (each
+    /// True if the note is shared with others (it has a share on this device).
+    pub fn is_shared(&self, id: uuid::Uuid) -> bool {
+        self.shares.iter().any(|s| s.note == id)
+    }
+
+    /// The phone column as groups: pinned notes, then shared ones, then each section, then the rest (each
     /// in the column's order). The heading is None for the pinned group's and the rest's
     /// own label; archived notes aren't included.
     pub fn column_groups(&self) -> Vec<(Group, Vec<uuid::Uuid>)> {
@@ -1149,17 +1214,23 @@ impl Notes {
         if !pinned.is_empty() {
             groups.push((Group::Pinned, pinned));
         }
+        // A shared note sits under Shared rather than its section (each note shows once).
+        let free = |n: &StickyNote| !n.archived && !n.pinned && !self.is_shared(n.id);
+        let shared: Vec<_> = order.iter().copied().filter(|id| get(id).is_some_and(|n| !n.archived && !n.pinned && self.is_shared(n.id))).collect();
+        if !shared.is_empty() {
+            groups.push((Group::Shared, shared));
+        }
         for sec in self.sections() {
             let ids: Vec<_> = order
                 .iter()
                 .copied()
-                .filter(|id| get(id).is_some_and(|n| !n.archived && !n.pinned && n.section.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(&sec))))
+                .filter(|id| get(id).is_some_and(|n| free(n) && n.section.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(&sec))))
                 .collect();
             if !ids.is_empty() {
                 groups.push((Group::Section(sec), ids));
             }
         }
-        let rest: Vec<_> = order.iter().copied().filter(|id| get(id).is_some_and(|n| !n.archived && !n.pinned && n.section.is_none())).collect();
+        let rest: Vec<_> = order.iter().copied().filter(|id| get(id).is_some_and(|n| free(n) && n.section.is_none())).collect();
         if !rest.is_empty() {
             groups.push((Group::Other, rest));
         }

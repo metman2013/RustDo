@@ -154,7 +154,11 @@ fn opened(code: &str, resp: &SyncResponse) -> (SyncResponse, usize) {
 
 /// What this device changed in a shared list since its last sync.
 pub fn outgoing(store: &Store, share: &Share, now_ms: i64) -> Outgoing {
-    let now = current(store, share.list_id);
+    outgoing_from(current(store, share.list_id), share, now_ms)
+}
+
+/// What changed in a share's content (`now`: id → (kind, data)) since its last sync.
+fn outgoing_from(now: HashMap<Uuid, (&'static str, Value)>, share: &Share, now_ms: i64) -> Outgoing {
     let key = e2e::Secret::parse(&share.code).map(|s| s.key());
     let mut changes = Vec::new();
     let mut sent = HashMap::new();
@@ -287,6 +291,130 @@ pub fn join(store: &mut Store, hub: &str, code: &str, resp: &SyncResponse) -> Op
     };
     apply(store, &mut share, &nothing_sent, resp);
     Some(share)
+}
+
+// ---------------------------------------------------------------- shared sticky notes
+//
+// A sticky note is shared like a list, with its own code: the hub holds a `list` item
+// (the note's first line, marked as a note) and the `note` itself. Only what the note says
+// and how it looks is shared; where it sits, its section, pin and archive stay with each
+// person. Deleting a shared note only stops sharing it on that device.
+
+/// A sticky note on this device that's shared with others (kept in notes.json).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NoteShare {
+    pub note: Uuid,
+    #[serde(flatten)]
+    pub share: Share,
+}
+
+/// The parts of a note that are shared.
+pub fn note_data(note: &crate::notes::StickyNote) -> Value {
+    serde_json::json!({
+        "text": note.text,
+        "color": note.color,
+        "text_color": note.text_color,
+        "text_size": note.text_size,
+    })
+}
+
+fn note_current(notes: &crate::notes::Notes, ns: &NoteShare) -> HashMap<Uuid, (&'static str, Value)> {
+    let mut out = HashMap::new();
+    if let Some(note) = notes.get(ns.note) {
+        out.insert(ns.share.list_id, ("list", serde_json::json!({ "name": note.title(), "kind": "note" })));
+        out.insert(note.id, ("note", note_data(note)));
+    }
+    out
+}
+
+/// What this device changed in a shared note since its last sync.
+pub fn note_outgoing(notes: &crate::notes::Notes, ns: &NoteShare, now_ms: i64) -> Outgoing {
+    let mut out = outgoing_from(note_current(notes, ns), &ns.share, now_ms);
+    // The note itself is never deleted through sharing (deleting it stops sharing).
+    out.request.changes.retain(|c| !(c.deleted && c.id == ns.note));
+    out.sent.retain(|id, fp| !(fp.is_none() && *id == ns.note));
+    out
+}
+
+/// Applies the hub's answer to a shared note. Returns whether the note changed here.
+pub fn note_apply(notes: &mut crate::notes::Notes, ns: &mut NoteShare, out: &Outgoing, resp: &SyncResponse) -> bool {
+    let (resp, unreadable) = opened(&ns.share.code, resp);
+    for (id, fp) in &out.sent {
+        match fp {
+            Some(fp) => ns.share.known.insert(*id, *fp),
+            None => ns.share.known.remove(id),
+        };
+    }
+    let mut changed = false;
+    for item in &resp.changes {
+        match item.kind.as_str() {
+            "note" if !item.deleted && item.id == ns.note => {
+                let Some(note) = notes.get_mut(ns.note) else { continue };
+                // Edited here since we sent: keep ours (it goes out next round).
+                if Some(fingerprint(&note_data(note))) != ns.share.known.get(&item.id).copied() {
+                    continue;
+                }
+                if apply_note_data(note, &item.data) {
+                    note.updated = chrono::Local::now().naive_local();
+                    changed = true;
+                }
+                ns.share.known.insert(item.id, fingerprint(&note_data(note)));
+            }
+            "list" => {
+                // The first line, as the hub has it: ours goes out when it differs.
+                if let Some(local) = note_current(notes, ns).get(&ns.share.list_id) {
+                    if fingerprint(&local.1) == fingerprint(&item.data) {
+                        ns.share.known.insert(ns.share.list_id, fingerprint(&item.data));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if unreadable == 0 {
+        ns.share.rev = resp.rev;
+    }
+    changed
+}
+
+/// Puts shared fields from the hub into a note. True if anything changed.
+fn apply_note_data(note: &mut crate::notes::StickyNote, data: &Value) -> bool {
+    let before = note_data(note);
+    if let Some(t) = data.get("text").and_then(Value::as_str) {
+        note.text = t.to_string();
+    }
+    if let Ok(c) = serde_json::from_value::<[u8; 3]>(data.get("color").cloned().unwrap_or(Value::Null)) {
+        note.color = c;
+    }
+    if let Some(c) = data.get("text_color") {
+        note.text_color = serde_json::from_value(c.clone()).unwrap_or(None);
+    }
+    if let Some(sz) = data.get("text_size").and_then(Value::as_f64) {
+        note.text_size = sz as f32;
+    }
+    note_data(note) != before
+}
+
+/// A code that turned out to be a shared note: the note (with the shared parts from the
+/// hub) and its share. `None` if the code is for a list.
+pub fn join_note(hub: &str, code: &str, resp: &SyncResponse, now: chrono::NaiveDateTime) -> Option<(crate::notes::StickyNote, NoteShare)> {
+    let (first, _) = opened(code, resp);
+    let is_note = first.changes.iter().any(|i| i.kind == "list" && i.data.get("kind").and_then(Value::as_str) == Some("note"));
+    if !is_note {
+        return None;
+    }
+    let item = first.changes.iter().find(|i| i.kind == "note" && !i.deleted)?;
+    let mut note = crate::notes::StickyNote::new(now, [0xFF, 0xF1, 0x76]);
+    note.id = item.id;
+    apply_note_data(&mut note, &item.data);
+    let list = first.changes.iter().find(|i| i.kind == "list");
+    let mut known = HashMap::from([(note.id, fingerprint(&note_data(&note)))]);
+    if let Some(l) = list {
+        known.insert(resp.list_id, fingerprint(&l.data));
+    }
+    let share = Share { list_id: resp.list_id, hub: hub.to_string(), code: code.to_string(), rev: resp.rev, known, last_sync: None };
+    let note_id = note.id;
+    Some((note, NoteShare { note: note_id, share }))
 }
 
 fn current_fingerprint(store: &Store, list_id: Uuid, id: Uuid) -> Option<u64> {
@@ -589,6 +717,49 @@ mod tests {
         round(&mut alice, &mut a_share, &mut hub, 4000);
         assert_eq!(titles(&alice, list), ["Eggs", "Milk"], "nothing lost or garbled");
         assert_eq!(a_share.rev, rev_before, "not moved on: it comes again");
+    }
+
+    #[test]
+    fn shared_notes_sync_both_ways_encrypted() {
+        use crate::notes::Notes;
+        let secret = e2e::Secret::generate().unwrap().display();
+        let mut alice = Notes::default();
+        let id = alice.add(now(), None);
+        alice.get_mut(id).unwrap().text = "Gift ideas\nBook".into();
+        alice.get_mut(id).unwrap().section = Some("Home".into());
+        let share_id = Uuid::new_v4();
+        let mut a = NoteShare { note: id, share: Share { code: secret.clone(), ..share_for(share_id) } };
+        let mut hub = FakeHub { list_id: Some(share_id), ..Default::default() };
+        let out = note_outgoing(&alice, &a, 1000);
+        note_apply(&mut alice, &mut a, &out, &hub.sync(&out.request));
+        let on_hub = serde_json::to_string(&hub.items.values().collect::<Vec<_>>()).unwrap();
+        assert!(!on_hub.contains("Gift") && !on_hub.contains("Book"), "the hub can't read it: {on_hub}");
+
+        // Bob joins: the note arrives (without Alice's section).
+        let first = hub.sync(&SyncRequest { code: hub_code(&secret), since: 0, changes: Vec::new() });
+        let mut bob = Notes::default();
+        let (note, mut b) = join_note("https://hub", &secret, &first, now()).expect("a note");
+        assert_eq!(note.id, id);
+        assert_eq!(note.text, "Gift ideas\nBook");
+        assert_eq!(note.section, None);
+        bob.notes.push(note);
+        // A list's code isn't taken for a note.
+        assert!(join_note("https://hub", "K7QM-2XPD", &SyncResponse { list_id: share_id, rev: 0, changes: vec![] }, now()).is_none());
+
+        // Bob edits; Alice gets it, and keeps her section.
+        bob.get_mut(id).unwrap().text = "Gift ideas\nBook\nScarf".into();
+        let out = note_outgoing(&bob, &b, 2000);
+        note_apply(&mut bob, &mut b, &out, &hub.sync(&out.request));
+        let out = note_outgoing(&alice, &a, 3000);
+        assert!(out.request.changes.is_empty(), "nothing new from Alice");
+        assert!(note_apply(&mut alice, &mut a, &out, &hub.sync(&out.request)));
+        assert_eq!(alice.get(id).unwrap().text, "Gift ideas\nBook\nScarf");
+        assert_eq!(alice.get(id).unwrap().section.as_deref(), Some("Home"));
+
+        // Deleting it on Bob's side doesn't delete Alice's.
+        bob.notes.clear();
+        let out = note_outgoing(&bob, &b, 4000);
+        assert!(out.request.changes.iter().all(|c| !c.deleted || c.id != id));
     }
 
     #[test]

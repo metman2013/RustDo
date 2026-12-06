@@ -10,6 +10,16 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.6.7 - 2026-12-06
+
+### New
+- Share a sticky note with someone: 👥 Share… in the note's 🎨 menu gives a code and a link. They open the link (or Join a shared list with the code) and get their own copy, and edits to the text, checklist and colours show up for both of you. End-to-end encrypted, like shared lists. Shared notes show 👥 and have their own 👥 Shared filter, and their own heading when grouped.
+- Sticky notes: ✔ Task or list in the 🎨 menu turns a note into a task (a checklist becomes its subtasks) or into a list named after the first line, with a task for each other line or checklist item. Copy as a task or Copy as a list does the same and keeps the note.
+- Sticky notes on a wide screen: ☰ Group by section (next to the filters) shows your notes under 📍 Pinned, each section and Other notes, like on a phone. Switch it off to get your own arrangement back. The filters now appear as soon as you have one section or a pinned note, with Other notes for the notes in no section.
+
+### Fixed
+- Android: the keyboard now shows word suggestions, autocorrects and lets you swipe-type in RustDo's text boxes. RustDo used to receive typing one key at a time, so the keyboard couldn't see the words.
+
 ## 0.6.6 - 2026-12-06
 
 ### Fixed

@@ -124,6 +124,36 @@ public class MainActivity extends NativeActivity {
         return l;
     }
 
+    // ------------------------------------------------------------------ keyboard (see Ime)
+
+    /** Registered by Rust: the keyboard edited the text, draw a new frame. */
+    static native void imeChanged();
+
+    /** A text box was selected: the keyboard edits `text` (positions in UTF-16 units). */
+    public void imeStart(String text, int start, int end, boolean multiline) {
+        Ime.start(this, text, start, end, multiline);
+    }
+
+    /** RustDo changed the text or cursor itself (ignored if the keyboard edited since `seen`). */
+    public void imeSet(String text, int start, int end, int seen) {
+        Ime.set(this, text, start, end, seen);
+    }
+
+    /** No text box selected: hide the keyboard. */
+    public void imeStop() {
+        Ime.stop(this);
+    }
+
+    /** Show the keyboard again for the selected text box. */
+    public void imeShow() {
+        Ime.show(this);
+    }
+
+    /** The keyboard's latest "version\nstart\nend\ntext" if it changed since `seen`, else null. */
+    public String imeTake(int seen) {
+        return Ime.take(seen);
+    }
+
     // ------------------------------------------------------------------ updates (see Updater)
 
     /** Whether this build can update itself (the APK from GitHub, not Google Play's). */

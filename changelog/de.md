@@ -3,6 +3,16 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.6.7 - 2026-12-06
+
+### Neu
+- Haftnotiz mit jemandem teilen: 👥 Teilen… im 🎨-Menü der Notiz gibt dir einen Code und einen Link. Die andere Person öffnet den Link (oder tritt mit dem Code einer geteilten Liste bei) und bekommt eine eigene Kopie; Änderungen an Text, Checkliste und Farben sehen dann beide. Ende-zu-Ende-verschlüsselt, wie geteilte Listen. Geteilte Notizen zeigen 👥 und haben einen eigenen Filter 👥 Geteilt, gruppiert auch eine eigene Überschrift.
+- Haftnotizen: ✔ Aufgabe oder Liste im 🎨-Menü macht aus einer Notiz eine Aufgabe (eine Checkliste wird zu Unteraufgaben) oder eine Liste, benannt nach der ersten Zeile, mit einer Aufgabe für jede weitere Zeile oder jeden Checklisten-Eintrag. Als Aufgabe kopieren oder Als Liste kopieren macht dasselbe und behält die Notiz.
+- Haftnotizen auf breiten Bildschirmen: ☰ Nach Abschnitt gruppieren (neben den Filtern) zeigt deine Notizen unter 📍 Angeheftet, jedem Abschnitt und Weitere Notizen, wie auf dem Handy. Schalte es aus, um deine eigene Anordnung zurückzubekommen. Die Filter erscheinen jetzt schon ab einem Abschnitt oder einer angehefteten Notiz, mit Weitere Notizen für Notizen ohne Abschnitt.
+
+### Behoben
+- Android: Die Tastatur zeigt jetzt Wortvorschläge, korrigiert automatisch und lässt dich in RustDos Textfeldern wischen. Vorher kam die Eingabe Taste für Taste bei RustDo an, sodass die Tastatur die Wörter nicht sehen konnte.
+
 ## 0.6.6 - 2026-12-06
 
 ### Behoben

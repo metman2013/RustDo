@@ -3,6 +3,16 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.6.7 - 2026-12-06
+
+### Nouveautés
+- Partagez un pense-bête avec quelqu'un : 👥 Partager… dans le menu 🎨 de la note donne un code et un lien. L'autre personne ouvre le lien (ou rejoint une liste partagée avec le code) et obtient sa propre copie ; les modifications du texte, de la liste de contrôle et des couleurs apparaissent pour vous deux. Chiffré de bout en bout, comme les listes partagées. Les notes partagées affichent 👥 et ont leur propre filtre 👥 Partagées, et leur propre titre quand elles sont groupées.
+- Pense-bêtes : ✔ Tâche ou liste dans le menu 🎨 transforme une note en tâche (une liste de contrôle devient ses sous-tâches) ou en liste nommée d'après la première ligne, avec une tâche pour chaque autre ligne ou élément. Copier comme tâche ou Copier comme liste fait de même et garde la note.
+- Pense-bêtes sur grand écran : ☰ Grouper par section (à côté des filtres) affiche vos notes sous 📍 Épinglées, chaque section et Autres notes, comme sur un téléphone. Désactivez-le pour retrouver votre propre disposition. Les filtres apparaissent maintenant dès que vous avez une section ou une note épinglée, avec Autres notes pour les notes sans section.
+
+### Corrections
+- Android : le clavier propose maintenant des suggestions de mots, corrige automatiquement et permet la saisie gestuelle dans les champs de texte de RustDo. Avant, RustDo recevait la saisie touche par touche, et le clavier ne voyait pas les mots.
+
 ## 0.6.6 - 2026-12-06
 
 ### Corrections

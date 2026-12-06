@@ -312,6 +312,81 @@ mod android {
         .flatten()
     }
 
+    // ---------------------------------------------------------------- the keyboard (Ime.java)
+
+    static IME_CTX: OnceLock<eframe::egui::Context> = OnceLock::new();
+    static IME_REGISTERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    /// Called by Java (MainActivity.imeChanged) when the keyboard edited the text.
+    extern "system" fn ime_changed(_env: JNIEnv, _class: jni::objects::JClass) {
+        if let Some(ctx) = IME_CTX.get() {
+            ctx.request_repaint();
+        }
+    }
+
+    /// Lets Java wake RustDo up when the keyboard types (registered once).
+    pub fn ime_init(ctx: &eframe::egui::Context) {
+        let _ = IME_CTX.set(ctx.clone());
+        if IME_REGISTERED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        let ok = with_env(|env, activity| {
+            let class = env.get_object_class(activity)?;
+            let method = jni::NativeMethod {
+                name: "imeChanged".into(),
+                sig: "()V".into(),
+                fn_ptr: ime_changed as *mut std::ffi::c_void,
+            };
+            env.register_native_methods(&class, &[method])
+        });
+        if ok.is_none() {
+            log::warn!("keyboard: couldn't register imeChanged");
+        }
+    }
+
+    pub fn ime_start(text: &str, start: i32, end: i32, multiline: bool) {
+        with_env(|env, activity| {
+            let t = env.new_string(text)?;
+            env.call_method(
+                activity,
+                "imeStart",
+                "(Ljava/lang/String;IIZ)V",
+                &[JValue::Object(&t), JValue::Int(start), JValue::Int(end), JValue::Bool(multiline as u8)],
+            )
+            .map(|_| ())
+        });
+    }
+
+    pub fn ime_set(text: &str, start: i32, end: i32, seen: i32) {
+        with_env(|env, activity| {
+            let t = env.new_string(text)?;
+            env.call_method(
+                activity,
+                "imeSet",
+                "(Ljava/lang/String;III)V",
+                &[JValue::Object(&t), JValue::Int(start), JValue::Int(end), JValue::Int(seen)],
+            )
+            .map(|_| ())
+        });
+    }
+
+    /// The keyboard's text if it changed since `seen`: (version, start, end, text).
+    pub fn ime_take(seen: i32) -> Option<(i32, i32, i32, String)> {
+        let s = with_env(|env, activity| {
+            let s = env.call_method(activity, "imeTake", "(I)Ljava/lang/String;", &[JValue::Int(seen)])?.l()?;
+            if s.is_null() {
+                return Ok(None);
+            }
+            Ok(Some(String::from(env.get_string(&jni::objects::JString::from(s))?)))
+        })
+        .flatten()?;
+        let mut parts = s.splitn(4, '\n');
+        let version = parts.next()?.parse().ok()?;
+        let start = parts.next()?.parse().ok()?;
+        let end = parts.next()?.parse().ok()?;
+        Some((version, start, end, parts.next().unwrap_or("").to_string()))
+    }
+
     pub fn show_keyboard(show: bool) {
         if let Some(app) = APP.get() {
             if show {
@@ -766,6 +841,53 @@ pub fn web_touch_screen() -> bool {
 pub fn leave_app() {
     #[cfg(target_os = "android")]
     let _ = std::panic::catch_unwind(android::move_to_background);
+}
+
+/// Android's on-screen keyboard as a real text field (suggestions, autocorrect, swipe
+/// typing): see Ime.java. Positions are in UTF-16 units, as Android counts. Does nothing
+/// elsewhere.
+pub mod ime {
+    pub fn init(ctx: &eframe::egui::Context) {
+        #[cfg(target_os = "android")]
+        super::android::ime_init(ctx);
+        let _ = ctx;
+    }
+
+    /// A text box is selected: the keyboard edits a copy of `text`.
+    pub fn start(text: &str, start: usize, end: usize, multiline: bool) {
+        #[cfg(target_os = "android")]
+        super::android::ime_start(text, start as i32, end as i32, multiline);
+        let _ = (text, start, end, multiline);
+    }
+
+    /// RustDo changed the text or cursor itself (`seen`: the keyboard's last version taken).
+    pub fn set(text: &str, start: usize, end: usize, seen: i32) {
+        #[cfg(target_os = "android")]
+        super::android::ime_set(text, start as i32, end as i32, seen);
+        let _ = (text, start, end, seen);
+    }
+
+    pub fn stop() {
+        #[cfg(target_os = "android")]
+        super::android::call_void("imeStop");
+    }
+
+    /// Shows the keyboard again for the selected text box.
+    pub fn show() {
+        #[cfg(target_os = "android")]
+        super::android::call_void("imeShow");
+    }
+
+    /// The keyboard's text if it changed since `seen`: (version, start, end, text).
+    pub fn take(seen: i32) -> Option<(i32, usize, usize, String)> {
+        #[cfg(target_os = "android")]
+        return super::android::ime_take(seen).map(|(v, a, b, t)| (v, a.max(0) as usize, b.max(0) as usize, t));
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = seen;
+            None
+        }
+    }
 }
 
 /// Shows or hides the on-screen keyboard. Only needed on Android.

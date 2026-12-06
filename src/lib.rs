@@ -10,6 +10,7 @@ pub mod e2e;
 pub mod i18n;
 pub mod import;
 pub mod keep;
+pub mod keyboard;
 pub mod model;
 pub mod msnotes;
 pub mod mstodo;

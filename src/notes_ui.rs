@@ -923,7 +923,7 @@ fn note_window(ctx: &egui::Context, shared: &SharedNotes, id: Uuid) {
             ctx.request_repaint_of(ViewportId::ROOT);
         }
         // Only offered in the main window (it makes the task); not in a note window.
-        NoteAction::ToTask => {}
+        NoteAction::Convert(..) | NoteAction::Share => {}
         NoteAction::Fold => {
             let n = &mut s.notes.notes[index];
             n.collapsed = !n.collapsed;
@@ -952,8 +952,11 @@ enum NoteAction {
     Delete,
     /// Put the note away in the Archive.
     Archive,
-    /// Make a task from the note (the main window only).
-    ToTask,
+    /// Make a task or a list from the note, keeping the note (true) or not (the main
+    /// window only).
+    Convert(Convert, bool),
+    /// Share the note with someone (the main window only).
+    Share,
     /// Fold the window up to its title bar, or open it again.
     Fold,
 }
@@ -1112,9 +1115,25 @@ fn note_menu_rest(ui: &mut egui::Ui, note: &mut StickyNote, action: &mut NoteAct
         ui.checkbox(&mut note.on_top, tr("📌 Keep on top of other windows"));
         opacity_slider(ui, note);
     }
-    if in_app && ui.button(tr("✔  Turn into a task")).on_hover_text(tr("Makes a task from this note (a checklist becomes its subtasks)")).clicked() {
-        *action = NoteAction::ToTask;
-        ui.close_menu();
+    if in_app {
+        ui.menu_button(tr("✔  Task or list"), |ui| {
+            let items = [
+                (Convert::Task, false, tr("Turn into a task"), tr("Makes a task from this note (a checklist becomes its subtasks), and removes the note")),
+                (Convert::Task, true, tr("Copy as a task"), tr("Makes a task from this note and keeps the note")),
+                (Convert::List, false, tr("Turn into a list"), tr("Makes a list named after the first line, with a task for each other line (or checklist item), and removes the note")),
+                (Convert::List, true, tr("Copy as a list"), tr("Makes a list from this note and keeps the note")),
+            ];
+            for (to, keep, label, tip) in items {
+                if ui.button(label).on_hover_text(tip).clicked() {
+                    *action = NoteAction::Convert(to, keep);
+                    ui.close_menu();
+                }
+            }
+        });
+        if ui.button(tr("👥  Share…")).on_hover_text(tr("Share this note with someone: edits show up for both of you")).clicked() {
+            *action = NoteAction::Share;
+            ui.close_menu();
+        }
     }
     if ui.button(tr("🗄  Archive")).on_hover_text(tr("Puts the note away; bring it back from the Archive")).clicked() {
         *action = NoteAction::Archive;
@@ -1196,8 +1215,10 @@ pub enum PageAction {
     Restore,
     /// Phones: the ☰ button (back to the lists).
     ShowLists,
-    /// Make a task from this note (and remove the note).
-    NoteToTask(Uuid),
+    /// Make a task or a list from this note, and keep the note (true) or remove it.
+    NoteConvert(Uuid, Convert, bool),
+    /// "Share…": share this note with someone.
+    ShareNote(Uuid),
     /// A note was archived (the main window offers Undo).
     Archived(Uuid),
     /// "Import from Google Keep…" (pick a Takeout zip).
@@ -1343,6 +1364,9 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
 
     let sections = s.notes.sections();
     let archived_count = s.notes.notes.iter().filter(|n| n.archived).count();
+    // Which notes are shared (their top bar shows 👥).
+    let shared: std::collections::HashSet<Uuid> = s.notes.shares.iter().map(|ns| ns.note).collect();
+    ui.ctx().data_mut(|d| d.insert_temp(Id::new(SHARED_NOTES_ID), shared.clone()));
     if s.notes.notes.iter().all(|n| n.archived) {
         ui.add_space(40.0);
         ui.vertical_centered(|ui| {
@@ -1382,11 +1406,14 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
     let searching = !query.is_empty();
     ui.add_space(4.0);
 
-    // Filter chips (once there are two or more sections): All · Pinned · each section.
+    // Filter chips (once there's a section, a pinned or a shared note): All · Pinned · Shared · each section
+    // · the notes in no section.
     let filter_id = Id::new("note_filter");
     let mut filter: NoteFilter = ui.ctx().data(|d| d.get_temp(filter_id)).unwrap_or_default();
     let any_pinned = s.notes.notes.iter().any(|n| n.pinned && !n.archived);
-    if sections.len() >= 2 {
+    let any_other = s.notes.notes.iter().any(|n| !n.archived && n.section.is_none());
+    let any_shared = s.notes.notes.iter().any(|n| !n.archived && shared.contains(&n.id));
+    if !sections.is_empty() || any_pinned || any_shared {
         ui.horizontal_wrapped(|ui| {
             if ui.selectable_label(filter == NoteFilter::All, tr("All")).clicked() {
                 filter = NoteFilter::All;
@@ -1394,10 +1421,26 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
             if any_pinned && ui.selectable_label(filter == NoteFilter::Pinned, tr("📍 Pinned")).clicked() {
                 filter = NoteFilter::Pinned;
             }
+            if any_shared && ui.selectable_label(filter == NoteFilter::Shared, tr("👥 Shared")).on_hover_text(tr("The notes you share with others")).clicked() {
+                filter = NoteFilter::Shared;
+            }
             for sec in &sections {
                 let on = matches!(&filter, NoteFilter::Section(f) if f.eq_ignore_ascii_case(sec));
                 if ui.selectable_label(on, sec).clicked() {
                     filter = NoteFilter::Section(sec.clone());
+                }
+            }
+            if !sections.is_empty() && any_other && ui.selectable_label(filter == NoteFilter::Other, tr("Other notes")).clicked() {
+                filter = NoteFilter::Other;
+            }
+            // Wide walls: the notes under their sections, like on a phone (or back to
+            // where you placed them).
+            if !narrow {
+                ui.add_space(12.0);
+                let tip = tr("Shows the notes under their sections, like on a phone, instead of where you placed them (that's kept for when you switch back)");
+                if ui.selectable_label(s.notes.grouped, tr("☰ Group by section")).on_hover_text(tip).clicked() {
+                    s.notes.grouped = !s.notes.grouped;
+                    s.changed();
                 }
             }
         });
@@ -1405,14 +1448,19 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
     } else {
         filter = NoteFilter::All;
     }
-    // A filter whose section is gone shows everything again.
-    if let NoteFilter::Section(f) = &filter {
-        if !sections.iter().any(|s| s.eq_ignore_ascii_case(f)) {
-            filter = NoteFilter::All;
-        }
+    // A filter with nothing left to show shows everything again.
+    let gone = match &filter {
+        NoteFilter::Section(f) => !sections.iter().any(|s| s.eq_ignore_ascii_case(f)),
+        NoteFilter::Pinned => !any_pinned,
+        NoteFilter::Shared => !any_shared,
+        NoteFilter::Other => sections.is_empty() || !any_other,
+        NoteFilter::All => false,
+    };
+    if gone {
+        filter = NoteFilter::All;
     }
     ui.ctx().data_mut(|d| d.insert_temp(filter_id, filter.clone()));
-    let visible = |n: &StickyNote| !n.archived && filter.matches(n) && (!searching || n.matches_query(&query));
+    let visible = |n: &StickyNote| !n.archived && filter.matches(n, &shared) && (!searching || n.matches_query(&query));
     if searching && !s.notes.notes.iter().any(visible) {
         let archived_hits = s.notes.notes.iter().filter(|n| n.archived && n.matches_query(&query)).count();
         ui.add_space(30.0);
@@ -1449,37 +1497,8 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
                 if ids.is_empty() {
                     continue;
                 }
-                if headings && filter == NoteFilter::All && !searching {
-                    let title = match &group {
-                        notes::Group::Pinned => tr("📍 Pinned").to_string(),
-                        notes::Group::Section(name) => name.clone(),
-                        notes::Group::Other => tr("Other notes").to_string(),
-                    };
-                    ui.add_space(4.0);
-                    // Tap a heading to fold its notes away (or show them again).
-                    let key = group.key();
-                    let folded = s.notes.collapsed_groups.contains(&key);
-                    let label = if folded { format!("{title}  ({})", ids.len()) } else { title };
-                    let row = ui
-                        .horizontal(|ui| {
-                            let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-                            let icon = ui.interact(r, Id::new(("group_icon", &key)), Sense::hover());
-                            egui::collapsing_header::paint_default_icon(ui, if folded { 0.0 } else { 1.0 }, &icon);
-                            ui.add(egui::Label::new(RichText::new(label).strong().weak()).selectable(false));
-                        })
-                        .response;
-                    let row = ui.interact(row.rect, Id::new(("group_heading", &key)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-                    if row.clicked() {
-                        if folded {
-                            s.notes.collapsed_groups.retain(|k| *k != key);
-                        } else {
-                            s.notes.collapsed_groups.push(key);
-                        }
-                        s.changed();
-                    }
-                    if folded {
-                        continue;
-                    }
+                if headings && filter == NoteFilter::All && !searching && group_heading(ui, &mut s, &group, ids.len()) {
+                    continue;
                 }
                 for id in ids {
                     let Shared { notes, confirm_delete, focus, cards, card_actions, .. } = &mut *s;
@@ -1532,44 +1551,29 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
                 archive_section(ui, &mut s, &query);
             }
         });
-    } else if searching {
-        // The matching notes side by side, in reading order of the wall, at their own
-        // sizes; they can't be moved here (the wall's arrangement is kept for later).
+    } else if searching || filter != NoteFilter::All || (s.notes.grouped && (!sections.is_empty() || any_pinned || any_shared)) {
+        // The matching (or filtered) notes side by side, in reading order of the wall, at
+        // their own sizes; or, grouped, under their sections. They can't be moved here (the
+        // wall's arrangement is kept for later).
         egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
-            let mut ids: Vec<(Uuid, [f32; 2])> = s.notes.notes.iter().filter(|n| visible(n)).map(|n| (n.id, n.pos.unwrap_or([0.0, 0.0]))).collect();
-            ids.sort_by(|a, b| (a.1[1], a.1[0]).partial_cmp(&(b.1[1], b.1[0])).unwrap_or(std::cmp::Ordering::Equal));
-            let gap = notes::WALL_GAP;
-            let width = ui.available_width();
-            let mut places: Vec<(Uuid, egui::Rect)> = Vec::new();
-            let (mut x, mut y, mut row_h) = (0.0_f32, 0.0_f32, 0.0_f32);
-            for (id, _) in ids {
-                let Some(note) = s.notes.get(id) else { continue };
-                let size = wall_size(ui, note).min(Vec2::new(width, f32::INFINITY));
-                if x > 0.0 && x + size.x > width {
-                    x = 0.0;
-                    y += row_h + gap;
-                    row_h = 0.0;
-                }
-                places.push((id, egui::Rect::from_min_size(Pos2::new(x, y), size)));
-                x += size.x + gap;
-                row_h = row_h.max(size.y);
-            }
-            let (area, _) = ui.allocate_exact_size(Vec2::new(width, y + row_h + gap), Sense::hover());
-            ui.ctx().data_mut(|d| d.insert_temp(Id::new(SEARCH_FLOW_ID), true));
-            for (id, rect) in places {
-                let Shared { notes, confirm_delete, focus, cards, card_actions, .. } = &mut *s;
-                let Some(note) = notes.get_mut(id) else { continue };
-                let rect = rect.translate(area.min.to_vec2());
-                let focus_this = *focus == Some(id);
-                let card = note.list.and_then(|l| cards.get(&l));
-                if let Some(a) = wall_card(ui, note, rect, *confirm_delete == Some(id), focus_this, false, &sections, card, card_actions) {
-                    actions.push((id, a));
-                }
-                if focus_this {
-                    *focus = None;
+            let by_position = |s: &Shared, ids: Vec<Uuid>| {
+                let mut ids: Vec<(Uuid, [f32; 2])> = ids.into_iter().filter_map(|id| s.notes.get(id).map(|n| (id, n.pos.unwrap_or([0.0, 0.0])))).collect();
+                ids.sort_by(|a, b| (a.1[1], a.1[0]).partial_cmp(&(b.1[1], b.1[0])).unwrap_or(std::cmp::Ordering::Equal));
+                ids.into_iter().map(|(id, _)| id).collect::<Vec<Uuid>>()
+            };
+            if searching || filter != NoteFilter::All {
+                let ids = by_position(&s, s.notes.notes.iter().filter(|n| visible(n)).map(|n| n.id).collect());
+                flow_notes(ui, &mut s, ids, &sections, &mut actions);
+            } else {
+                for (group, ids) in s.notes.column_groups() {
+                    let ids: Vec<Uuid> = ids.into_iter().filter(|id| s.notes.get(*id).is_some_and(visible)).collect();
+                    if ids.is_empty() || group_heading(ui, &mut s, &group, ids.len()) {
+                        continue;
+                    }
+                    let ids = by_position(&s, ids);
+                    flow_notes(ui, &mut s, ids, &sections, &mut actions);
                 }
             }
-            ui.ctx().data_mut(|d| d.insert_temp(Id::new(SEARCH_FLOW_ID), false));
             archive_section(ui, &mut s, &query);
         });
     } else {
@@ -1596,9 +1600,9 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
             }
             // Bottom note first, so the top note is drawn (and takes clicks) last. Pinned
             // notes stay on top of the others.
-            let mut ids: Vec<Uuid> = s.notes.notes.iter().filter(|n| !n.archived && filter.matches(n)).map(|n| n.id).collect();
+            let mut ids: Vec<Uuid> = s.notes.notes.iter().filter(|n| !n.archived && filter.matches(n, &shared)).map(|n| n.id).collect();
             // The note in front (just made or clicked) is on top of them all.
-            let front = s.notes.notes.iter().rev().find(|n| !n.archived && filter.matches(n)).map(|n| n.id);
+            let front = s.notes.notes.iter().rev().find(|n| !n.archived && filter.matches(n, &shared)).map(|n| n.id);
             ids.sort_by_key(|id| if Some(*id) == front { 2 } else { u8::from(s.notes.get(*id).is_some_and(|n| n.pinned)) });
             for id in ids {
                 let Shared { notes, confirm_delete, focus, cards, card_actions, .. } = &mut *s;
@@ -1645,7 +1649,8 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
                 s.archive(id, true);
                 page_action = PageAction::Archived(id);
             }
-            WallAction::ToTask => page_action = PageAction::NoteToTask(id),
+            WallAction::Convert(to, keep) => page_action = PageAction::NoteConvert(id, to, keep),
+            WallAction::Share => page_action = PageAction::ShareNote(id),
             WallAction::Desktop(on) => {
                 let beside = ui.ctx().input(|i| i.viewport().outer_rect);
                 s.show_on_desktop(id, on, beside);
@@ -1670,7 +1675,17 @@ enum WallAction {
     CancelDelete,
     Delete,
     Archive,
-    ToTask,
+    Convert(Convert, bool),
+    Share,
+}
+
+/// What a note can become.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Convert {
+    /// One task: the first line its title, the rest its notes (a checklist: its subtasks).
+    Task,
+    /// A new list: the first line its name, each other line (or checklist item) a task.
+    List,
 }
 
 /// One note on the wall (or, on a phone, in the column). `movable`: drag the top bar to
@@ -1812,6 +1827,10 @@ fn wall_card(
                 ui.ctx().data_mut(|d| d.insert_temp(Id::new("note_drag"), id));
             }
         }
+        let shared = ui.ctx().data(|d| d.get_temp::<std::collections::HashSet<Uuid>>(Id::new(SHARED_NOTES_ID))).is_some_and(|s| s.contains(&id));
+        if shared && !is_card {
+            ui.label(RichText::new("👥").size(icon_size).color(bar_ink)).on_hover_text(tr("Shared: edits show up for everyone it's shared with"));
+        }
         if is_card {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| card_title(ui, list_card, bar_ink, if touch { 17.0 } else { 14.0 }));
         } else if folded {
@@ -1825,7 +1844,8 @@ fn wall_card(
             NoteAction::AskDelete => action = Some(WallAction::AskDelete),
             NoteAction::Delete => action = Some(WallAction::Delete),
             NoteAction::Archive => action = Some(WallAction::Archive),
-            NoteAction::ToTask => action = Some(WallAction::ToTask),
+            NoteAction::Convert(to, keep) => action = Some(WallAction::Convert(to, keep)),
+            NoteAction::Share => action = Some(WallAction::Share),
             _ => {}
         }
     });
@@ -2230,6 +2250,8 @@ fn checklist_body(ui: &mut egui::Ui, note: &mut StickyNote, ink: Color32) -> boo
 
 const SEARCH_ID: &str = "note_search";
 const SEARCH_FOCUS_ID: &str = "note_search_focus";
+/// The shared notes (a set of ids), for the wall cards.
+const SHARED_NOTES_ID: &str = "rustdo_shared_notes";
 const SEARCH_FLOW_ID: &str = "note_search_flow";
 
 /// Opens the Sticky notes page's search with `query` in it (from the sidebar's search).
@@ -2252,21 +2274,97 @@ pub fn clear_search(ctx: &egui::Context) -> bool {
     had
 }
 
+/// Notes side by side at their own sizes, wrapping onto new rows (search results, a
+/// filter, and the grouped wall).
+fn flow_notes(ui: &mut egui::Ui, s: &mut Shared, ids: Vec<Uuid>, sections: &[String], actions: &mut Vec<(Uuid, WallAction)>) {
+    let gap = notes::WALL_GAP;
+    let width = ui.available_width();
+    let mut places: Vec<(Uuid, egui::Rect)> = Vec::new();
+    let (mut x, mut y, mut row_h) = (0.0_f32, 0.0_f32, 0.0_f32);
+    for id in ids {
+        let Some(note) = s.notes.get(id) else { continue };
+        let size = wall_size(ui, note).min(Vec2::new(width, f32::INFINITY));
+        if x > 0.0 && x + size.x > width {
+            x = 0.0;
+            y += row_h + gap;
+            row_h = 0.0;
+        }
+        places.push((id, egui::Rect::from_min_size(Pos2::new(x, y), size)));
+        x += size.x + gap;
+        row_h = row_h.max(size.y);
+    }
+    let (area, _) = ui.allocate_exact_size(Vec2::new(width, y + row_h + gap), Sense::hover());
+    ui.ctx().data_mut(|d| d.insert_temp(Id::new(SEARCH_FLOW_ID), true));
+    for (id, rect) in places {
+        let Shared { notes, confirm_delete, focus, cards, card_actions, .. } = &mut *s;
+        let Some(note) = notes.get_mut(id) else { continue };
+        let rect = rect.translate(area.min.to_vec2());
+        let focus_this = *focus == Some(id);
+        let card = note.list.and_then(|l| cards.get(&l));
+        if let Some(a) = wall_card(ui, note, rect, *confirm_delete == Some(id), focus_this, false, sections, card, card_actions) {
+            actions.push((id, a));
+        }
+        if focus_this {
+            *focus = None;
+        }
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(Id::new(SEARCH_FLOW_ID), false));
+}
+
+/// A group's heading (📍 Pinned, a section, Other notes); click it to fold the group away
+/// or show it again. True while folded.
+fn group_heading(ui: &mut egui::Ui, s: &mut Shared, group: &notes::Group, count: usize) -> bool {
+    let title = match group {
+        notes::Group::Pinned => tr("📍 Pinned").to_string(),
+        notes::Group::Shared => tr("👥 Shared").to_string(),
+        notes::Group::Section(name) => name.clone(),
+        notes::Group::Other => tr("Other notes").to_string(),
+    };
+    ui.add_space(4.0);
+    let key = group.key();
+    let folded = s.notes.collapsed_groups.contains(&key);
+    let label = if folded { format!("{title}  ({count})") } else { title };
+    let row = ui
+        .horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+            let icon = ui.interact(r, Id::new(("group_icon", &key)), Sense::hover());
+            egui::collapsing_header::paint_default_icon(ui, if folded { 0.0 } else { 1.0 }, &icon);
+            ui.add(egui::Label::new(RichText::new(label).strong().weak()).selectable(false));
+        })
+        .response;
+    let row = ui.interact(row.rect, Id::new(("group_heading", &key)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    if row.clicked() {
+        if folded {
+            s.notes.collapsed_groups.retain(|k| *k != key);
+        } else {
+            s.notes.collapsed_groups.push(key);
+        }
+        s.changed();
+    }
+    folded
+}
+
 /// Which notes the wall shows.
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
 enum NoteFilter {
     #[default]
     All,
     Pinned,
+    /// The notes shared with others.
+    Shared,
     Section(String),
+    /// The notes in no section.
+    Other,
 }
 
 impl NoteFilter {
-    fn matches(&self, n: &StickyNote) -> bool {
+    fn matches(&self, n: &StickyNote, shared: &std::collections::HashSet<Uuid>) -> bool {
         match self {
             Self::All => true,
             Self::Pinned => n.pinned,
+            Self::Shared => shared.contains(&n.id),
             Self::Section(s) => n.section.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(s)),
+            Self::Other => n.section.is_none(),
         }
     }
 }

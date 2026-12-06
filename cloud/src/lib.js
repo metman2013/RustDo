@@ -1,7 +1,7 @@
 // Helpers and limits for the sharing service (index.js), kept apart so tests can load them
 // (a Worker's main module may only export its handler and Durable Object classes).
 
-export const VERSION = "0.6.6";
+export const VERSION = "0.6.7";
 export const PROTOCOL = 1;
 
 // Limits, so the service can't be used as free storage. RustDo itself stays far below.
@@ -14,7 +14,7 @@ export const LIMITS = {
 // What each kind of store takes: a shared list, or one person's account ("Sync my devices",
 // RustDo 0.6.1), which also holds sticky notes, settings and background pictures.
 export const STORES = {
-  list: { kinds: ["list", "task"], itemBytes: 64 * 1024, items: 5000, bytes: 16 * 1024 * 1024 },
+  list: { kinds: ["list", "task", "note"], itemBytes: 64 * 1024, items: 5000, bytes: 16 * 1024 * 1024 },
   account: {
     kinds: ["list", "task", "note", "settings", "share", "image"],
     itemBytes: 128 * 1024,

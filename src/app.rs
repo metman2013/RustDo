@@ -160,6 +160,14 @@ struct ShareDialog {
     confirm_stop: Option<bool>,
 }
 
+/// "Share note": sharing one sticky note through RustDo sharing.
+struct NoteShareDialog {
+    note: Uuid,
+    /// The share being made (its id on the hub), while waiting for the answer.
+    making: Option<Uuid>,
+    error: Option<String>,
+}
+
 struct Toast {
     text: String,
     undo: Option<UndoOp>,
@@ -203,6 +211,8 @@ pub struct TodoApp {
     /// Held while this window is open, so the tray's "Open RustDo" brings it to the front.
     _app_lock: Option<std::fs::File>,
     keyboard_shown: bool,
+    /// Android: the keyboard's text field, kept in step with the selected text box.
+    ime: crate::keyboard::ImeSync,
     /// Whether the window had the focus last frame (to bring the keyboard back on return).
     window_focused: Option<bool>,
     update_rx: Option<Receiver<CheckResult>>,
@@ -296,6 +306,7 @@ pub struct TodoApp {
     sync_soon: bool,
     sync_error: Option<String>,
     share_dialog: Option<ShareDialog>,
+    note_share: Option<NoteShareDialog>,
     /// The "How family sharing works" guide is open.
     hub_guide: bool,
     // "Sync my devices"
@@ -414,6 +425,7 @@ impl TodoApp {
             confirm_turn_off: None,
             _app_lock: if companion::SUPPORTED { companion::lock_app() } else { None },
             keyboard_shown: false,
+            ime: Default::default(),
             window_focused: None,
             update_rx: None,
             update_manual: false,
@@ -477,6 +489,7 @@ impl TodoApp {
             sync_soon: false,
             sync_error: None,
             share_dialog: None,
+            note_share: None,
             hub_guide: false,
             account_rx: None,
             account_last: None,
@@ -2993,8 +3006,20 @@ impl TodoApp {
             return;
         }
         let since = self.last_sync_at.map(|t| t.elapsed());
+        let note_shares = {
+            let mut s = notes_ui::lock(&self.notes);
+            // A shared note that was deleted here isn't shared from here any more.
+            let before = s.notes.shares.len();
+            let notes = &s.notes;
+            let kept: Vec<sync::NoteShare> = notes.shares.iter().filter(|ns| notes.get(ns.note).is_some()).cloned().collect();
+            if kept.len() != before {
+                s.notes.shares = kept;
+                s.changed();
+            }
+            !s.notes.shares.is_empty()
+        };
         let due = !self.sync_jobs.is_empty()
-            || (!self.store.shares.is_empty()
+            || ((!self.store.shares.is_empty() || note_shares)
                 && since.is_none_or(|e| e >= self.sync_every() || (self.sync_soon && e >= StdDuration::from_secs(2))));
         if !due {
             return;
@@ -3006,13 +3031,22 @@ impl TodoApp {
         for share in &self.store.shares {
             jobs.push(Job::Sync { hub: share.hub.clone(), out: sync::outgoing(&self.store, share, now_ms) });
         }
+        {
+            let s = notes_ui::lock(&self.notes);
+            for ns in &s.notes.shares {
+                jobs.push(Job::Sync { hub: ns.share.hub.clone(), out: sync::note_outgoing(&s.notes, ns, now_ms) });
+            }
+        }
         self.sync_rx = Some(sync::run(jobs, ctx.clone()));
     }
 
     fn sync_done(&mut self, done: Done) {
         match done {
             Done::Synced(out, Ok(resp)) => {
-                let Some(idx) = self.store.shares.iter().position(|s| s.list_id == out.list_id) else { return };
+                let Some(idx) = self.store.shares.iter().position(|s| s.list_id == out.list_id) else {
+                    self.note_synced(&out, &resp);
+                    return;
+                };
                 if resp.list_id != out.list_id {
                     self.sync_error = Some(tr("the hub has a different list under this code").into());
                     return;
@@ -3034,6 +3068,9 @@ impl TodoApp {
             }
             Done::Synced(_, Err(e)) => self.sync_error = Some(e),
             Done::Closed => {}
+            Done::Shared { list_id, hub, result } if self.note_share.as_ref().is_some_and(|d| d.making == Some(list_id)) => {
+                self.note_shared(list_id, hub, result);
+            }
             Done::Shared { list_id, hub, result } => {
                 let dialog = self.share_dialog.as_mut().filter(|d| d.list == Some(list_id));
                 match result {
@@ -3079,6 +3116,12 @@ impl TodoApp {
                 }
             }
             Done::Joined { hub, code, result } => {
+                if let Ok(resp) = &result {
+                    if let Some((note, ns)) = sync::join_note(&hub, &code, resp, Local::now().naive_local()) {
+                        self.joined_note(note, ns);
+                        return;
+                    }
+                }
                 let dialog = self.share_dialog.as_mut().filter(|d| d.list.is_none());
                 match result {
                     Ok(resp) => match sync::join(&mut self.store, &hub, &code, &resp) {
@@ -3109,6 +3152,189 @@ impl TodoApp {
                     }
                 }
             }
+        }
+    }
+
+    /// A shared note's round with the hub came back.
+    fn note_synced(&mut self, out: &sync::Outgoing, resp: &sync::SyncResponse) {
+        let mut s = notes_ui::lock(&self.notes);
+        let Some(idx) = s.notes.shares.iter().position(|ns| ns.share.list_id == out.list_id) else { return };
+        let mut ns = s.notes.shares.remove(idx);
+        let before = ns.share.rev;
+        sync::note_apply(&mut s.notes, &mut ns, out, resp);
+        ns.share.last_sync = Some(Local::now().naive_local());
+        let changed = ns.share.rev != before || !out.sent.is_empty();
+        s.notes.shares.insert(idx, ns);
+        if changed {
+            s.changed();
+        }
+        self.sync_error = None;
+    }
+
+    /// "Share note": RustDo sharing made the note's code (or couldn't).
+    fn note_shared(&mut self, list_id: Uuid, hub: String, result: Result<String, String>) {
+        let Some(d) = self.note_share.as_mut() else { return };
+        d.making = None;
+        match result {
+            Ok(code) => {
+                let note = d.note;
+                let mut s = notes_ui::lock(&self.notes);
+                if s.notes.get(note).is_some() && !s.notes.shares.iter().any(|ns| ns.note == note) {
+                    let share = sync::Share { list_id, hub, code, rev: 0, known: Default::default(), last_sync: None };
+                    s.notes.shares.push(sync::NoteShare { note, share });
+                    s.changed();
+                }
+                self.last_sync_at = None; // upload it right away
+            }
+            Err(e) => d.error = Some(e),
+        }
+    }
+
+    /// Someone's shared note was joined: it goes on the Sticky notes page.
+    fn joined_note(&mut self, note: notes::StickyNote, ns: sync::NoteShare) {
+        let title = note.title().to_string();
+        let mut s = notes_ui::lock(&self.notes);
+        if s.notes.get(note.id).is_some() {
+            drop(s);
+            if let Some(d) = self.share_dialog.as_mut() {
+                d.busy = false;
+                d.error = Some(tr("You already have this note.").into());
+            }
+            return;
+        }
+        let mut ns = ns;
+        ns.share.last_sync = Some(Local::now().naive_local());
+        s.notes.notes.push(note);
+        s.notes.shares.push(ns);
+        s.changed();
+        drop(s);
+        self.share_dialog = None;
+        self.notes_page = true;
+        self.show_nav = false;
+        platform::clear_link();
+        self.notify(trf("Joined the shared note “{title}”", &[("title", &title)]));
+    }
+
+    fn open_note_share(&mut self, note: Uuid) {
+        self.note_share = Some(NoteShareDialog { note, making: None, error: None });
+    }
+
+    /// "Share note": make a code for a sticky note, or show it, or stop sharing.
+    fn note_share_dialog(&mut self, ctx: &egui::Context) {
+        let Some(d) = self.note_share.as_ref() else { return };
+        let note = d.note;
+        let busy = d.making.is_some();
+        let error = d.error.clone();
+        let (title, existing) = {
+            let s = notes_ui::lock(&self.notes);
+            let Some(n) = s.notes.get(note) else {
+                drop(s);
+                self.note_share = None;
+                return;
+            };
+            (n.title().to_string(), s.notes.shares.iter().find(|ns| ns.note == note).cloned())
+        };
+        let mut open = true;
+        let mut share = false;
+        let mut stop = false;
+        let heading = if existing.is_some() { tr("Shared note") } else { tr("Share note") };
+        dialog_window(ctx, heading, self.insets).open(&mut open).show(ctx, |ui| {
+            ui.set_max_width(dialog_width(ui, 380.0));
+            match &existing {
+                Some(ns) => {
+                    ui.add(egui::Label::new(trf("“{title}” is shared. Anyone with this code or link can add it to their RustDo; edits show up for everyone:", &[("title", &title)])).wrap());
+                    ui.add_space(4.0);
+                    ui.add(egui::Label::new(RichText::new(&ns.share.code).monospace().size(18.0).strong()).selectable(true).wrap());
+                    if let Some(secret) = crate::e2e::Secret::parse(&ns.share.code) {
+                        let qr_id = Id::new(("note_share_qr", note));
+                        let mut show_qr = ui.data(|d| d.get_temp::<bool>(qr_id)).unwrap_or(false);
+                        ui.horizontal_wrapped(|ui| {
+                            copy_button(ui, tr("Copy code"), || ns.share.code.clone());
+                            let link = secret.link();
+                            copy_button(ui, tr("Copy link"), move || link.clone());
+                            let label = if show_qr { tr("Hide QR code") } else { tr("QR code") };
+                            if ui.button(label).clicked() {
+                                show_qr = !show_qr;
+                            }
+                        });
+                        ui.data_mut(|d| d.insert_temp(qr_id, show_qr));
+                        if show_qr {
+                            ui.add(egui::Label::new(RichText::new(tr("Scan it with a phone's camera: RustDo opens with the code filled in.")).small()).wrap());
+                            ui.vertical_centered(|ui| qr_code(ui, &secret.link(), 220.0));
+                        }
+                    }
+                    ui.label(RichText::new(tr("🔒 End-to-end encrypted: the hub can't read this note.")).color(Color32::from_rgb(0x16, 0xA3, 0x4A)).small());
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(tr("Shared: the text, checklist and colours. Where the note sits, its section and pin stay yours. To add it, the other person opens the link, or chooses Join a shared list and types the code."))
+                                .weak()
+                                .small(),
+                        )
+                        .wrap(),
+                    );
+                    let status = match (&self.sync_error, ns.share.last_sync) {
+                        (Some(e), _) => RichText::new(trf("Can't sync right now: {e}", &[("e", &e)])).color(DANGER),
+                        (None, Some(t)) => RichText::new(trf("Last synced {time}", &[("time", &format_time(t, self.store.settings.clock_24h))])).weak(),
+                        (None, None) => RichText::new(tr("Syncing…")).weak(),
+                    };
+                    ui.label(status.small());
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if ui.button(tr("Done")).clicked() {
+                            self.note_share = None;
+                        }
+                        if ui.button(tr("Stop sharing on this device")).on_hover_text(tr("The note stays here, but stops syncing with the others")).clicked() {
+                            stop = true;
+                        }
+                    });
+                }
+                None => {
+                    ui.add(egui::Label::new(trf("Share “{title}” with someone: they get their own copy, and edits show up for both of you.", &[("title", &title)])).wrap());
+                    ui.add_space(4.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(tr("Shared through RustDo sharing, end-to-end encrypted. Only the text, checklist and colours are shared; where the note sits, its section and pin stay yours."))
+                                .weak()
+                                .small(),
+                        )
+                        .wrap(),
+                    );
+                    if let Some(e) = &error {
+                        ui.colored_label(DANGER, e);
+                    }
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(!busy, egui::Button::new(RichText::new(tr("Share")).color(Color32::WHITE)).fill(ACCENT)).clicked() {
+                            share = true;
+                        }
+                        if busy {
+                            ui.spinner();
+                        }
+                        if ui.button(tr("Cancel")).clicked() {
+                            self.note_share = None;
+                        }
+                    });
+                }
+            }
+        });
+        if !open {
+            self.note_share = None;
+        }
+        if share {
+            let list_id = Uuid::new_v4();
+            if let Some(d) = self.note_share.as_mut() {
+                d.making = Some(list_id);
+                d.error = None;
+            }
+            self.sync_jobs.push(Job::Share { hub: sync::service(), list_id });
+        }
+        if stop {
+            let mut s = notes_ui::lock(&self.notes);
+            s.notes.shares.retain(|ns| ns.note != note);
+            s.changed();
+            drop(s);
+            self.note_share = None;
+            self.notify(tr("The note isn't shared from this device any more."));
         }
     }
 
@@ -4895,7 +5121,41 @@ impl TodoApp {
     /// A sticky note becomes a task in the default list: its first line the title, a
     /// checklist's items the subtasks (ticks kept), other text the task's note. The note
     /// goes away.
-    fn note_to_task(&mut self, id: Uuid) {
+    /// "Task or list": a task or a new list made from a sticky note, which goes away
+    /// (Turn into…) or stays (Copy as…).
+    fn note_convert(&mut self, id: Uuid, to: notes_ui::Convert, keep: bool) {
+        match to {
+            notes_ui::Convert::Task => self.note_to_task(id, keep),
+            notes_ui::Convert::List => self.note_to_list(id, keep),
+        }
+    }
+
+    /// A new list from a note: named after its heading or first line, a task for each
+    /// checklist item (ticks kept) or other line.
+    fn note_to_list(&mut self, id: Uuid, keep: bool) {
+        let Some(note) = notes_ui::lock(&self.notes).notes.get(id).cloned() else { return };
+        let now = Local::now().naive_local();
+        let (name, items) = note.as_list();
+        let Some(list) = self.store.add_list(&name) else { return };
+        // New tasks go to the top: add the last one first, so the list reads like the note.
+        for item in items.into_iter().rev() {
+            if let Some(task) = self.store.add_task(&item.text, View::List(list), now) {
+                if item.done {
+                    self.store.set_done(task, true, now);
+                }
+            }
+        }
+        if !keep {
+            notes_ui::lock(&self.notes).delete(id);
+        }
+        self.dirty = true;
+        self.view = View::List(list);
+        self.notes_page = false;
+        let count = self.store.tasks.iter().filter(|t| t.list_id == list).count();
+        self.notify(trf("Made the list “{list}” ({count} tasks).", &[("list", &name), ("count", &count.to_string())]));
+    }
+
+    fn note_to_task(&mut self, id: Uuid, keep: bool) {
         let Some(note) = notes_ui::lock(&self.notes).notes.get(id).cloned() else { return };
         let now = Local::now().naive_local();
         let title = note.title().to_string();
@@ -4919,6 +5179,11 @@ impl TodoApp {
                 lines.next();
                 t.notes = lines.collect::<Vec<_>>().join("\n").trim().to_string();
             }
+        }
+        if keep {
+            self.dirty = true;
+            self.notify(trf("Copied “{title}” as a task in “{list}”.", &[("title", &title), ("list", &self.store.list_name(list))]));
+            return;
         }
         notes_ui::lock(&self.notes).delete(id);
         self.dirty = true;
@@ -4961,7 +5226,8 @@ impl TodoApp {
                 notes_ui::PageAction::Backup => self.backup_notes(ctx, Local::now().date_naive()),
                 notes_ui::PageAction::Restore => self.pick_notes_restore_file(ctx),
                 notes_ui::PageAction::ShowLists => self.show_nav = true,
-                notes_ui::PageAction::NoteToTask(id) => self.note_to_task(id),
+                notes_ui::PageAction::NoteConvert(id, to, keep) => self.note_convert(id, to, keep),
+                notes_ui::PageAction::ShareNote(id) => self.open_note_share(id),
                 notes_ui::PageAction::ImportKeep => self.keep_help = true,
                 notes_ui::PageAction::ImportMsNotes => self.ms_notes_help = true,
                 notes_ui::PageAction::Archived(id) => {
@@ -6085,6 +6351,9 @@ impl eframe::App for TodoApp {
         if hold_back_pointer_gone(&mut raw_input.events, &mut self.held_pointer_gone) {
             ctx.request_repaint();
         }
+        if cfg!(target_os = "android") {
+            self.ime.before_frame(ctx, raw_input);
+        }
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
@@ -6231,7 +6500,11 @@ impl eframe::App for TodoApp {
             self.sync_soon = true;
             self.account_soon = true;
         }
-        if wants_keyboard != self.keyboard_shown || (wants_keyboard && (tapped || came_back)) {
+        if cfg!(target_os = "android") {
+            // A real text field for the keyboard (suggestions, autocorrect): see keyboard.rs.
+            self.ime.after_frame(ctx, wants_keyboard && (tapped || came_back));
+            self.keyboard_shown = wants_keyboard;
+        } else if wants_keyboard != self.keyboard_shown || (wants_keyboard && (tapped || came_back)) {
             platform::show_keyboard(wants_keyboard);
             self.keyboard_shown = wants_keyboard;
         }
@@ -6258,6 +6531,7 @@ impl eframe::App for TodoApp {
         self.alert_windows(ctx, now);
         self.delete_list_dialog(ctx);
         self.share_dialog(ctx);
+        self.note_share_dialog(ctx);
         self.import_dialog(ctx, now);
         self.restore_dialog(ctx);
         self.whats_new_dialog(ctx);
