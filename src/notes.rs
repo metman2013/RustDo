@@ -324,6 +324,10 @@ pub struct Notes {
     /// and synced notes there by themselves; from now on only the ones you ask for go.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub desktop_opt_in: bool,
+    /// Wide walls: the notes under their sections (Pinned, each section, Other notes)
+    /// instead of where they were placed. Per device: not synced.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub grouped: bool,
 }
 
 impl Notes {
@@ -597,6 +601,7 @@ pub fn merge_three(base: &Notes, ours: &Notes, theirs: &Notes) -> Notes {
         collapsed_groups: if ours.collapsed_groups == base.collapsed_groups { theirs.collapsed_groups.clone() } else { ours.collapsed_groups.clone() },
         wall_layout: ours.wall_layout || theirs.wall_layout,
         desktop_opt_in: ours.desktop_opt_in || theirs.desktop_opt_in,
+        grouped: if ours.grouped == base.grouped { theirs.grouped } else { ours.grouped },
     }
 }
 

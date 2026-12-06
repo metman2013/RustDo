@@ -1382,11 +1382,13 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
     let searching = !query.is_empty();
     ui.add_space(4.0);
 
-    // Filter chips (once there are two or more sections): All · Pinned · each section.
+    // Filter chips (once there's a section or a pinned note): All · Pinned · each section
+    // · the notes in no section.
     let filter_id = Id::new("note_filter");
     let mut filter: NoteFilter = ui.ctx().data(|d| d.get_temp(filter_id)).unwrap_or_default();
     let any_pinned = s.notes.notes.iter().any(|n| n.pinned && !n.archived);
-    if sections.len() >= 2 {
+    let any_other = s.notes.notes.iter().any(|n| !n.archived && n.section.is_none());
+    if !sections.is_empty() || any_pinned {
         ui.horizontal_wrapped(|ui| {
             if ui.selectable_label(filter == NoteFilter::All, tr("All")).clicked() {
                 filter = NoteFilter::All;
@@ -1400,16 +1402,33 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
                     filter = NoteFilter::Section(sec.clone());
                 }
             }
+            if !sections.is_empty() && any_other && ui.selectable_label(filter == NoteFilter::Other, tr("Other notes")).clicked() {
+                filter = NoteFilter::Other;
+            }
+            // Wide walls: the notes under their sections, like on a phone (or back to
+            // where you placed them).
+            if !narrow {
+                ui.add_space(12.0);
+                let tip = tr("Shows the notes under their sections, like on a phone, instead of where you placed them (that's kept for when you switch back)");
+                if ui.selectable_label(s.notes.grouped, tr("☰ Group by section")).on_hover_text(tip).clicked() {
+                    s.notes.grouped = !s.notes.grouped;
+                    s.changed();
+                }
+            }
         });
         ui.add_space(4.0);
     } else {
         filter = NoteFilter::All;
     }
-    // A filter whose section is gone shows everything again.
-    if let NoteFilter::Section(f) = &filter {
-        if !sections.iter().any(|s| s.eq_ignore_ascii_case(f)) {
-            filter = NoteFilter::All;
-        }
+    // A filter with nothing left to show shows everything again.
+    let gone = match &filter {
+        NoteFilter::Section(f) => !sections.iter().any(|s| s.eq_ignore_ascii_case(f)),
+        NoteFilter::Pinned => !any_pinned,
+        NoteFilter::Other => sections.is_empty() || !any_other,
+        NoteFilter::All => false,
+    };
+    if gone {
+        filter = NoteFilter::All;
     }
     ui.ctx().data_mut(|d| d.insert_temp(filter_id, filter.clone()));
     let visible = |n: &StickyNote| !n.archived && filter.matches(n) && (!searching || n.matches_query(&query));
@@ -1449,37 +1468,8 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
                 if ids.is_empty() {
                     continue;
                 }
-                if headings && filter == NoteFilter::All && !searching {
-                    let title = match &group {
-                        notes::Group::Pinned => tr("📍 Pinned").to_string(),
-                        notes::Group::Section(name) => name.clone(),
-                        notes::Group::Other => tr("Other notes").to_string(),
-                    };
-                    ui.add_space(4.0);
-                    // Tap a heading to fold its notes away (or show them again).
-                    let key = group.key();
-                    let folded = s.notes.collapsed_groups.contains(&key);
-                    let label = if folded { format!("{title}  ({})", ids.len()) } else { title };
-                    let row = ui
-                        .horizontal(|ui| {
-                            let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-                            let icon = ui.interact(r, Id::new(("group_icon", &key)), Sense::hover());
-                            egui::collapsing_header::paint_default_icon(ui, if folded { 0.0 } else { 1.0 }, &icon);
-                            ui.add(egui::Label::new(RichText::new(label).strong().weak()).selectable(false));
-                        })
-                        .response;
-                    let row = ui.interact(row.rect, Id::new(("group_heading", &key)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-                    if row.clicked() {
-                        if folded {
-                            s.notes.collapsed_groups.retain(|k| *k != key);
-                        } else {
-                            s.notes.collapsed_groups.push(key);
-                        }
-                        s.changed();
-                    }
-                    if folded {
-                        continue;
-                    }
+                if headings && filter == NoteFilter::All && !searching && group_heading(ui, &mut s, &group, ids.len()) {
+                    continue;
                 }
                 for id in ids {
                     let Shared { notes, confirm_delete, focus, cards, card_actions, .. } = &mut *s;
@@ -1532,44 +1522,29 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
                 archive_section(ui, &mut s, &query);
             }
         });
-    } else if searching {
-        // The matching notes side by side, in reading order of the wall, at their own
-        // sizes; they can't be moved here (the wall's arrangement is kept for later).
+    } else if searching || filter != NoteFilter::All || (s.notes.grouped && (!sections.is_empty() || any_pinned)) {
+        // The matching (or filtered) notes side by side, in reading order of the wall, at
+        // their own sizes; or, grouped, under their sections. They can't be moved here (the
+        // wall's arrangement is kept for later).
         egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
-            let mut ids: Vec<(Uuid, [f32; 2])> = s.notes.notes.iter().filter(|n| visible(n)).map(|n| (n.id, n.pos.unwrap_or([0.0, 0.0]))).collect();
-            ids.sort_by(|a, b| (a.1[1], a.1[0]).partial_cmp(&(b.1[1], b.1[0])).unwrap_or(std::cmp::Ordering::Equal));
-            let gap = notes::WALL_GAP;
-            let width = ui.available_width();
-            let mut places: Vec<(Uuid, egui::Rect)> = Vec::new();
-            let (mut x, mut y, mut row_h) = (0.0_f32, 0.0_f32, 0.0_f32);
-            for (id, _) in ids {
-                let Some(note) = s.notes.get(id) else { continue };
-                let size = wall_size(ui, note).min(Vec2::new(width, f32::INFINITY));
-                if x > 0.0 && x + size.x > width {
-                    x = 0.0;
-                    y += row_h + gap;
-                    row_h = 0.0;
-                }
-                places.push((id, egui::Rect::from_min_size(Pos2::new(x, y), size)));
-                x += size.x + gap;
-                row_h = row_h.max(size.y);
-            }
-            let (area, _) = ui.allocate_exact_size(Vec2::new(width, y + row_h + gap), Sense::hover());
-            ui.ctx().data_mut(|d| d.insert_temp(Id::new(SEARCH_FLOW_ID), true));
-            for (id, rect) in places {
-                let Shared { notes, confirm_delete, focus, cards, card_actions, .. } = &mut *s;
-                let Some(note) = notes.get_mut(id) else { continue };
-                let rect = rect.translate(area.min.to_vec2());
-                let focus_this = *focus == Some(id);
-                let card = note.list.and_then(|l| cards.get(&l));
-                if let Some(a) = wall_card(ui, note, rect, *confirm_delete == Some(id), focus_this, false, &sections, card, card_actions) {
-                    actions.push((id, a));
-                }
-                if focus_this {
-                    *focus = None;
+            let by_position = |s: &Shared, ids: Vec<Uuid>| {
+                let mut ids: Vec<(Uuid, [f32; 2])> = ids.into_iter().filter_map(|id| s.notes.get(id).map(|n| (id, n.pos.unwrap_or([0.0, 0.0])))).collect();
+                ids.sort_by(|a, b| (a.1[1], a.1[0]).partial_cmp(&(b.1[1], b.1[0])).unwrap_or(std::cmp::Ordering::Equal));
+                ids.into_iter().map(|(id, _)| id).collect::<Vec<Uuid>>()
+            };
+            if searching || filter != NoteFilter::All {
+                let ids = by_position(&s, s.notes.notes.iter().filter(|n| visible(n)).map(|n| n.id).collect());
+                flow_notes(ui, &mut s, ids, &sections, &mut actions);
+            } else {
+                for (group, ids) in s.notes.column_groups() {
+                    let ids: Vec<Uuid> = ids.into_iter().filter(|id| s.notes.get(*id).is_some_and(visible)).collect();
+                    if ids.is_empty() || group_heading(ui, &mut s, &group, ids.len()) {
+                        continue;
+                    }
+                    let ids = by_position(&s, ids);
+                    flow_notes(ui, &mut s, ids, &sections, &mut actions);
                 }
             }
-            ui.ctx().data_mut(|d| d.insert_temp(Id::new(SEARCH_FLOW_ID), false));
             archive_section(ui, &mut s, &query);
         });
     } else {
@@ -2252,6 +2227,75 @@ pub fn clear_search(ctx: &egui::Context) -> bool {
     had
 }
 
+/// Notes side by side at their own sizes, wrapping onto new rows (search results, a
+/// filter, and the grouped wall).
+fn flow_notes(ui: &mut egui::Ui, s: &mut Shared, ids: Vec<Uuid>, sections: &[String], actions: &mut Vec<(Uuid, WallAction)>) {
+    let gap = notes::WALL_GAP;
+    let width = ui.available_width();
+    let mut places: Vec<(Uuid, egui::Rect)> = Vec::new();
+    let (mut x, mut y, mut row_h) = (0.0_f32, 0.0_f32, 0.0_f32);
+    for id in ids {
+        let Some(note) = s.notes.get(id) else { continue };
+        let size = wall_size(ui, note).min(Vec2::new(width, f32::INFINITY));
+        if x > 0.0 && x + size.x > width {
+            x = 0.0;
+            y += row_h + gap;
+            row_h = 0.0;
+        }
+        places.push((id, egui::Rect::from_min_size(Pos2::new(x, y), size)));
+        x += size.x + gap;
+        row_h = row_h.max(size.y);
+    }
+    let (area, _) = ui.allocate_exact_size(Vec2::new(width, y + row_h + gap), Sense::hover());
+    ui.ctx().data_mut(|d| d.insert_temp(Id::new(SEARCH_FLOW_ID), true));
+    for (id, rect) in places {
+        let Shared { notes, confirm_delete, focus, cards, card_actions, .. } = &mut *s;
+        let Some(note) = notes.get_mut(id) else { continue };
+        let rect = rect.translate(area.min.to_vec2());
+        let focus_this = *focus == Some(id);
+        let card = note.list.and_then(|l| cards.get(&l));
+        if let Some(a) = wall_card(ui, note, rect, *confirm_delete == Some(id), focus_this, false, sections, card, card_actions) {
+            actions.push((id, a));
+        }
+        if focus_this {
+            *focus = None;
+        }
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(Id::new(SEARCH_FLOW_ID), false));
+}
+
+/// A group's heading (📍 Pinned, a section, Other notes); click it to fold the group away
+/// or show it again. True while folded.
+fn group_heading(ui: &mut egui::Ui, s: &mut Shared, group: &notes::Group, count: usize) -> bool {
+    let title = match group {
+        notes::Group::Pinned => tr("📍 Pinned").to_string(),
+        notes::Group::Section(name) => name.clone(),
+        notes::Group::Other => tr("Other notes").to_string(),
+    };
+    ui.add_space(4.0);
+    let key = group.key();
+    let folded = s.notes.collapsed_groups.contains(&key);
+    let label = if folded { format!("{title}  ({count})") } else { title };
+    let row = ui
+        .horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+            let icon = ui.interact(r, Id::new(("group_icon", &key)), Sense::hover());
+            egui::collapsing_header::paint_default_icon(ui, if folded { 0.0 } else { 1.0 }, &icon);
+            ui.add(egui::Label::new(RichText::new(label).strong().weak()).selectable(false));
+        })
+        .response;
+    let row = ui.interact(row.rect, Id::new(("group_heading", &key)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    if row.clicked() {
+        if folded {
+            s.notes.collapsed_groups.retain(|k| *k != key);
+        } else {
+            s.notes.collapsed_groups.push(key);
+        }
+        s.changed();
+    }
+    folded
+}
+
 /// Which notes the wall shows.
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
 enum NoteFilter {
@@ -2259,6 +2303,8 @@ enum NoteFilter {
     All,
     Pinned,
     Section(String),
+    /// The notes in no section.
+    Other,
 }
 
 impl NoteFilter {
@@ -2267,6 +2313,7 @@ impl NoteFilter {
             Self::All => true,
             Self::Pinned => n.pinned,
             Self::Section(s) => n.section.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(s)),
+            Self::Other => n.section.is_none(),
         }
     }
 }

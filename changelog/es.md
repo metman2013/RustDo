@@ -5,6 +5,9 @@ traducidas. Las versiones que falten aquí aparecen en inglés.
 
 ## 0.6.7 - 2026-12-06
 
+### Novedades
+- Notas rápidas en pantallas anchas: ☰ Agrupar por sección (junto a los filtros) muestra tus notas bajo 📍 Fijadas, cada sección y Otras notas, como en el teléfono. Desactívalo para recuperar tu propia disposición. Los filtros aparecen ahora en cuanto tienes una sección o una nota fijada, con Otras notas para las notas sin sección.
+
 ### Correcciones
 - Android: el teclado ahora muestra sugerencias de palabras, corrige automáticamente y permite escribir deslizando en los cuadros de texto de RustDo. Antes RustDo recibía la escritura tecla a tecla, así que el teclado no podía ver las palabras.
 

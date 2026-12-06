@@ -5,6 +5,9 @@
 
 ## 0.6.7 - 2026-12-06
 
+### Neu
+- Haftnotizen auf breiten Bildschirmen: ☰ Nach Abschnitt gruppieren (neben den Filtern) zeigt deine Notizen unter 📍 Angeheftet, jedem Abschnitt und Weitere Notizen, wie auf dem Handy. Schalte es aus, um deine eigene Anordnung zurückzubekommen. Die Filter erscheinen jetzt schon ab einem Abschnitt oder einer angehefteten Notiz, mit Weitere Notizen für Notizen ohne Abschnitt.
+
 ### Behoben
 - Android: Die Tastatur zeigt jetzt Wortvorschläge, korrigiert automatisch und lässt dich in RustDos Textfeldern wischen. Vorher kam die Eingabe Taste für Taste bei RustDo an, sodass die Tastatur die Wörter nicht sehen konnte.
 

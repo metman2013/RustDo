@@ -5,6 +5,9 @@ traduites. Les versions absentes ici s'affichent en anglais.
 
 ## 0.6.7 - 2026-12-06
 
+### Nouveautés
+- Pense-bêtes sur grand écran : ☰ Grouper par section (à côté des filtres) affiche vos notes sous 📍 Épinglées, chaque section et Autres notes, comme sur un téléphone. Désactivez-le pour retrouver votre propre disposition. Les filtres apparaissent maintenant dès que vous avez une section ou une note épinglée, avec Autres notes pour les notes sans section.
+
 ### Corrections
 - Android : le clavier propose maintenant des suggestions de mots, corrige automatiquement et permet la saisie gestuelle dans les champs de texte de RustDo. Avant, RustDo recevait la saisie touche par touche, et le clavier ne voyait pas les mots.
 
