@@ -3,6 +3,12 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.6.8 - 2026-12-12
+
+### Nouveautés
+- Les sous-tâches peuvent être réordonnées : faites-en glisser une par sa poignée ≡, dans la liste ou dans le volet de détails, ou faites un clic droit (appui long sur téléphone) et choisissez Monter ou Descendre.
+- Modifiez une sous-tâche directement dans la liste : cliquez (ou touchez) son texte, modifiez-le et appuyez sur Entrée ou cliquez ailleurs ; Échap annule. Pour la cocher, c'est maintenant le cercle, et le menu du clic droit propose aussi Modifier et Supprimer la sous-tâche.
+
 ## 0.6.7 - 2026-12-06
 
 ### Nouveautés

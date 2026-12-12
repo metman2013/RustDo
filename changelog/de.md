@@ -3,6 +3,12 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.6.8 - 2026-12-12
+
+### Neu
+- Unteraufgaben lassen sich sortieren: am Griff ≡ ziehen, in der Liste oder im Detailbereich, oder rechtsklicken (auf dem Handy lange drücken) und Nach oben oder Nach unten wählen.
+- Unteraufgaben direkt in der Liste bearbeiten: auf den Text klicken (oder tippen), ändern und mit Enter oder einem Klick daneben übernehmen; Esc macht es rückgängig. Abhaken geht jetzt über den Kreis, und das Rechtsklick-Menü hat auch Bearbeiten und Unteraufgabe löschen.
+
 ## 0.6.7 - 2026-12-06
 
 ### Neu

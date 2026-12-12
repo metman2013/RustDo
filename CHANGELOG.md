@@ -10,6 +10,12 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.6.8 - 2026-12-12
+
+### New
+- Subtasks can be put in order: drag one by its ≡ handle, in the list or in the details pane, or right-click it (long-press on a phone) and choose Move up or Move down.
+- Edit a subtask right in the list: click (or tap) its text, change it and press Enter or click away; Esc puts it back. Ticking it off is now the circle, and the right-click menu has Edit and Delete subtask too.
+
 ## 0.6.7 - 2026-12-06
 
 ### New

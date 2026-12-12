@@ -73,6 +73,12 @@ enum Action {
     ToggleStep(Uuid, Uuid),
     /// Add a subtask from the list (task, title).
     AddStep(Uuid, String),
+    /// Rename a subtask from the list (task, subtask, new title).
+    RenameStep(Uuid, Uuid, String),
+    /// Move a subtask to a new place among its task's subtasks (task, subtask, index).
+    MoveStep(Uuid, Uuid, usize),
+    /// Delete a subtask from the list (task, subtask).
+    DeleteStep(Uuid, Uuid),
     ToggleDone(Uuid),
     ToggleImportant(Uuid),
     ToggleMyDay(Uuid),
@@ -4644,6 +4650,23 @@ impl TodoApp {
                     self.dirty = true;
                 }
             }
+            Action::RenameStep(task, step, title) => {
+                if let Some(s) = self.store.task_mut(task).and_then(|t| t.steps.iter_mut().find(|s| s.id == step)) {
+                    s.title = title.trim().to_string();
+                    self.dirty = true;
+                }
+            }
+            Action::MoveStep(task, step, to) => {
+                if let Some(t) = self.store.task_mut(task) {
+                    self.dirty |= t.move_step(step, to);
+                }
+            }
+            Action::DeleteStep(task, step) => {
+                if let Some(t) = self.store.task_mut(task) {
+                    t.steps.retain(|s| s.id != step);
+                    self.dirty = true;
+                }
+            }
         }
     }
 
@@ -5814,8 +5837,11 @@ impl TodoApp {
                         });
                         ui.add_space(4.0);
                         let mut remove = None;
+                        let drag_key = Id::new(("step_drag_details", id));
+                        let mut rows: Vec<(Uuid, Rect)> = Vec::new();
+                        let touch = is_touch(ui);
                         for (i, step) in task.steps.iter_mut().enumerate() {
-                            ui.horizontal(|ui| {
+                            let row = ui.horizontal(|ui| {
                                 ui.add_space(4.0);
                                 if check_button(ui, step.done, 16.0).clicked() {
                                     step.done = !step.done;
@@ -5825,6 +5851,8 @@ impl TodoApp {
                                     if small_btn(ui, "✖").on_hover_text(tr("Delete subtask")).clicked() {
                                         remove = Some(i);
                                     }
+                                    let (handle, _) = ui.allocate_exact_size(Vec2::new(if touch { 36.0 } else { 20.0 }, 20.0), Sense::hover());
+                                    step_handle(ui, handle, drag_key, step.id, true);
                                     let r = ui.add(
                                         egui::TextEdit::singleline(&mut step.title)
                                             .frame(false)
@@ -5833,6 +5861,10 @@ impl TodoApp {
                                     changed |= r.changed() | crate::textmenu::text_menu(&r, &mut step.title);
                                 });
                             });
+                            rows.push((step.id, row.response.rect));
+                        }
+                        if let Some((step, to)) = step_drop(ui, drag_key, &rows) {
+                            changed |= task.move_step(step, to);
                         }
                         if let Some(i) = remove {
                             task.steps.remove(i);
@@ -7385,31 +7417,103 @@ fn subtask_rows(ui: &mut egui::Ui, t: &Task, input: &mut String, actions: &mut V
     let weak = vis.weak_text_color();
     let touch = is_touch(ui);
     let (indent, line_h, radius, size) = if touch { (56.0, 44.0, 9.0, 15.5) } else { (44.0, 28.0, 7.0, 13.5) };
-    for step in &t.steps {
+    // One subtask at a time can be edited right here: (subtask, text so far).
+    let edit_key = Id::new("step_edit");
+    let before: Option<(Uuid, String)> = ui.ctx().data(|d| d.get_temp(edit_key));
+    let mut editing = before.clone();
+    let drag_key = Id::new(("step_drag", t.id));
+    let mut rows: Vec<(Uuid, Rect)> = Vec::new();
+    let last = t.steps.len().saturating_sub(1);
+    for (i, step) in t.steps.iter().enumerate() {
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), line_h), Sense::click());
         let center = Pos2::new(rect.left() + indent, rect.center().y);
-        let hovered = resp.hovered();
-        paint_check(ui.painter(), center, radius, step.done, hovered, &vis);
-        let mut job = LayoutJob::single_section(
-            step.title.clone(),
-            TextFormat {
-                font_id: FontId::proportional(size),
-                color: if step.done { weak } else { vis.text_color() },
-                strikethrough: if step.done { Stroke::new(1.0_f32, weak) } else { Stroke::NONE },
-                ..Default::default()
-            },
-        );
-        let left = center.x + radius + 10.0;
-        job.wrap = TextWrapping::truncate_at_width((rect.right() - 12.0 - left).max(10.0));
-        let galley = ui.fonts(|f| f.layout_job(job));
-        ui.painter().galley(Pos2::new(left, rect.center().y - galley.size().y / 2.0), galley, vis.text_color());
-        if resp
+        // Registered after the row, so they take its clicks: tick it off, or drag it.
+        let check = ui.interact(Rect::from_center_size(center, Vec2::splat(line_h)), Id::new(("step_check", step.id)), Sense::click());
+        let handle_rect = Rect::from_center_size(Pos2::new(rect.right() - if touch { 22.0 } else { 14.0 }, rect.center().y), Vec2::new(if touch { 40.0 } else { 24.0 }, line_h));
+        step_handle(ui, handle_rect, drag_key, step.id, touch || resp.hovered());
+        paint_check(ui.painter(), center, radius, step.done, check.hovered(), &vis);
+        if check
             .on_hover_text(if step.done { tr("Mark as not done") } else { tr("Mark as done") })
             .on_hover_cursor(CursorIcon::PointingHand)
             .clicked()
         {
             actions.push(Action::ToggleStep(t.id, step.id));
         }
+        let left = center.x + radius + 10.0;
+        let field_id = Id::new(("step_field", step.id));
+        if let Some((_, text)) = editing.as_mut().filter(|(id, _)| *id == step.id) {
+            let text_rect = Rect::from_min_max(Pos2::new(left - 4.0, rect.top() + 2.0), Pos2::new(handle_rect.left() - 4.0, rect.bottom() - 2.0));
+            let r = ui.put(
+                text_rect,
+                egui::TextEdit::singleline(text).id(field_id).font(FontId::proportional(size)).vertical_align(Align::Center).desired_width(text_rect.width()),
+            );
+            crate::textmenu::text_menu(&r, text);
+            keep_above_keyboard(&r);
+            // Just opened: the cursor goes in (egui only focuses a box that's on screen).
+            let opened = ui.ctx().data_mut(|d| d.remove_temp::<bool>(Id::new("step_edit_open"))).unwrap_or(false);
+            if opened {
+                r.request_focus();
+            } else if !r.has_focus() {
+                // Enter or a click elsewhere keeps the change; Esc (or Back) drops it, and
+                // an emptied subtask keeps its old name. (Also when the box was hidden
+                // while open, e.g. the subtasks were folded away.)
+                let keep = !ui.input(|i| i.key_pressed(Key::Escape));
+                if keep && !text.trim().is_empty() && text.trim() != step.title {
+                    actions.push(Action::RenameStep(t.id, step.id, text.trim().to_string()));
+                }
+                editing = None;
+            }
+        } else {
+            let mut job = LayoutJob::single_section(
+                step.title.clone(),
+                TextFormat {
+                    font_id: FontId::proportional(size),
+                    color: if step.done { weak } else { vis.text_color() },
+                    strikethrough: if step.done { Stroke::new(1.0_f32, weak) } else { Stroke::NONE },
+                    ..Default::default()
+                },
+            );
+            job.wrap = TextWrapping::truncate_at_width((handle_rect.left() - 8.0 - left).max(10.0));
+            let galley = ui.fonts(|f| f.layout_job(job));
+            ui.painter().galley(Pos2::new(left, rect.center().y - galley.size().y / 2.0), galley, vis.text_color());
+            let tip = if touch { tr("Tap to edit") } else { tr("Click to edit") };
+            let resp = resp.on_hover_text(tip).on_hover_cursor(CursorIcon::Text);
+            let mut start_edit = resp.clicked();
+            resp.context_menu(|ui| {
+                if ui.button(tr("✏  Edit")).clicked() {
+                    start_edit = true;
+                    ui.close_menu();
+                }
+                if i > 0 && ui.button(tr("⬆  Move up")).clicked() {
+                    actions.push(Action::MoveStep(t.id, step.id, i - 1));
+                    ui.close_menu();
+                }
+                if i < last && ui.button(tr("⬇  Move down")).clicked() {
+                    actions.push(Action::MoveStep(t.id, step.id, i + 1));
+                    ui.close_menu();
+                }
+                ui.separator();
+                if ui.button(RichText::new(tr("🗑  Delete subtask")).color(DANGER)).clicked() {
+                    actions.push(Action::DeleteStep(t.id, step.id));
+                    ui.close_menu();
+                }
+            });
+            if start_edit {
+                editing = Some((step.id, step.title.clone()));
+                ui.ctx().data_mut(|d| d.insert_temp(Id::new("step_edit_open"), true));
+                ui.ctx().request_repaint();
+            }
+        }
+        rows.push((step.id, rect));
+    }
+    if let Some((step, to)) = step_drop(ui, drag_key, &rows) {
+        actions.push(Action::MoveStep(t.id, step, to));
+    }
+    if editing != before {
+        ui.ctx().data_mut(|d| match &editing {
+            Some(e) => d.insert_temp(edit_key, e.clone()),
+            None => d.remove::<(Uuid, String)>(edit_key),
+        });
     }
     // "Add a subtask" under them, laid out from the right like the details panel's.
     let field_id = Id::new(("list_subtask", t.id));
@@ -7454,9 +7558,101 @@ fn subtask_rows(ui: &mut egui::Ui, t: &Task, input: &mut String, actions: &mut V
     ui.add_space(4.0);
 }
 
+/// A ≡ handle to drag a subtask up or down; `key` remembers which one is being dragged.
+fn step_handle(ui: &mut egui::Ui, rect: Rect, key: Id, step: Uuid, show: bool) -> egui::Response {
+    let resp = ui.interact(rect, Id::new(("step_handle", step)), Sense::drag());
+    let dragging = ui.ctx().data(|d| d.get_temp::<Uuid>(key)) == Some(step);
+    if show || resp.hovered() || dragging {
+        let color = if dragging || resp.hovered() { ACCENT } else { ui.visuals().weak_text_color() };
+        let c = rect.center();
+        for dy in [-4.0, 0.0, 4.0] {
+            ui.painter().hline((c.x - 6.0)..=(c.x + 6.0), c.y + dy, Stroke::new(1.5_f32, color));
+        }
+    }
+    if resp.drag_started() {
+        ui.ctx().data_mut(|d| d.insert_temp(key, step));
+    }
+    resp.on_hover_cursor(CursorIcon::Grab).on_hover_text(tr("Drag to reorder"))
+}
+
+/// While a subtask is dragged by its handle: a line where it will go, and on release the
+/// subtask and its new place among `rows`.
+fn step_drop(ui: &egui::Ui, key: Id, rows: &[(Uuid, Rect)]) -> Option<(Uuid, usize)> {
+    let dragged = ui.ctx().data(|d| d.get_temp::<Uuid>(key))?;
+    let (pointer, released) = ui.input(|i| (i.pointer.interact_pos(), !i.pointer.primary_down()));
+    if released {
+        ui.ctx().data_mut(|d| d.remove::<Uuid>(key));
+    }
+    let pos = pointer?;
+    if !rows.iter().any(|(id, _)| *id == dragged) {
+        return None;
+    }
+    let others: Vec<&(Uuid, Rect)> = rows.iter().filter(|(id, _)| *id != dragged).collect();
+    let to = others.iter().filter(|(_, r)| r.center().y < pos.y).count();
+    let y = match others.get(to) {
+        Some((_, r)) => r.top(),
+        None => others.last().map_or(pos.y, |(_, r)| r.bottom()),
+    };
+    ui.painter().hline(rows[0].1.x_range(), y, Stroke::new(2.5_f32, ACCENT));
+    ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+    released.then_some((dragged, to))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Subtasks in the list: click one's text, type, and Enter renames it; Esc drops the
+    /// change; an emptied one keeps its name.
+    #[test]
+    fn subtasks_edit_in_the_list() {
+        let ctx = egui::Context::default();
+        let mut t = Task::new("Trip", Uuid::new_v4(), Local::now().naive_local());
+        t.steps = vec![Step::new("Tickets"), Step::new("Hotel")];
+        let mut input = String::new();
+        let mut frame = |events: Vec<egui::Event>| {
+            let mut actions = Vec::new();
+            let raw = egui::RawInput {
+                events,
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(600.0, 400.0))),
+                ..Default::default()
+            };
+            let _ = ctx.run(raw, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| subtask_rows(ui, &t, &mut input, &mut actions));
+            });
+            actions
+        };
+        // Second subtask's text (rows are 28 high on a desktop, from the panel's margin).
+        let at = Pos2::new(120.0, 8.0 + 28.0 + 14.0);
+        let click = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+        let key = |key| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
+        let renamed = |actions: &[Action]| {
+            actions.iter().find_map(|a| match a {
+                Action::RenameStep(_, step, title) => Some((*step, title.clone())),
+                _ => None,
+            })
+        };
+        frame(vec![]);
+        assert!(frame(vec![egui::Event::PointerMoved(at), click(true), click(false)]).is_empty(), "no tick-off from the text");
+        frame(vec![]);
+        frame(vec![egui::Event::Text(" (booked)".into())]);
+        let actions = frame(vec![key(Key::Enter)]);
+        assert_eq!(renamed(&actions), Some((t.steps[1].id, "Hotel (booked)".into())));
+
+        // Esc drops the change.
+        frame(vec![egui::Event::PointerMoved(at), click(true), click(false)]);
+        frame(vec![]);
+        frame(vec![egui::Event::Text("!".into())]);
+        assert_eq!(renamed(&frame(vec![key(Key::Escape)])), None);
+
+        // Emptied: keeps its name.
+        frame(vec![egui::Event::PointerMoved(at), click(true), click(false)]);
+        frame(vec![]);
+        for _ in 0..6 {
+            frame(vec![key(Key::Backspace)]);
+        }
+        assert_eq!(renamed(&frame(vec![key(Key::Enter)])), None);
+    }
 
     /// A flick on a scroll area at 60 frames a second, with the release and PointerGone in
     /// the same frame as the backends send them. Returns how far it scrolled after the

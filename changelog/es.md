@@ -3,6 +3,12 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.6.8 - 2026-12-12
+
+### Novedades
+- Las subtareas se pueden ordenar: arrastra una por su asa ≡, en la lista o en el panel de detalles, o haz clic derecho (mantén pulsado en el teléfono) y elige Subir o Bajar.
+- Edita una subtarea directamente en la lista: haz clic (o toca) en su texto, cámbialo y pulsa Intro o haz clic fuera; Esc lo deshace. Para marcarla ahora se usa el círculo, y el menú del clic derecho también tiene Editar y Eliminar subtarea.
+
 ## 0.6.7 - 2026-12-06
 
 ### Novedades
