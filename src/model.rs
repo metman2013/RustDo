@@ -375,6 +375,19 @@ impl Task {
                 .iter()
                 .any(|s| s.title.to_lowercase().contains(query))
     }
+
+    /// Moves a subtask so it ends up at `to` among the subtasks (0 = first). False if it
+    /// isn't there or doesn't move.
+    pub fn move_step(&mut self, step: Uuid, to: usize) -> bool {
+        let Some(from) = self.steps.iter().position(|s| s.id == step) else { return false };
+        let to = to.min(self.steps.len() - 1);
+        if from == to {
+            return false;
+        }
+        let s = self.steps.remove(from);
+        self.steps.insert(to, s);
+        true
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -1039,5 +1052,19 @@ mod tests {
         assert_eq!(PlannedBucket::of(d(2026, 12, 25), today), PlannedBucket::Later);
         assert_eq!(relative_date(d(2026, 11, 21), today), "Saturday");
         assert_eq!(relative_date(d(2026, 12, 25), today), "Fri, Dec 25");
+    }
+
+    #[test]
+    fn subtasks_move() {
+        let mut t = Task::new("Trip", Uuid::new_v4(), at(d(2026, 12, 12), 9, 0));
+        t.steps = ["Tickets", "Hotel", "Pack"].map(Step::new).to_vec();
+        let ids: Vec<Uuid> = t.steps.iter().map(|s| s.id).collect();
+        let titles = |t: &Task| t.steps.iter().map(|s| s.title.as_str()).collect::<Vec<_>>().join(",");
+        assert!(t.move_step(ids[2], 0));
+        assert_eq!(titles(&t), "Pack,Tickets,Hotel");
+        assert!(t.move_step(ids[2], 99));
+        assert_eq!(titles(&t), "Tickets,Hotel,Pack");
+        assert!(!t.move_step(ids[1], 1));
+        assert!(!t.move_step(Uuid::new_v4(), 0));
     }
 }
