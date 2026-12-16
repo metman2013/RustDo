@@ -3,10 +3,17 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.6.9 - 2026-12-16
+
+### Novedades
+- Los emojis ahora se ven como en tus otras apps: en color, con los emojis de tu dispositivo (de Windows o Android), incluidos los más nuevos, banderas, tonos de piel y familias. Antes RustDo tenía su propio conjunto pequeño en blanco y negro, así que muchos emojis aparecían como cuadros vacíos.
+- Windows: 😀 junto a «Añadir una tarea» y 😀 Emoji… al hacer clic derecho en cualquier cuadro de texto abren el panel de emojis de Windows (Win + . también funciona).
+- Android: teclados como Gboard ahora muestran su tecla de emojis al escribir en RustDo.
+
 ## 0.6.8 - 2026-12-12
 
 ### Novedades
-- Las subtareas se pueden ordenar: arrastra una por su asa ≡, en la lista o en el panel de detalles, o haz clic derecho (mantén pulsado en el teléfono) y elige Subir o Bajar.
+- Las subtareas se pueden ordenar: arrastra una por su asa ☰, en la lista o en el panel de detalles, o haz clic derecho (mantén pulsado en el teléfono) y elige Subir o Bajar.
 - Edita una subtarea directamente en la lista: haz clic (o toca) en su texto, cámbialo y pulsa Intro o haz clic fuera; Esc lo deshace. Para marcarla ahora se usa el círculo, y el menú del clic derecho también tiene Editar y Eliminar subtarea.
 
 ## 0.6.7 - 2026-12-06
@@ -206,25 +213,25 @@ traducidas. Las versiones que falten aquí aparecen en inglés.
 ## 0.4.9 - 2026-11-28
 
 ### Mejoras
-- Teléfonos: ordena las notas adhesivas a tu manera arrastrando el asa ≡ de cada nota. El orden se sincroniza con tus otros teléfonos (en pantallas más anchas las notas se siguen colocando libremente en el tablón).
+- Teléfonos: ordena las notas adhesivas a tu manera arrastrando el asa ☰ de cada nota. El orden se sincroniza con tus otros teléfonos (en pantallas más anchas las notas se siguen colocando libremente en el tablón).
 - Mientras arrastras una tarea o nota cerca del borde superior o inferior de la pantalla, la lista se desplaza, para llevarla a cualquier punto de una lista larga.
 - Windows y Linux: el icono de RustDo en la bandeja aparece siempre que RustDo funciona en segundo plano, también cuando solo está para los recordatorios. Su menú tiene «Cerrar RustDo por completo», que también cierra la ventana.
 - Windows: Configuración › Segundo plano tiene «Recordarme también con RustDo cerrado». Desactívalo junto con las notas adhesivas en segundo plano y al cerrar RustDo se cierra por completo.
 - La primera vez que cierras la ventana mientras RustDo sigue en la bandeja, te lo indica, con un botón para cerrarlo por completo. Configuración › Segundo plano también tiene «Cerrar RustDo por completo».
 - Versión de Microsoft Store: con la ventana cerrada, RustDo instala solo una actualización pendiente de la Store y vuelve a iniciarse, en lugar de retenerla mientras está en la bandeja.
-- El asa ≡ para arrastrar tareas aparece ahora en teléfonos y tabletas con cualquier orden; al mover una tarea, la lista pasa sola a «Mi orden».
+- El asa ☰ para arrastrar tareas aparece ahora en teléfonos y tabletas con cualquier orden; al mover una tarea, la lista pasa sola a «Mi orden».
 - Al añadir una tarea, su cuadro «Añadir una subtarea» se abre justo debajo (no arriba de la lista). Si añades otra tarea, el cuadro pasa a esa; ✖ lo cierra.
 
 ### Correcciones
 - La página de una lista muestra ahora el mismo icono que en el menú (🏠 para Tareas, 👥 para listas compartidas, 📋 para tus listas, 📚 para Todas) en lugar de ☰, que parecía el botón del menú.
-- Teléfonos y tabletas: arrastrar hacia abajo una tarea por su asa ≡ al principio de la lista activaba «tirar para actualizar» en lugar de mover la tarea.
+- Teléfonos y tabletas: arrastrar hacia abajo una tarea por su asa ☰ al principio de la lista activaba «tirar para actualizar» en lugar de mover la tarea.
 
 ## 0.4.8 - 2026-11-27
 
 ### Correcciones
 - La página de notas adhesivas ahora empieza como las demás: ☰ (en teléfonos), el título, y luego «+ Nueva nota» y un menú «Más» (copia de seguridad, restaurar, ordenar), todo en una línea.
-- Teléfonos y tabletas: ahora las tareas se pueden arrastrar a tu propio orden. En «Mi orden», cada tarea tiene un asa ≡: arrástrala hacia arriba o hacia abajo (arrastrar en otro punto de la tarea sigue desplazando la lista).
-- Teléfonos y tabletas: las listas también se pueden reordenar arrastrando el asa ≡ de cada lista en el menú.
+- Teléfonos y tabletas: ahora las tareas se pueden arrastrar a tu propio orden. En «Mi orden», cada tarea tiene un asa ☰: arrástrala hacia arriba o hacia abajo (arrastrar en otro punto de la tarea sigue desplazando la lista).
+- Teléfonos y tabletas: las listas también se pueden reordenar arrastrando el asa ☰ de cada lista en el menú.
 - Las notas adhesivas tienen en teléfonos y tabletas una esquina más grande para cambiar su tamaño con el dedo.
 
 ## 0.4.7 - 2026-11-27

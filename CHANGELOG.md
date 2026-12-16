@@ -10,10 +10,17 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.6.9 - 2026-12-16
+
+### New
+- Emojis now look like they do in your other apps: in colour, drawn with your device's own emoji (Windows' or Android's), including the newest ones, flags, skin tones and families. Before, RustDo had its own small black-and-white set, so many emojis showed as empty boxes.
+- Windows: 😀 next to Add a task, and 😀 Emoji… when you right-click any text box, open the Windows emoji panel (Win + . works too).
+- Android: keyboards such as Gboard now show their emoji key while you type in RustDo.
+
 ## 0.6.8 - 2026-12-12
 
 ### New
-- Subtasks can be put in order: drag one by its ≡ handle, in the list or in the details pane, or right-click it (long-press on a phone) and choose Move up or Move down.
+- Subtasks can be put in order: drag one by its ☰ handle, in the list or in the details pane, or right-click it (long-press on a phone) and choose Move up or Move down.
 - Edit a subtask right in the list: click (or tap) its text, change it and press Enter or click away; Esc puts it back. Ticking it off is now the circle, and the right-click menu has Edit and Delete subtask too.
 
 ## 0.6.7 - 2026-12-06
@@ -213,25 +220,25 @@ Each release needs its entry in all three (a test checks the current version).
 ## 0.4.9 - 2026-11-28
 
 ### Improved
-- Phones: drag sticky notes into your own order by the ≡ handle on each note. The order syncs to your other phones (wider screens keep placing notes freely on the wall).
+- Phones: drag sticky notes into your own order by the ☰ handle on each note. The order syncs to your other phones (wider screens keep placing notes freely on the wall).
 - While you drag a task or note near the top or bottom of the screen, the list scrolls along, so it can go anywhere in a long list.
 - Windows and Linux: RustDo's tray icon now shows whenever RustDo runs in the background, including when it's only there for reminders. Its menu has "Quit RustDo completely", which also closes the window.
 - Windows: Settings › Background has "Remind me even when RustDo is closed". Turn it off, together with background sticky notes, and closing RustDo closes it completely.
 - The first time you close the window while RustDo keeps running in the tray, it tells you so, with a button to quit completely instead. Settings › Background also has "Quit RustDo completely".
 - Microsoft Store version: while its window is closed, RustDo installs a waiting Store update by itself and starts again afterwards, instead of holding the update back by running in the tray.
-- The ≡ handle for dragging tasks now shows on phones and tablets whatever the sort order; moving a task switches to "My order" by itself.
+- The ☰ handle for dragging tasks now shows on phones and tablets whatever the sort order; moving a task switches to "My order" by itself.
 - After you add a task, its "Add a subtask" box opens right under it (not at the top of the list). Add another task and the box moves to that one; ✖ closes it.
 
 ### Fixed
 - A list's page now shows the same icon as in the menu (🏠 for Tasks, 👥 for shared lists, 📋 for your own lists, 📚 for All), instead of ☰, which looked like the menu button.
-- Phones and tablets: dragging a task down by its ≡ handle at the top of the list started "pull to refresh" instead of moving the task.
+- Phones and tablets: dragging a task down by its ☰ handle at the top of the list started "pull to refresh" instead of moving the task.
 
 ## 0.4.8 - 2026-11-27
 
 ### Fixed
 - The Sticky notes page now starts like every other page: ☰ (on phones), the title, then "+ New note" and a More menu (back up, restore, tidy up), all on one line.
-- Phones and tablets: tasks can now be dragged into your own order. In "My order", each task has a ≡ handle: drag it up or down (dragging elsewhere on a task still scrolls the list).
-- Phones and tablets: lists can be dragged into a new order too, by the ≡ handle on each list in the menu.
+- Phones and tablets: tasks can now be dragged into your own order. In "My order", each task has a ☰ handle: drag it up or down (dragging elsewhere on a task still scrolls the list).
+- Phones and tablets: lists can be dragged into a new order too, by the ☰ handle on each list in the menu.
 - Sticky notes on phones and tablets have a bigger corner to resize them with a finger.
 
 ## 0.4.7 - 2026-11-27

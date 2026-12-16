@@ -3255,7 +3255,7 @@ dependencies = [
 
 [[package]]
 name = "rustdo"
-version = "0.6.8"
+version = "0.6.9"
 dependencies = [
  "android_logger",
  "arboard",
@@ -3282,7 +3282,9 @@ dependencies = [
  "serde_json",
  "sha2",
  "sys-locale",
+ "tiny-skia",
  "tray-icon",
+ "ttf-parser",
  "ureq",
  "uuid",
  "wasm-bindgen",

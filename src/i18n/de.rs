@@ -193,6 +193,7 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("Each line becomes an item you can tick off", "Jede Zeile wird zu einem Eintrag zum Abhaken"),
     ("Each note's text, colour and dates. Formatting such as bold or bullet points, and pictures, aren't brought over. Deleted notes are skipped.", "Text, Farbe und Daten jeder Notiz. Formatierungen wie Fett oder Aufzählungen und Bilder werden nicht übernommen. Gelöschte Notizen werden übersprungen."),
     ("Earlier", "Früher"),
+    ("Emoji  (Win + .)", "Emoji  (Win + .)"),
     ("Empty note", "Leere Notiz"),
     ("Encrypted, and it works anywhere. You get a new sync key for your other devices.", "Verschlüsselt und überall nutzbar. Du bekommst einen neuen Sync-Schlüssel für deine anderen Geräte."),
     ("Enter the code, or paste the link someone sent you.", "Gib den Code ein oder füge den Link ein, den man dir geschickt hat."),
@@ -651,6 +652,7 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("What's new in RustDo", "Neu in RustDo"),
     ("What's new in RustDo {version}", "Neu in RustDo {version}"),
     ("When RustDo is closed", "Wenn RustDo geschlossen ist"),
+    ("Win + . also opens it", "Win + . öffnet es auch"),
     ("Windows (.exe)", "Windows (.exe)"),
     ("Windows shows them at the reminder time, even after you close RustDo (a small background helper starts with Windows).", "Windows zeigt sie zur Erinnerungszeit an, auch wenn RustDo geschlossen ist (ein kleiner Hintergrundhelfer startet mit Windows)."),
     ("Windows, Android, Linux, the web app and the Hub", "Windows, Android, Linux, die Web-App und der Hub"),
@@ -811,4 +813,5 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("🗑  Delete task", "🗑  Aufgabe löschen"),
     ("🗑  Remove picture", "🗑  Bild entfernen"),
     ("🗑 Delete", "🗑 Löschen"),
+    ("😀 Emoji…", "😀 Emoji…"),
 ];

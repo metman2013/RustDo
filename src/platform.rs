@@ -477,6 +477,33 @@ pub fn android_data_changed() {
     android::data_changed()
 }
 
+/// The device's own emoji picker can be opened from a button (Windows' emoji panel). On
+/// Android the keyboard has its emoji key; elsewhere there's no picker to open.
+pub const HAS_EMOJI_PICKER: bool = cfg!(windows);
+
+/// Opens the device's emoji picker for the text box being typed in: on Windows the emoji
+/// panel, as Win + . does (it types the emoji it's given into RustDo).
+pub fn open_emoji_picker() {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_LWIN, VK_OEM_PERIOD,
+        };
+        let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, time: 0, dwExtraInfo: 0 },
+            },
+        };
+        let keys = [key(VK_LWIN, false), key(VK_OEM_PERIOD, false), key(VK_OEM_PERIOD, true), key(VK_LWIN, true)];
+        // SAFETY: plain key presses for this desktop; the sizes are the structs'.
+        let sent = unsafe { SendInput(&keys, std::mem::size_of::<INPUT>() as i32) };
+        if sent as usize != keys.len() {
+            log::warn!(target: "rustdo", "emoji panel: only {sent} of {} key presses sent", keys.len());
+        }
+    }
+}
+
 /// Copies `text` so it can be pasted anywhere: egui's clipboard (desktop and web), and on
 /// Android the phone's own clipboard, which egui can't reach.
 pub fn copy_text(ctx: &eframe::egui::Context, text: String) {

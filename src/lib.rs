@@ -5,6 +5,7 @@ pub mod app;
 pub mod backgrounds;
 pub mod changelog;
 pub mod companion;
+pub mod emoji;
 pub mod diagnostics;
 pub mod e2e;
 pub mod i18n;
