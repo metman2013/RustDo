@@ -369,6 +369,8 @@ pub struct TodoApp {
 impl TodoApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         log::info!(target: "rustdo", "starting RustDo {}", update::CURRENT_VERSION);
+        // The device's colour emojis, once its emoji font is read (in the background).
+        crate::emoji::install(&cc.egui_ctx);
         let (storage, moved_notice) = Storage::for_platform();
         let bg_images = backgrounds::load(storage.folder().as_deref());
         let mut loaded = storage.load();
@@ -5375,6 +5377,12 @@ impl TodoApp {
                     .horizontal(|ui| ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let add = has_text
                             && ui.add(egui::Button::new(RichText::new(tr("Add")).size(if touch { 17.0 } else { 15.0 })).min_size(Vec2::new(min.y * 1.6, min.y))).clicked();
+                        // Windows: the emoji panel, for the new task's title.
+                        if platform::HAS_EMOJI_PICKER
+                            && ui.add(egui::Button::new(RichText::new("😀").size(16.0)).frame(false).min_size(Vec2::new(28.0, min.y))).on_hover_text(tr("Emoji  (Win + .)")).clicked()
+                        {
+                            crate::textmenu::request_emoji_picker(ui.ctx(), Id::new("add_task_field"));
+                        }
                         let r = ui.add(
                             egui::TextEdit::singleline(&mut self.new_task)
                                 // A fixed id: the Add button appearing must not make it a new field.

@@ -28,6 +28,20 @@ pub fn text_menu(r: &egui::Response, text: &mut String) -> bool {
         changed = true;
     }
 
+    // The emoji picker was asked for: once the field has the keyboard again, open it.
+    let emoji_key = id.with("rustdo_emoji_picker");
+    if let Some(asked) = ctx.data(|d| d.get_temp::<u64>(emoji_key)) {
+        if r.has_focus() {
+            ctx.data_mut(|d| d.remove::<u64>(emoji_key));
+            platform::open_emoji_picker();
+        } else if ctx.cumulative_pass_nr() > asked + 10 {
+            ctx.data_mut(|d| d.remove::<u64>(emoji_key));
+        } else {
+            ctx.memory_mut(|m| m.request_focus(id));
+            ctx.request_repaint();
+        }
+    }
+
     // A right-click moves the field's cursor (egui places it on any press), which would
     // lose the selection the menu is for: remember the selection from before, while no
     // right button is down and the menu isn't open.
@@ -75,6 +89,13 @@ pub fn text_menu(r: &egui::Response, text: &mut String) -> bool {
             platform::request_paste_into(&ctx, paste_key);
             ui.close_menu();
         }
+        if platform::HAS_EMOJI_PICKER && ui.button(tr("😀 Emoji…")).on_hover_text(tr("Win + . also opens it")).clicked() {
+            // Typed where the cursor was.
+            state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(a), CCursor::new(b))));
+            state.clone().store(&ctx, id);
+            request_emoji_picker(&ctx, id);
+            ui.close_menu();
+        }
         if ui.add_enabled(!text.is_empty(), egui::Button::new(tr("Select all"))).clicked() {
             let n = text.chars().count();
             state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(n))));
@@ -84,6 +105,14 @@ pub fn text_menu(r: &egui::Response, text: &mut String) -> bool {
         }
     });
     changed
+}
+
+/// Opens the device's emoji picker for the text field `id` (once it has the keyboard back,
+/// e.g. after a click on an emoji button took it away). The field must use `text_menu`.
+pub fn request_emoji_picker(ctx: &egui::Context, id: egui::Id) {
+    ctx.data_mut(|d| d.insert_temp(id.with("rustdo_emoji_picker"), ctx.cumulative_pass_nr()));
+    ctx.memory_mut(|m| m.request_focus(id));
+    ctx.request_repaint();
 }
 
 /// The selection as character positions, start first (the end of the text when the field

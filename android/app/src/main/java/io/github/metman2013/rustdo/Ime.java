@@ -52,7 +52,10 @@ final class Ime {
         @Override
         public InputConnection onCreateInputConnection(EditorInfo out) {
             if (!active) return null;
+            // "Short message": keyboards such as Gboard then show their emoji key
+            // (instead of a comma) for tasks, lists and notes.
             out.inputType = InputType.TYPE_CLASS_TEXT
+                    | InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE
                     | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
                     | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                     | (multiline ? InputType.TYPE_TEXT_FLAG_MULTI_LINE : 0);
