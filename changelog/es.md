@@ -3,6 +3,12 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.6.10 - 2026-12-20
+
+### Mejoras
+- Teléfonos: en una lista, Ordenar es ahora un pequeño botón ↕, así que el botón 📌 Fijar de al lado ya no queda oculto debajo.
+- Android: la versión de Google Play recibe sus actualizaciones desde Google Play (la versión de GitHub sigue actualizándose sola).
+
 ## 0.6.9 - 2026-12-16
 
 ### Novedades

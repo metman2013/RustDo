@@ -10,6 +10,12 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.6.10 - 2026-12-20
+
+### Improved
+- Phones: in a list, Sort is now a small ↕ button, so the 📌 Pin button beside it is no longer hidden under it.
+- Android: the Google Play version gets its updates from Google Play (the version from GitHub still updates itself).
+
 ## 0.6.9 - 2026-12-16
 
 ### New

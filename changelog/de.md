@@ -3,6 +3,12 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.6.10 - 2026-12-20
+
+### Verbessert
+- Handys: In einer Liste ist Sortieren jetzt eine kleine ↕-Schaltfläche, sodass die 📌-Anheften-Schaltfläche daneben nicht mehr darunter verdeckt ist.
+- Android: Die Version aus Google Play bekommt ihre Updates aus Google Play (die Version von GitHub aktualisiert sich weiterhin selbst).
+
 ## 0.6.9 - 2026-12-16
 
 ### Neu

@@ -3,6 +3,12 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.6.10 - 2026-12-20
+
+### Améliorations
+- Téléphones : dans une liste, Trier est maintenant un petit bouton ↕, donc le bouton 📌 Épingler à côté n'est plus caché dessous.
+- Android : la version Google Play reçoit ses mises à jour de Google Play (la version de GitHub continue de se mettre à jour toute seule).
+
 ## 0.6.9 - 2026-12-16
 
 ### Nouveautés
