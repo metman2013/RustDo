@@ -7,7 +7,7 @@
 
 ### Verbessert
 - Handys: In einer Liste ist Sortieren jetzt eine kleine ↕-Schaltfläche, sodass die 📌-Anheften-Schaltfläche daneben nicht mehr darunter verdeckt ist.
-- Android: Die Version aus Google Play bekommt ihre Updates aus Google Play (die Version von GitHub aktualisiert sich weiterhin selbst).
+- Android: Vorbereitung für eine künftige Veröffentlichung bei Google Play. Für die App von GitHub ändert sich nichts, sie aktualisiert sich weiterhin selbst.
 
 ## 0.6.9 - 2026-12-16
 

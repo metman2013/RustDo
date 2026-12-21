@@ -7,7 +7,7 @@ traducidas. Las versiones que falten aquí aparecen en inglés.
 
 ### Mejoras
 - Teléfonos: en una lista, Ordenar es ahora un pequeño botón ↕, así que el botón 📌 Fijar de al lado ya no queda oculto debajo.
-- Android: la versión de Google Play recibe sus actualizaciones desde Google Play (la versión de GitHub sigue actualizándose sola).
+- Android: preparación para una futura publicación en Google Play. Nada cambia para la app de GitHub, que sigue actualizándose sola.
 
 ## 0.6.9 - 2026-12-16
 

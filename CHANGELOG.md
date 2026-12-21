@@ -14,7 +14,7 @@ Each release needs its entry in all three (a test checks the current version).
 
 ### Improved
 - Phones: in a list, Sort is now a small ↕ button, so the 📌 Pin button beside it is no longer hidden under it.
-- Android: the Google Play version gets its updates from Google Play (the version from GitHub still updates itself).
+- Android: preparation for a future release on Google Play. Nothing changes for the app from GitHub, which still updates itself.
 
 ## 0.6.9 - 2026-12-16
 
