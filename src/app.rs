@@ -6,7 +6,7 @@ use crate::mstodo;
 use crate::showlist;
 use crate::i18n::{self, plural, tr, trf};
 use crate::model::{
-    format_time, from_12h, relative_date, sort_tasks, to_12h, PlannedBucket, Recurrence, SortMode, Step, Store, Task,
+    ago, format_time, from_12h, relative_date, sort_tasks, to_12h, PlannedBucket, Recurrence, SortMode, Step, Store, Task,
     ThemeChoice, View,
 };
 use crate::import::{self, Import};
@@ -183,7 +183,7 @@ struct Toast {
 /// What a toast's Undo puts back.
 enum UndoOp {
     /// A deleted task, at its old place.
-    Deleted(usize, Task),
+    Deleted(usize, Box<Task>),
     /// A task ticked off (by a swipe), and the next repeat that made, if any.
     Completed { id: Uuid, next: Option<Uuid> },
     /// A sticky note put in the Archive.
@@ -295,6 +295,11 @@ pub struct TodoApp {
     list_drag: Option<Uuid>,
     rename_focus: bool,
     confirm_delete_list: Option<Uuid>,
+    /// "Your name in chores lists" being typed; `Some(list)` turns that list into a
+    /// chores list once a name is saved.
+    name_prompt: Option<(String, Option<Uuid>)>,
+    /// Chores lists: whose chores are shown (`None` = everyone's).
+    chores_filter: Option<String>,
     alerts: Vec<Uuid>,
     /// How many reminders the reminders box showed last frame (a new one re-opens it).
     alerts_shown: usize,
@@ -483,6 +488,8 @@ impl TodoApp {
             show_list: None,
             rename_focus: false,
             confirm_delete_list: None,
+            name_prompt: None,
+            chores_filter: None,
             alerts: Vec::new(),
             alerts_shown: 0,
             alerts_open: true,
@@ -1134,6 +1141,7 @@ impl TodoApp {
                 || self.pending_restore.is_some()
                 || self.pending_notes_restore.is_some()
                 || self.confirm_delete_list.is_some()
+                || self.name_prompt.is_some()
                 || self.share_dialog.is_some())
     }
 
@@ -2149,7 +2157,9 @@ impl TodoApp {
     /// A list's icon, the same in the menu and on its page: 👥 shared, 🏠 the default list,
     /// 📋 any other (not ☰, which is the menu button beside it on phones).
     fn list_icon(&self, id: Uuid) -> &'static str {
-        if self.store.shares.iter().any(|s| s.list_id == id) {
+        if self.store.is_chores(id) {
+            chores_icon()
+        } else if self.store.shares.iter().any(|s| s.list_id == id) {
             "👥"
         } else if id == self.store.default_list {
             "🏠"
@@ -2968,6 +2978,18 @@ impl TodoApp {
             self.hub_guide = true;
             self.close_settings(ui);
         }
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.label(tr("Your name in chores lists"));
+            let r = ui.add(egui::TextEdit::singleline(&mut self.store.settings.my_name).hint_text(tr("Your name")).desired_width(140.0));
+            if r.changed() {
+                self.dirty = true;
+            }
+            if r.lost_focus() {
+                let trimmed = self.store.settings.my_name.trim().to_string();
+                self.store.settings.my_name = trimmed;
+            }
+        });
     }
 
     fn open_share_dialog(&mut self, list: Option<Uuid>) {
@@ -4591,7 +4613,7 @@ impl TodoApp {
             self.alerts.retain(|a| *a != id);
             self.toast = Some(Toast {
                 text: trf("Deleted “{title}”", &[("title", &task.title)]),
-                undo: Some(UndoOp::Deleted(idx, task)),
+                undo: Some(UndoOp::Deleted(idx, Box::new(task))),
                 at: Instant::now(),
             });
             self.dirty = true;
@@ -4714,6 +4736,7 @@ impl TodoApp {
             || self.pending_notes_restore.take().is_some()
             || self.paste_restore.take().is_some()
             || self.confirm_delete_list.take().is_some()
+            || self.name_prompt.take().is_some()
             || self.renaming_list.take().is_some()
         {
             return;
@@ -4974,6 +4997,18 @@ impl TodoApp {
                                 }
                                 if ui.button(tr("🖼  Background…")).clicked() {
                                     self.bg_dialog = Some(id);
+                                    ui.close_menu();
+                                }
+                                let chores = self.store.is_chores(id);
+                                let label = if chores { tr("Stop using as chores list") } else { tr("Use as chores list") };
+                                let label = format!("{}  {label}", chores_icon());
+                                let tip = tr("Chores say who does them and when they were last done, and can take turns between you.");
+                                if ui.button(label).on_hover_text(tip).clicked() {
+                                    if !chores && self.store.settings.my_name.trim().is_empty() {
+                                        self.name_prompt = Some((String::new(), Some(id)));
+                                    } else {
+                                        self.set_chores(id, !chores);
+                                    }
                                     ui.close_menu();
                                 }
                                 if ui.button(tr("📄  Show list")).clicked() {
@@ -5387,6 +5422,11 @@ impl TodoApp {
             if self.view == View::MyDay && !searching {
                 ui.label(RichText::new(i18n::date_long(today)).weak());
             }
+            if let (View::List(list), false) = (self.view, searching) {
+                if self.store.is_chores(list) {
+                    self.chores_bar(ui, list, now);
+                }
+            }
             ui.add_space(8.0);
 
             if !searching && self.view != View::Completed {
@@ -5449,6 +5489,16 @@ impl TodoApp {
 
             let store = &self.store;
             let view = self.view;
+            // Chores lists: just one person's chores (and those for anyone).
+            let chores_for = match view {
+                View::List(list) if store.is_chores(list) => self.chores_filter.clone(),
+                _ => None,
+            };
+            let is_for = |name: Option<&str>| match (&chores_for, name) {
+                (None, _) => true,
+                (Some(_), None) => true,
+                (Some(f), Some(n)) => f.eq_ignore_ascii_case(n.trim()),
+            };
             let selected = self.selected;
             let sort = store.settings.sort;
             let show_list = searching || !matches!(view, View::List(_));
@@ -5530,12 +5580,12 @@ impl TodoApp {
                 let mut open: Vec<&Task> = store
                     .tasks
                     .iter()
-                    .filter(|t| !t.done && store.view_contains(view, t, today))
+                    .filter(|t| !t.done && store.view_contains(view, t, today) && is_for(t.assignee.as_deref()))
                     .collect();
                 let mut done: Vec<&Task> = store
                     .tasks
                     .iter()
-                    .filter(|t| t.done && store.view_contains(view, t, today))
+                    .filter(|t| t.done && store.view_contains(view, t, today) && is_for(t.done_by.as_deref().or(t.assignee.as_deref())))
                     .collect();
 
                 if open.is_empty() && done.is_empty() {
@@ -5823,6 +5873,17 @@ impl TodoApp {
         let mut close = false;
         let mut changed = false;
         let new_step = &mut self.new_step;
+        // Chores: who's in the list, and when this chore was last done.
+        let (chores, people, last_done) = match self.store.task(id) {
+            Some(t) if self.store.is_chores(t.list_id) => (
+                true,
+                self.store.people(t.list_id),
+                self.store.last_done(t).map(|(at, who)| (at, who.map(str::to_string))),
+            ),
+            _ => (false, Vec::new(), None),
+        };
+        let my_name = self.store.settings.my_name.trim().to_string();
+        let mut ask_name = false;
         let Some(task) = self.store.tasks.iter_mut().find(|t| t.id == id) else {
             return;
         };
@@ -6091,7 +6152,107 @@ impl TodoApp {
                                 });
                             });
                         }
+                        // Chores and the like: next time counts from when it was done.
+                        if task.recurrence != Recurrence::Never {
+                            ui.horizontal(|ui| {
+                                ui.add_space(24.0);
+                                changed |= ui
+                                    .checkbox(&mut task.repeat_from_done, tr("Count from when it's done"))
+                                    .on_hover_text(tr("Done late? The next time is due that long after you did it, not after the old due date."))
+                                    .changed();
+                            });
+                        }
                     });
+
+                    // Chores: who does it, and taking turns.
+                    if chores {
+                        card(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(tr("👤   Who")).strong());
+                                let anyone = tr("Anyone");
+                                let shown = task.assignee.clone().unwrap_or_else(|| anyone.to_string());
+                                let mut pick: Option<Option<String>> = None;
+                                let mut someone_else = false;
+                                egui::ComboBox::from_id_salt("chore_who").selected_text(shown).show_ui(ui, |ui| {
+                                    if ui.selectable_label(task.assignee.is_none(), anyone).clicked() {
+                                        pick = Some(None);
+                                    }
+                                    for p in &people {
+                                        let me = p.eq_ignore_ascii_case(&my_name);
+                                        let label = if me { trf("{name} (you)", &[("name", p)]) } else { p.clone() };
+                                        let on = task.assignee.as_deref().is_some_and(|a| a.eq_ignore_ascii_case(p));
+                                        if ui.selectable_label(on, label).clicked() {
+                                            pick = Some(Some(p.clone()));
+                                        }
+                                    }
+                                    if ui.selectable_label(false, tr("Someone else…")).clicked() {
+                                        someone_else = true;
+                                    }
+                                });
+                                if let Some(p) = pick {
+                                    task.assignee = p;
+                                    changed = true;
+                                }
+                                let typing_id = Id::new(("chore_who_new", task.id));
+                                if someone_else {
+                                    ui.ctx().data_mut(|d| d.insert_temp(typing_id, String::new()));
+                                }
+                                if let Some(mut text) = ui.ctx().data(|d| d.get_temp::<String>(typing_id)) {
+                                    let r = ui.add(egui::TextEdit::singleline(&mut text).hint_text(tr("Name")).desired_width(140.0));
+                                    if someone_else {
+                                        r.request_focus();
+                                    }
+                                    let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                                    if enter || ui.button(tr("Add")).clicked() {
+                                        let name = text.trim();
+                                        if !name.is_empty() {
+                                            task.assignee = Some(name.to_string());
+                                            changed = true;
+                                        }
+                                        ui.ctx().data_mut(|d| d.remove_temp::<String>(typing_id));
+                                    } else if ui.input(|i| i.key_pressed(Key::Escape)) {
+                                        ui.ctx().data_mut(|d| d.remove_temp::<String>(typing_id));
+                                    } else {
+                                        ui.ctx().data_mut(|d| d.insert_temp(typing_id, text));
+                                    }
+                                }
+                            });
+                            let tip = if people.len() >= 2 {
+                                trf("When it's done, the next time goes to the next person: {people}.", &[("people", &people.join(" → "))])
+                            } else {
+                                tr("When it's done, the next time goes to the next person. Give a chore to each of you once, so RustDo knows who's taking turns.").to_string()
+                            };
+                            changed |= ui.checkbox(&mut task.take_turns, tr("🔄  Take turns")).on_hover_text(tip).changed();
+                            if task.take_turns && task.recurrence == Recurrence::Never {
+                                ui.label(RichText::new(tr("Turns change when it repeats: choose how often under Repeat.")).weak().small());
+                            }
+                            if my_name.is_empty() {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(RichText::new(tr("Your name isn't set, so chores you tick off don't say who did them.")).weak().small());
+                                    if ui.small_button(tr("Set your name…")).clicked() {
+                                        ask_name = true;
+                                    }
+                                });
+                            }
+                            let is_me = |n: &str| !my_name.is_empty() && n.eq_ignore_ascii_case(&my_name);
+                            match (&last_done, task.done.then_some(task.done_by.as_deref()).flatten()) {
+                                (_, Some(by)) => {
+                                    let by = if is_me(by) { tr("you") } else { by };
+                                    ui.label(RichText::new(trf("Done by {name}", &[("name", &by)])).weak());
+                                }
+                                (Some((at, who)), None) => {
+                                    let when = ago(at.date(), today);
+                                    let text = match who {
+                                        Some(w) if is_me(w) => trf("Last done {when} by {name}", &[("when", &when), ("name", &tr("you"))]),
+                                        Some(w) => trf("Last done {when} by {name}", &[("when", &when), ("name", w)]),
+                                        None => trf("Last done {when}", &[("when", &when)]),
+                                    };
+                                    ui.label(RichText::new(text).weak());
+                                }
+                                _ => {}
+                            }
+                        });
+                    }
 
                     // List
                     card(ui, |ui| {
@@ -6169,6 +6330,9 @@ impl TodoApp {
         }
         if toggle_done {
             self.apply(Action::ToggleDone(id), now);
+        }
+        if ask_name {
+            self.name_prompt = Some((String::new(), None));
         }
         if close {
             self.selected = None;
@@ -6283,6 +6447,104 @@ impl TodoApp {
         }
     }
 
+    /// "Your name in chores lists": asked when a list becomes a chores list (and from a
+    /// chore's details), so chores can say who did them and whose turn it is.
+    fn name_dialog(&mut self, ctx: &egui::Context) {
+        let Some((mut name, list)) = self.name_prompt.take() else { return };
+        let mut save = false;
+        let mut cancel = false;
+        dialog_window(ctx, tr("Your name in chores lists"), self.insets).show(ctx, |ui| {
+            ui.set_max_width(dialog_width(ui, 380.0));
+            ui.add(
+                egui::Label::new(tr("Chores show who does them and who ticked them off. Use the name the others in this list know you by; each device asks once."))
+                    .wrap(),
+            );
+            ui.add_space(6.0);
+            let r = ui.add(egui::TextEdit::singleline(&mut name).hint_text(tr("Your name")).desired_width(f32::INFINITY));
+            if !r.has_focus() && ui.memory(|m| m.focused().is_none()) {
+                r.request_focus();
+            }
+            save = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.add_enabled(!name.trim().is_empty(), egui::Button::new(tr("Save"))).clicked() {
+                    save = true;
+                }
+                let skip = if list.is_some() { tr("Not now") } else { tr("Cancel") };
+                if ui.button(skip).clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        if save && !name.trim().is_empty() {
+            self.store.settings.my_name = name.trim().to_string();
+            self.dirty = true;
+        }
+        if save || cancel {
+            if let Some(list) = list {
+                self.set_chores(list, true);
+            }
+            return;
+        }
+        self.name_prompt = Some((name, list));
+    }
+
+    /// Above a chores list: whose chores to show, and who did how many this week.
+    fn chores_bar(&mut self, ui: &mut egui::Ui, list: Uuid, now: NaiveDateTime) {
+        let me = self.store.settings.my_name.trim().to_string();
+        let people = self.store.people(list);
+        // A name from another chores list: show everyone's here.
+        if self.chores_filter.as_deref().is_some_and(|f| !people.iter().any(|p| p.eq_ignore_ascii_case(f))) {
+            self.chores_filter = None;
+        }
+        // Monday 00:00 of this week.
+        let monday = now.date() - Duration::days(now.date().weekday().num_days_from_monday() as i64);
+        let tally = self.store.tally(list, monday.and_hms_opt(0, 0, 0).unwrap_or(now));
+        let mut pick: Option<Option<String>> = None;
+        ui.horizontal_wrapped(|ui| {
+            if ui.selectable_label(self.chores_filter.is_none(), tr("Everyone")).clicked() {
+                pick = Some(None);
+            }
+            for p in &people {
+                let mine = p.eq_ignore_ascii_case(&me);
+                let label = if mine { tr("Mine").to_string() } else { p.clone() };
+                let on = self.chores_filter.as_deref().is_some_and(|f| f.eq_ignore_ascii_case(p));
+                let tip = if mine { tr("Your chores, and those for anyone").to_string() } else { trf("{name}'s chores, and those for anyone", &[("name", p)]) };
+                if ui.selectable_label(on, label).on_hover_text(tip).clicked() {
+                    pick = Some(Some(p.clone()));
+                }
+            }
+            if me.is_empty() && ui.small_button(tr("👤 Set your name…")).clicked() {
+                self.name_prompt = Some((String::new(), None));
+            }
+        });
+        if let Some(p) = pick {
+            self.chores_filter = p;
+        }
+        if !tally.is_empty() {
+            let parts: Vec<String> = tally
+                .iter()
+                .map(|(name, n)| {
+                    let name = if name.eq_ignore_ascii_case(&me) { tr("You").to_string() } else { name.clone() };
+                    format!("{name} {n}")
+                })
+                .collect();
+            ui.label(RichText::new(trf("🏆 Done this week: {tally}", &[("tally", &parts.join("  ·  "))])).weak());
+        }
+    }
+
+    /// Turns a list into a chores list (or back).
+    fn set_chores(&mut self, list: Uuid, on: bool) {
+        if let Some(l) = self.store.lists.iter_mut().find(|l| l.id == list) {
+            if l.chores != on {
+                l.chores = on;
+                self.dirty = true;
+                self.notify(if on { tr("Chores list: give each chore to someone in its details.") } else { tr("It's an ordinary list again.") });
+            }
+        }
+        self.chores_filter = None;
+    }
+
     fn delete_list_dialog(&mut self, ctx: &egui::Context) {
         let Some(id) = self.confirm_delete_list else { return };
         let name = self.store.list_name(id).to_string();
@@ -6357,7 +6619,7 @@ impl TodoApp {
             match self.toast.take().and_then(|t| t.undo) {
                 Some(UndoOp::Deleted(idx, task)) => {
                     let id = task.id;
-                    self.store.restore_task(idx, task);
+                    self.store.restore_task(idx, *task);
                     if !is_touch_ctx(ctx) {
                         self.selected = Some(id);
                     }
@@ -6591,6 +6853,7 @@ impl eframe::App for TodoApp {
         }
         self.alert_windows(ctx, now);
         self.delete_list_dialog(ctx);
+        self.name_dialog(ctx);
         self.share_dialog(ctx);
         self.note_share_dialog(ctx);
         self.import_dialog(ctx, now);
@@ -7104,6 +7367,11 @@ fn empty_state(ui: &mut egui::Ui, icon: &str, msg: &str) {
     });
 }
 
+/// Chores lists' icon: 🧹 where the device's own emojis draw it (egui's font doesn't have it).
+fn chores_icon() -> &'static str {
+    if crate::emoji::active() { "🧹" } else { "✔" }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn task_row(
     ui: &mut egui::Ui,
@@ -7124,6 +7392,35 @@ fn task_row(
     let mut meta: Vec<(String, Color32)> = Vec::new();
     if show_list {
         meta.push((store.list_name(t.list_id).to_string(), weak));
+    }
+    // Chores: who does it (yours in blue), who did it, and when it was last done.
+    let chores = store.is_chores(t.list_id);
+    // Last in the line (after the due date, which matters more on a narrow screen).
+    let mut last_done: Option<String> = None;
+    if chores {
+        let me = store.settings.my_name.trim();
+        // You, as "you".
+        let name_of = |n: &str| if !me.is_empty() && n.eq_ignore_ascii_case(me) { tr("you").to_string() } else { n.to_string() };
+        if t.done {
+            if let Some(by) = t.done_by.as_deref() {
+                meta.push((trf("✔ {name}", &[("name", &name_of(by))]), weak));
+            }
+        } else {
+            if let Some(who) = t.assignee.as_deref() {
+                let mine = !me.is_empty() && who.eq_ignore_ascii_case(me);
+                let turns = if t.take_turns { "  🔄" } else { "" };
+                meta.push((format!("👤 {who}{turns}"), if mine { ACCENT } else { weak }));
+            } else if t.take_turns {
+                meta.push(("🔄".into(), weak));
+            }
+            if let Some((at, by)) = store.last_done(t) {
+                let when = ago(at.date(), today);
+                last_done = Some(match by {
+                    Some(by) => trf("Done {when} by {name}", &[("when", &when), ("name", &name_of(by))]),
+                    None => trf("Done {when}", &[("when", &when)]),
+                });
+            }
+        }
     }
     if view != View::MyDay && t.in_my_day(today) {
         meta.push((tr("☀ My Day").into(), weak));
@@ -7155,6 +7452,9 @@ fn task_row(
     if !t.notes.trim().is_empty() {
         meta.push((tr("📝 Note").into(), weak));
     }
+    if let Some(text) = last_done {
+        meta.push((text, weak));
+    }
 
     // Touch mode: taller rows, bigger text, and 48pt tap areas for the circle and star.
     let touch = is_touch(ui);
@@ -7176,6 +7476,12 @@ fn task_row(
         vis.faint_bg_color
     };
     ui.painter().rect_filled(rect, 6.0, bg);
+    // Chores that are overdue stand out: a red edge and a faint red wash.
+    if chores && !t.done && t.is_overdue(today) {
+        ui.painter().rect_filled(rect, 6.0, DANGER.gamma_multiply(0.10));
+        let edge = Rect::from_min_max(rect.left_top(), Pos2::new(rect.left() + 4.0, rect.bottom()));
+        ui.painter().rect_filled(edge, egui::CornerRadius { nw: 6, sw: 6, ne: 0, se: 0 }, DANGER);
+    }
 
     // Interactive sub-areas registered after the row so they take priority over it.
     let check_rect = Rect::from_center_size(Pos2::new(rect.left() + inset, rect.center().y), Vec2::splat(hit));
