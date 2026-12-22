@@ -578,9 +578,18 @@ pub mod self_update {
     /// Whether this build can install its own updates.
     pub fn supported() -> bool {
         #[cfg(target_os = "android")]
-        return super::android::update_supported();
+        {
+            static SUPPORTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            *SUPPORTED.get_or_init(super::android::update_supported)
+        }
         #[cfg(not(target_os = "android"))]
         false
+    }
+
+    /// The Google Play build (Android without the permission to install apps): Play
+    /// updates it, so RustDo neither checks GitHub nor mentions new versions there.
+    pub fn from_play() -> bool {
+        cfg!(target_os = "android") && !supported()
     }
 
     /// Whether Android lets RustDo install apps ("Install unknown apps").

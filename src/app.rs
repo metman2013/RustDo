@@ -1002,9 +1002,10 @@ impl TodoApp {
     /// Starts an update check: at launch when auto-update is on (Windows), otherwise at
     /// most once a day (desktop and Android; the web app updates itself).
     fn maybe_check_updates(&mut self, ctx: &egui::Context, now: NaiveDateTime) {
-        // The web app updates itself, and the Store updates a Store copy.
+        // The web app updates itself, the Store updates a Store copy and Google Play its own.
         if cfg!(target_arch = "wasm32")
             || store_package::is_packaged()
+            || platform::self_update::from_play()
             || self.update_rx.is_some()
             || self.update_available.is_some()
         {
@@ -1628,6 +1629,8 @@ impl TodoApp {
             ui.label(RichText::new(tr("The web app updates itself automatically.")).weak());
         } else if store_package::is_packaged() {
             ui.label(RichText::new(tr("Updates come from the Microsoft Store.")).weak());
+        } else if platform::self_update::from_play() {
+            ui.label(RichText::new(tr("Updates come from Google Play.")).weak());
         } else {
             if ui.checkbox(&mut self.store.settings.check_updates, tr("Check for updates daily")).changed() {
                 self.dirty = true;
@@ -5349,14 +5352,32 @@ impl TodoApp {
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let mut sort = self.store.settings.sort;
-                    egui::ComboBox::from_id_salt("sort")
-                        .width(if narrow { 64.0 } else { 160.0 })
-                        .selected_text(if narrow { tr("Sort").to_string() } else { trf("Sort: {order}", &[("order", &sort.label())]) })
-                        .show_ui(ui, |ui| {
+                    if narrow {
+                        // Phones: a square ↕ button like the others in this row, so the 📌 pin
+                        // and 📄 beside it keep their room (a "Sort ▼" box covered the pin).
+                        let b = egui::Button::new(RichText::new("↕").size(20.0)).min_size(Vec2::splat(if touch { 44.0 } else { 32.0 }));
+                        let r = ui.add(b).on_hover_text(trf("Sort: {order}", &[("order", &sort.label())]));
+                        let popup = Id::new("sort_popup");
+                        if r.clicked() {
+                            ui.memory_mut(|m| m.toggle_popup(popup));
+                        }
+                        egui::popup::popup_above_or_below_widget(ui, popup, &r, egui::AboveOrBelow::Below, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+                            ui.set_min_width(180.0);
+                            ui.label(RichText::new(tr("Sort")).weak());
                             for m in SortMode::ALL {
                                 ui.selectable_value(&mut sort, m, m.label());
                             }
                         });
+                    } else {
+                        egui::ComboBox::from_id_salt("sort")
+                            .width(160.0)
+                            .selected_text(trf("Sort: {order}", &[("order", &sort.label())]))
+                            .show_ui(ui, |ui| {
+                                for m in SortMode::ALL {
+                                    ui.selectable_value(&mut sort, m, m.label());
+                                }
+                            });
+                    }
                     if sort != self.store.settings.sort {
                         self.store.settings.sort = sort;
                         self.dirty = true;
@@ -5776,7 +5797,7 @@ impl TodoApp {
                     if self.selected.is_some_and(|id| self.store.task(id).is_none()) {
                         self.selected = None;
                     }
-                    if self.update_rx.is_none() {
+                    if self.update_rx.is_none() && !platform::self_update::from_play() && !store_package::is_packaged() {
                         // Reports "up to date" or offers the update.
                         self.update_manual = true;
                         self.update_available = None;

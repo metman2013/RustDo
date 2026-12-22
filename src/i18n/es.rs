@@ -634,6 +634,7 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("Unpinned “{list}”.", "“{list}” desfijada."),
     ("Update & restart", "Actualizar y reiniciar"),
     ("Update now", "Actualizar ahora"),
+    ("Updates come from Google Play.", "Las actualizaciones llegan desde Google Play."),
     ("Updates come from the Microsoft Store.", "Las actualizaciones llegan desde Microsoft Store."),
     ("Updating RustDo to {version}… it will reopen in a moment.", "Actualizando RustDo a {version}… se volverá a abrir en un momento."),
     ("Updating when you finish typing…", "Se actualizará cuando termines de escribir…"),

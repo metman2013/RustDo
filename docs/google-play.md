@@ -13,6 +13,9 @@ in the release and in the CI artifacts) for Play.
 - **16 KB page size**: the Rust library is linked for 16 KB pages and CI checks the APK's
   alignment (Play requires it for apps targeting Android 15+).
 - **Android's photo picker** for pictures: no photo or storage permission at all.
+- **Updates from Play only**: the Play build has no permission to install apps, so
+  RustDo doesn't check GitHub for new versions there; Settings says "Updates come from
+  Google Play." (since 0.6.10). Only the GitHub APK checks GitHub and updates itself.
 - **Version code** from Cargo.toml's version (`1<<24 | major<<16 | minor<<8 | patch`),
   the same formula as the cargo-apk builds before 0.5, so updates install over old APKs.
 
@@ -20,7 +23,7 @@ in the release and in the CI artifacts) for Play.
 
 | Permission | Why |
 | --- | --- |
-| `INTERNET` | Update check (GitHub), and syncing with the person's own RustDo Hub. |
+| `INTERNET` | Sharing lists and Sync my devices (RustDo sharing, or the person's own RustDo Hub). The Play build makes no update check. |
 | `POST_NOTIFICATIONS` | Reminder notifications. Asked once, when the first reminder is set. |
 | `SCHEDULE_EXACT_ALARM` | Reminders on time. Optional: users can allow it in *Alarms & reminders*; without it reminders may be a few minutes late. Not `USE_EXACT_ALARM` (Play reserves that for alarm and calendar apps). |
 | `RECEIVE_BOOT_COMPLETED` | Setting reminders again after the phone restarts. |
@@ -40,7 +43,7 @@ in the release and in the CI artifacts) for Play.
     Purpose: **App functionality**. Optional: yes (sharing and sync are off by default).
     Collected only when the user turns it on; not processed ephemerally (kept until deleted).
   - Not collected: personal info, contacts, location, identifiers, analytics, crash logs.
-    No account is made; the update check is an ordinary request to GitHub with no user data.
+    No account is made. (Only the GitHub APK checks GitHub for updates; the Play build doesn't.)
   - A user's own RustDo Hub (an address they type in) is a server they control: Google's
     guidance treats that as not collected by the developer.
   - Re-check this wording against the current Play Console help before submitting.
@@ -59,8 +62,13 @@ in the release and in the CI artifacts) for Play.
 - Category: Productivity. Contains ads: no. In-app purchases: no.
 - Content rating questionnaire: a productivity tool with no user-generated content shared
   publicly, no chat (family sharing is between people who share a code privately).
-- Screenshots: phone and 7"/10" tablet. docs/store-screenshots has the Microsoft Store ones
-  for reference.
+- Graphics, ready to upload, in **docs/play-store/**:
+  - `icon-512.png`: app icon, 512 × 512.
+  - `feature-graphic.png`: feature graphic, 1024 × 500.
+  - `phone-1.png` … `phone-5.png`: phone screenshots, 1080 × 1920 (My Day, a list,
+    sticky notes, task details, the lists menu), with English captions.
+  - Tablet screenshots are optional; docs/store-screenshots has the wider Microsoft Store ones.
+- Short description (80 characters at most): "Tasks, lists and sticky notes. Free, no ads, no tracking."
 
 ## Closed testing (new personal developer accounts)
 
