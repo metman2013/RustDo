@@ -1,6 +1,6 @@
 //! Core data model and business rules. No UI code lives here so it can be unit-tested.
 
-use crate::i18n::{plural, tr};
+use crate::i18n::{plural, tr, trf};
 use chrono::{Datelike, Duration, Months, NaiveDate, NaiveDateTime, Timelike, Weekday};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
@@ -220,6 +220,9 @@ pub struct Settings {
     /// The RustDo Hub used for family sharing, e.g. `http://192.168.1.20:7979`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hub: Option<String>,
+    /// Your name in chores lists ("who does it", "done by").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub my_name: String,
 }
 
 impl Default for Settings {
@@ -249,6 +252,7 @@ impl Default for Settings {
             background_dim: default_dim(),
             list_backgrounds: std::collections::BTreeMap::new(),
             hub: None,
+            my_name: String::new(),
         }
     }
 }
@@ -275,6 +279,16 @@ impl Step {
 pub struct TaskList {
     pub id: Uuid,
     pub name: String,
+    /// A chores list: tasks say who does them and when they were last done, can take
+    /// turns between people, and repeat counting from when they're done.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chores: bool,
+}
+
+impl TaskList {
+    pub fn new(id: Uuid, name: impl Into<String>) -> Self {
+        Self { id, name: name.into(), chores: false }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -316,6 +330,22 @@ pub struct Task {
     /// Place in "My order" (smaller first; 0 = not placed yet, shown first, newest first).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub position: i64,
+    /// Chores: who does it (a name as people typed it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assignee: Option<String>,
+    /// Chores: who ticked it off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done_by: Option<String>,
+    /// Chores: once done, the next time goes to the next person.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub take_turns: bool,
+    /// Repeats count from the day it was done, not from its due date.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub repeat_from_done: bool,
+    /// Fields from a newer RustDo, kept as they are so saving here (or syncing a shared
+    /// list) doesn't drop them.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 fn is_zero(n: &i64) -> bool {
@@ -350,6 +380,11 @@ impl Task {
             source_id: None,
             repeat_every: 1,
             position: 0,
+            assignee: None,
+            done_by: None,
+            take_turns: false,
+            repeat_from_done: false,
+            extra: serde_json::Map::new(),
         }
     }
 
@@ -468,16 +503,26 @@ impl Default for Store {
     }
 }
 
+/// Whose turn is after `current` among `people` (in their order, starting over at the end).
+/// Nobody yet: the first person. `None` with fewer than two people.
+pub fn next_in_turn(people: &[String], current: Option<&str>) -> Option<String> {
+    if people.len() < 2 {
+        return None;
+    }
+    let at = current.and_then(|c| people.iter().position(|p| p.eq_ignore_ascii_case(c.trim())));
+    Some(match at {
+        Some(i) => people[(i + 1) % people.len()].clone(),
+        None => people[0].clone(),
+    })
+}
+
 impl Store {
     pub fn new() -> Self {
         let id = Uuid::new_v4();
         Self {
             version: 1,
             default_list: id,
-            lists: vec![TaskList {
-                id,
-                name: tr("Tasks").into(),
-            }],
+            lists: vec![TaskList::new(id, tr("Tasks"))],
             tasks: Vec::new(),
             // A new install: the clock people of this language expect.
             settings: Settings { clock_24h: crate::i18n::prefers_24h(), ..Settings::default() },
@@ -493,10 +538,7 @@ impl Store {
                 self.default_list = first.id;
             } else {
                 let id = Uuid::new_v4();
-                self.lists.push(TaskList {
-                    id,
-                    name: tr("Tasks").into(),
-                });
+                self.lists.push(TaskList::new(id, tr("Tasks")));
                 self.default_list = id;
             }
         }
@@ -508,6 +550,58 @@ impl Store {
                 t.list_id = default;
             }
         }
+    }
+
+    /// Whether a list is a chores list.
+    pub fn is_chores(&self, list: Uuid) -> bool {
+        self.lists.iter().any(|l| l.id == list && l.chores)
+    }
+
+    /// The people in a chores list: everyone a task there was given to or done by, and you;
+    /// in alphabetical order (case ignored), each name once.
+    pub fn people(&self, list: Uuid) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        let me = self.settings.my_name.trim();
+        let all = self
+            .tasks
+            .iter()
+            .filter(|t| t.list_id == list)
+            .flat_map(|t| [t.assignee.as_deref(), t.done_by.as_deref()])
+            .flatten()
+            .chain((!me.is_empty()).then_some(me));
+        for n in all {
+            let n = n.trim();
+            if !n.is_empty() && !names.iter().any(|x| x.eq_ignore_ascii_case(n)) {
+                names.push(n.to_string());
+            }
+        }
+        names.sort_by_key(|n| n.to_lowercase());
+        names
+    }
+
+    /// When a chore was last done, and by whom: the newest completed task in the list with
+    /// the same title (a repeating chore leaves one behind each time).
+    pub fn last_done(&self, task: &Task) -> Option<(NaiveDateTime, Option<&str>)> {
+        let title = task.title.trim();
+        self.tasks
+            .iter()
+            .filter(|t| t.list_id == task.list_id && t.done && t.id != task.id && t.title.trim().eq_ignore_ascii_case(title))
+            .filter_map(|t| t.completed_at.map(|at| (at, t.done_by.as_deref())))
+            .max_by_key(|(at, _)| *at)
+    }
+
+    /// Chores done in a list since `since`, per person (people with none left out), most first.
+    pub fn tally(&self, list: Uuid, since: NaiveDateTime) -> Vec<(String, usize)> {
+        let mut counts: Vec<(String, usize)> = Vec::new();
+        for t in self.tasks.iter().filter(|t| t.list_id == list && t.done && t.completed_at.is_some_and(|at| at >= since)) {
+            let Some(who) = t.done_by.as_deref().map(str::trim).filter(|w| !w.is_empty()) else { continue };
+            match counts.iter_mut().find(|(n, _)| n.eq_ignore_ascii_case(who)) {
+                Some((_, c)) => *c += 1,
+                None => counts.push((who.to_string(), 1)),
+            }
+        }
+        counts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase())));
+        counts
     }
 
     pub fn list_name(&self, id: Uuid) -> &str {
@@ -524,10 +618,7 @@ impl Store {
             return None;
         }
         let id = Uuid::new_v4();
-        self.lists.push(TaskList {
-            id,
-            name: name.to_string(),
-        });
+        self.lists.push(TaskList::new(id, name));
         Some(id)
     }
 
@@ -665,17 +756,31 @@ impl Store {
     /// occurrence, whose id is returned.
     pub fn set_done(&mut self, id: Uuid, done: bool, now: NaiveDateTime) -> Option<Uuid> {
         let idx = self.tasks.iter().position(|t| t.id == id)?;
+        let chores = self.is_chores(self.tasks[idx].list_id);
+        let me = self.settings.my_name.trim().to_string();
+        // Who's next when it takes turns (worked out before the task is borrowed).
+        let next_person = if done && chores && self.tasks[idx].take_turns {
+            let people = self.people(self.tasks[idx].list_id);
+            let current = self.tasks[idx].assignee.clone().or_else(|| (!me.is_empty()).then(|| me.clone()));
+            next_in_turn(&people, current.as_deref())
+        } else {
+            None
+        };
         let task = &mut self.tasks[idx];
         if task.done == done {
             return None;
         }
         task.done = done;
         task.completed_at = done.then_some(now);
+        if chores {
+            task.done_by = if done && !me.is_empty() { Some(me) } else { None };
+        }
         if !done || task.recurrence == Recurrence::Never {
             return None;
         }
 
-        let base = task.planned_date().unwrap_or(now.date());
+        let planned = task.planned_date();
+        let base = if task.repeat_from_done { now.date() } else { planned.unwrap_or(now.date()) };
         let next_date = task.recurrence.next_after_every(base, task.repeat_every)?;
         let shift = next_date - base;
 
@@ -689,8 +794,18 @@ impl Store {
         next.created = now;
         next.my_day = None;
         next.reminder_fired = false;
-        next.due = next.due.map(|_| next_date);
-        next.reminder = next.reminder.map(|r| r + shift);
+        next.done_by = None;
+        if next_person.is_some() {
+            next.assignee = next_person;
+        }
+        if next.repeat_from_done {
+            // Due again the chosen time after it was done (a reminder keeps its time of day).
+            next.due = Some(next_date);
+            next.reminder = next.reminder.map(|r| next_date.and_time(r.time()));
+        } else {
+            next.due = next.due.map(|_| next_date);
+            next.reminder = next.reminder.map(|r| r + shift);
+        }
         for s in &mut next.steps {
             s.id = Uuid::new_v4();
             s.done = false;
@@ -765,6 +880,18 @@ pub fn relative_date(date: NaiveDate, today: NaiveDate) -> String {
         1 => tr("Tomorrow").into(),
         -1 => tr("Yesterday").into(),
         2..=6 => crate::i18n::weekday(date),
+        _ => crate::i18n::date_short(date, date.year() != today.year()),
+    }
+}
+
+/// How long ago a day was: "today", "yesterday", "4 days ago", "3 weeks ago", then the date.
+pub fn ago(date: NaiveDate, today: NaiveDate) -> String {
+    let days = (today - date).num_days();
+    match days {
+        ..=0 => tr("today").into(),
+        1 => tr("yesterday").into(),
+        2..=13 => trf("{n} days ago", &[("n", &days)]),
+        14..=59 => trf("{n} weeks ago", &[("n", &(days / 7))]),
         _ => crate::i18n::date_short(date, date.year() != today.year()),
     }
 }
@@ -1052,6 +1179,92 @@ mod tests {
         assert_eq!(PlannedBucket::of(d(2026, 12, 25), today), PlannedBucket::Later);
         assert_eq!(relative_date(d(2026, 11, 21), today), "Saturday");
         assert_eq!(relative_date(d(2026, 12, 25), today), "Fri, Dec 25");
+    }
+
+    /// A chores list with Alex (this device) and Sam.
+    fn chores_store() -> (Store, Uuid, NaiveDateTime) {
+        let mut store = Store::new();
+        store.settings.my_name = "Alex".into();
+        let list = store.add_list("Chores").unwrap();
+        store.lists.iter_mut().find(|l| l.id == list).unwrap().chores = true;
+        (store, list, at(d(2026, 12, 22), 9, 0))
+    }
+
+    #[test]
+    fn chores_take_turns_and_say_who_did_them() {
+        let (mut store, list, now) = chores_store();
+        let id = store.add_task("Bins out", View::List(list), now).unwrap();
+        let t = store.task_mut(id).unwrap();
+        t.assignee = Some("Alex".into());
+        t.take_turns = true;
+        t.recurrence = Recurrence::Weekly;
+        t.due = Some(d(2026, 12, 22));
+        // Only one person known so far: no one to hand it to.
+        assert_eq!(store.people(list), ["Alex"]);
+        store.task_mut(id).unwrap().assignee = Some("sam".into());
+        assert_eq!(store.people(list), ["Alex", "sam"]);
+
+        let next = store.set_done(id, true, now).unwrap();
+        assert_eq!(store.task(id).unwrap().done_by.as_deref(), Some("Alex"), "ticked off on Alex's device");
+        let n = store.task(next).unwrap();
+        assert_eq!(n.assignee.as_deref(), Some("Alex"), "after sam comes Alex");
+        assert_eq!(n.done_by, None);
+        assert_eq!(n.due, Some(d(2026, 12, 29)));
+        assert!(n.take_turns);
+        let next2 = store.set_done(next, true, now + Duration::days(7)).unwrap();
+        assert_eq!(store.task(next2).unwrap().assignee.as_deref(), Some("sam"));
+
+        // Last done, and this week's tally.
+        let (when, who) = store.last_done(store.task(next2).unwrap()).unwrap();
+        assert_eq!((when, who), (now + Duration::days(7), Some("Alex")));
+        assert_eq!(store.tally(list, now), [("Alex".to_string(), 2)]);
+        assert!(store.tally(list, now + Duration::days(8)).is_empty());
+
+        // Not a chores list: nobody is recorded and nothing rotates.
+        store.lists.iter_mut().find(|l| l.id == list).unwrap().chores = false;
+        let n3 = store.set_done(next2, true, now + Duration::days(14)).unwrap();
+        assert_eq!(store.task(next2).unwrap().done_by, None);
+        assert_eq!(store.task(n3).unwrap().assignee.as_deref(), Some("sam"));
+    }
+
+    #[test]
+    fn chores_repeat_from_when_done() {
+        let (mut store, list, now) = chores_store();
+        let id = store.add_task("Vacuum", View::List(list), now).unwrap();
+        let t = store.task_mut(id).unwrap();
+        t.recurrence = Recurrence::Daily;
+        t.repeat_every = 3;
+        t.due = Some(d(2026, 12, 10)); // long overdue
+        t.reminder = Some(at(d(2026, 12, 10), 18, 0));
+        t.repeat_from_done = true;
+        let next = store.set_done(id, true, now).unwrap();
+        let n = store.task(next).unwrap();
+        assert_eq!(n.due, Some(d(2026, 12, 25)), "3 days after it was done, not after the old due date");
+        assert_eq!(n.reminder, Some(at(d(2026, 12, 25), 18, 0)));
+        // Without it: from the due date, as before.
+        let id = store.add_task("Dust", View::List(list), now).unwrap();
+        let t = store.task_mut(id).unwrap();
+        t.recurrence = Recurrence::Daily;
+        t.repeat_every = 3;
+        t.due = Some(d(2026, 12, 10));
+        let next = store.set_done(id, true, now).unwrap();
+        assert_eq!(store.task(next).unwrap().due, Some(d(2026, 12, 13)));
+    }
+
+    #[test]
+    fn unknown_task_fields_are_kept() {
+        let json = r#"{"id":"6f192228-6355-4f79-b324-757837e7b03d","list_id":"7aa470cf-f373-4b6f-a792-30bd049b6262","title":"Mop","created":"2026-12-06T18:47:49","points":5,"future":{"a":1}}"#;
+        let t: Task = serde_json::from_str(json).unwrap();
+        assert_eq!(t.extra.get("points"), Some(&serde_json::json!(5)));
+        let back = serde_json::to_value(&t).unwrap();
+        assert_eq!(back["future"], serde_json::json!({"a": 1}));
+        // An ordinary task writes nothing new.
+        let plain = serde_json::to_value(Task::new("x", Uuid::new_v4(), at(d(2026, 12, 1), 9, 0))).unwrap();
+        for k in ["assignee", "done_by", "take_turns", "repeat_from_done", "extra"] {
+            assert!(plain.get(k).is_none(), "{k}");
+        }
+        assert_eq!(next_in_turn(&["A".into(), "B".into(), "C".into()], Some("c")), Some("A".into()));
+        assert_eq!(next_in_turn(&["A".into(), "B".into()], Some("Zed")), Some("A".into()));
     }
 
     #[test]
