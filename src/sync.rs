@@ -103,7 +103,12 @@ fn task_data(task: &Task) -> Value {
 }
 
 fn list_data(list: &TaskList) -> Value {
-    serde_json::json!({ "name": list.name })
+    let mut v = serde_json::json!({ "name": list.name });
+    // Only when set, so other lists' data (and their fingerprints) stay as before.
+    if list.chores {
+        v["chores"] = Value::Bool(true);
+    }
+    v
 }
 
 /// The shared content of a list right now: id → (kind, data).
@@ -220,9 +225,11 @@ pub fn apply(store: &mut Store, share: &mut Share, out: &Outgoing, resp: &SyncRe
         match item.kind.as_str() {
             "list" => {
                 let Some(name) = item.data.get("name").and_then(Value::as_str) else { continue };
+                let chores = item.data.get("chores").and_then(Value::as_bool).unwrap_or(false);
                 if let Some(list) = store.lists.iter_mut().find(|l| l.id == list_id) {
-                    if list.name != name {
+                    if list.name != name || list.chores != chores {
                         list.name = name.to_string();
+                        list.chores = chores;
                         applied += 1;
                     }
                     share.known.insert(list_id, fingerprint(&list_data(list)));
@@ -266,15 +273,14 @@ pub fn join(store: &mut Store, hub: &str, code: &str, resp: &SyncResponse) -> Op
     }
     // The list's name, from its first answer (opened, for an encrypted list).
     let (first, _) = opened(code, resp);
-    let name = first
-        .changes
-        .iter()
-        .find(|i| i.kind == "list")
+    let list_item = first.changes.iter().find(|i| i.kind == "list");
+    let name = list_item
         .and_then(|i| i.data.get("name").and_then(Value::as_str))
         .filter(|n| !n.trim().is_empty())
         .unwrap_or(tr("Shared list"))
         .to_string();
-    let list = TaskList { id: resp.list_id, name };
+    let chores = list_item.and_then(|i| i.data.get("chores")).and_then(Value::as_bool).unwrap_or(false);
+    let list = TaskList { chores, ..TaskList::new(resp.list_id, name) };
     let mut share = Share {
         list_id: list.id,
         hub: hub.to_string(),
@@ -673,6 +679,30 @@ mod tests {
         let b_share = join(&mut bob, "http://hub:7979", "AAAA-BBBB", &first).unwrap();
         assert!(join(&mut bob, "http://hub:7979", "AAAA-BBBB", &first).is_none());
         (alice, a_share, bob, b_share, hub, list)
+    }
+
+    #[test]
+    fn chores_lists_and_their_details_sync() {
+        let (mut alice, mut a_share, mut bob, mut b_share, mut hub, list) = setup();
+        round(&mut bob, &mut b_share, &mut hub, 1500);
+        alice.lists.iter_mut().find(|l| l.id == list).unwrap().chores = true;
+        let milk = alice.tasks.iter().find(|t| t.title == "Milk").unwrap().id;
+        let t = alice.task_mut(milk).unwrap();
+        t.assignee = Some("Bob".into());
+        t.take_turns = true;
+        t.extra.insert("future".into(), serde_json::json!(true));
+        round(&mut alice, &mut a_share, &mut hub, 2000);
+        round(&mut bob, &mut b_share, &mut hub, 3000);
+        assert!(bob.is_chores(list));
+        let b = bob.task(milk).unwrap();
+        assert_eq!(b.assignee.as_deref(), Some("Bob"));
+        assert!(b.take_turns);
+        assert_eq!(b.extra.get("future"), Some(&serde_json::json!(true)), "kept for a newer RustDo");
+        // A late joiner gets the chores list too.
+        let mut carol = Store::new();
+        let first = hub.sync(&SyncRequest { code: "AAAA-BBBB".into(), since: 0, changes: Vec::new() });
+        join(&mut carol, "http://hub:7979", "AAAA-BBBB", &first).unwrap();
+        assert!(carol.is_chores(list));
     }
 
     #[test]

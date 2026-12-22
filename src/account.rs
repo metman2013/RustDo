@@ -142,7 +142,12 @@ fn note_data(note: &StickyNote) -> Value {
 /// A list's name and its place in the menu (so every device shows lists in one order).
 fn list_data(store: &Store, list: &TaskList) -> Value {
     let pos = store.lists.iter().position(|l| l.id == list.id).unwrap_or_default();
-    serde_json::json!({ "name": list.name, "pos": pos })
+    let mut v = serde_json::json!({ "name": list.name, "pos": pos });
+    // Only when set, so other lists' data (and their fingerprints) stay as before.
+    if list.chores {
+        v["chores"] = Value::Bool(true);
+    }
+    v
 }
 
 fn share_data(share: &Share, store: &Store) -> Value {
@@ -407,17 +412,19 @@ pub fn apply(
             }
             ("list", false) => {
                 let Some(name) = item.data.get("name").and_then(Value::as_str) else { continue };
+                let chores = item.data.get("chores").and_then(Value::as_bool).unwrap_or(false);
                 if let Some(pos) = item.data.get("pos").and_then(Value::as_f64) {
                     list_pos.insert(id, pos);
                 }
                 match store.lists.iter_mut().find(|l| l.id == id) {
-                    Some(l) if l.name == name => {}
+                    Some(l) if l.name == name && l.chores == chores => {}
                     Some(l) => {
                         l.name = name.to_string();
+                        l.chores = chores;
                         applied.tasks += 1;
                     }
                     None => {
-                        store.lists.push(TaskList { id, name: name.to_string() });
+                        store.lists.push(TaskList { chores, ..TaskList::new(id, name) });
                         applied.tasks += 1;
                     }
                 }
@@ -436,7 +443,7 @@ pub fn apply(
                 if !store.shares.iter().any(|s| s.list_id == id) {
                     if !store.lists.iter().any(|l| l.id == id) {
                         let name = item.data.get("name").and_then(Value::as_str).filter(|n| !n.trim().is_empty()).unwrap_or(tr("Shared list"));
-                        store.lists.push(TaskList { id, name: name.to_string() });
+                        store.lists.push(TaskList::new(id, name));
                     }
                     // Its tasks now come through the share code: stop tracking them here.
                     for t in store.tasks.iter().filter(|t| t.list_id == id) {

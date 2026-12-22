@@ -3,6 +3,15 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.7.0 - 2026-12-22
+
+### Neu
+- Haushaltslisten: Klicke mit rechts auf eine Liste (oder halte sie gedrückt) und wähle Als Haushaltsliste nutzen. Jede Aufgabe kann jemandem gegeben werden (👤 Wer, in ihren Details), zeigt, wann und von wem sie zuletzt erledigt wurde, und Alle / Meine / ein Name oben zeigt, wessen Aufgaben du siehst.
+- Abwechseln (🔄): Ist eine wiederkehrende Aufgabe erledigt, ist beim nächsten Mal die nächste Person dran, etwa beim Müll im Wochenwechsel.
+- Ab Erledigung wiederholen: Eine wiederkehrende Aufgabe kann ab dem Tag zählen, an dem du sie erledigt hast, statt ab ihrem Fälligkeitsdatum (Freitag gesaugt, alle 3 Tage: am Montag wieder fällig).
+- Eine Haushaltsliste zählt, wer diese Woche wie viel erledigt hat (🏆), und überfällige Aufgaben sind rot hervorgehoben.
+- Einstellungen: Dein Name in Haushaltslisten. Alle, die eine Haushaltsliste teilen, brauchen RustDo 0.7.0 oder neuer, damit Namen und Wechsel nicht verloren gehen.
+
 ## 0.6.10 - 2026-12-20
 
 ### Verbessert

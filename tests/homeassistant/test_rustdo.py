@@ -13,7 +13,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from homeassistant.components.todo import DOMAIN as TODO
 from homeassistant.core import HomeAssistant
 
-from custom_components.rustdo.api import RustDo, next_date, normalize_hub, normalize_key
+from custom_components.rustdo.api import RustDo, _next_occurrence, next_date, next_in_turn, normalize_hub, normalize_key
 from custom_components.rustdo.const import DOMAIN
 
 LIST = "7c1f2b8e-0000-4000-8000-000000000001"
@@ -68,6 +68,21 @@ def test_input_and_repeats():
     assert next_date("Weekly", date(2026, 11, 28), 2) == date(2026, 12, 12)
     assert next_date("Monthly", date(2026, 1, 31)) == date(2026, 2, 28)
     assert next_date("Weekdays", date(2026, 11, 27)) == date(2026, 11, 30)
+
+
+def test_chores_repeat_and_take_turns():
+    assert next_in_turn(["Alex", "Sam"], "sam") == "Alex"
+    assert next_in_turn(["Alex"], "Alex") is None
+    data = {"title": "Bins", "done": True, "recurrence": "Weekly", "due": "2026-12-22", "reminder": None,
+            "steps": [], "assignee": "Sam", "done_by": "Sam", "take_turns": True, "points": 3}
+    _, new = _next_occurrence(data, ["Alex", "Sam"])
+    assert new["assignee"] == "Alex" and "done_by" not in new and new["due"] == "2026-12-29"
+    assert new["points"] == 3, "fields from a newer RustDo are kept"
+    data = {"title": "Vacuum", "done": True, "recurrence": "Daily", "repeat_every": 3, "due": "2020-01-01",
+            "reminder": "2020-01-01T18:00:00", "steps": [], "repeat_from_done": True}
+    _, new = _next_occurrence(data)
+    nxt = date.fromordinal(date.today().toordinal() + 3).isoformat()
+    assert new["due"] == nxt and new["reminder"] == nxt + "T18:00:00"
 
 
 async def test_lists_and_changes(hass: HomeAssistant, hub_url):
