@@ -3,6 +3,15 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.7.0 - 2026-12-22
+
+### Nouveautés
+- Tâches ménagères : faites un clic droit sur une liste (ou un appui long) et choisissez Utiliser comme tâches ménagères. Chaque tâche peut être confiée à quelqu'un (👤 Qui, dans ses détails), indique quand et par qui elle a été faite la dernière fois, et Tout le monde / Les miennes / un nom en haut choisit les tâches de qui vous voyez.
+- Chacun son tour (🔄) : quand une tâche répétée est faite, la prochaine fois revient à la personne suivante, comme les poubelles une semaine sur deux.
+- Répéter à partir de sa réalisation : une tâche répétée peut compter à partir du jour où vous l'avez faite plutôt que de son échéance (aspirateur passé vendredi, tous les 3 jours : de nouveau prévu lundi).
+- Une liste de tâches ménagères compte qui en a fait combien cette semaine (🏆), et les tâches en retard ressortent en rouge.
+- Paramètres : Votre nom dans les tâches ménagères. Toutes les personnes qui partagent une liste de tâches ménagères doivent avoir RustDo 0.7.0 ou plus récent, pour que les noms et les tours ne se perdent pas.
+
 ## 0.6.10 - 2026-12-20
 
 ### Améliorations

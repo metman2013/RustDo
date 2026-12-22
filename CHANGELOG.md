@@ -10,6 +10,15 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.7.0 - 2026-12-22
+
+### New
+- Chores lists: right-click (or long-press) a list and choose Use as chores list. Each chore can be given to someone (👤 Who, in its details), shows when it was last done and by whom, and Everyone / Mine / a name at the top shows whose chores you see.
+- Take turns (🔄): when a repeating chore is done, the next time goes to the next person, like the bins on alternate weeks.
+- Repeat from when it's done: a repeating task can count from the day you did it instead of its due date (vacuumed on Friday, every 3 days: due again Monday).
+- A chores list counts who did how many this week (🏆), and chores that are overdue stand out in red.
+- Settings: Your name in chores lists. Everyone sharing a chores list needs RustDo 0.7.0 or newer, so names and turns aren't lost.
+
 ## 0.6.10 - 2026-12-20
 
 ### Improved

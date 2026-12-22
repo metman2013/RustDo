@@ -248,6 +248,25 @@ class RustDo:
         else:
             await self._share_round(self.shares[lv.code], [item])
 
+    def _people(self, lv: ListView, list_id: str) -> list[str]:
+        """Who's in a chores list: everyone a task there was given to or done by
+        (RustDo's Store::people, without "you": Home Assistant has no name of its own)."""
+        if lv.code is None:
+            datas = [
+                i.get("data") or {}
+                for k, i in self.items.items()
+                if k.startswith("task:") and (i.get("data") or {}).get("list_id") == list_id
+            ]
+        else:
+            datas = [i.get("data") or {} for i in self.shares[lv.code].items.values() if i.get("kind") == "task"]
+        names: list[str] = []
+        for d in datas:
+            for n in (d.get("assignee"), d.get("done_by")):
+                n = (n or "").strip()
+                if n and not any(x.lower() == n.lower() for x in names):
+                    names.append(n)
+        return sorted(names, key=str.lower)
+
     def _task_data(self, lv: ListView, task_id: str) -> dict[str, Any] | None:
         if lv.code is None:
             item = self.items.get(f"task:{task_id}")
@@ -303,7 +322,7 @@ class RustDo:
             data["done"] = done
             data["completed_at"] = naive_now() if done else None
             if done:
-                next_task = _next_occurrence(data)
+                next_task = _next_occurrence(data, self._people(lv, list_id))
                 if next_task is not None:
                     # The completed one stops repeating, as in RustDo.
                     data["recurrence"] = "Never"
@@ -369,28 +388,53 @@ def next_date(recurrence: str, start: date, every: int = 1) -> date | None:
     return None
 
 
-def _next_occurrence(data: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
+def next_in_turn(people: list[str], current: str | None) -> str | None:
+    """RustDo's model::next_in_turn: whose turn is after `current`."""
+    if len(people) < 2:
+        return None
+    lower = [p.lower() for p in people]
+    cur = (current or "").strip().lower()
+    if cur in lower:
+        return people[(lower.index(cur) + 1) % len(people)]
+    return people[0]
+
+
+def _next_occurrence(data: dict[str, Any], people: list[str] | None = None) -> tuple[str, dict[str, Any]] | None:
     """Completing a repeating task makes its next one (as RustDo's Store::set_done)."""
     recurrence = data.get("recurrence") or "Never"
     if recurrence == "Never":
         return None
     planned = data.get("due") or (data.get("reminder") or "")[:10] or None
-    base = date.fromisoformat(planned) if planned else date.today()
+    if data.get("repeat_from_done"):
+        base = date.today()
+    else:
+        base = date.fromisoformat(planned) if planned else date.today()
     nxt = next_date(recurrence, base, int(data.get("repeat_every") or 1))
     if nxt is None:
         return None
     shift = nxt - base
     new = dict(data)
     new.update(done=False, completed_at=None, created=naive_now())
+    new.pop("done_by", None)
     if "my_day" in new:
         new["my_day"] = None
-    if new.get("due"):
+    if new.get("take_turns"):
+        nxt_person = next_in_turn(people or [], new.get("assignee"))
+        if nxt_person:
+            new["assignee"] = nxt_person
+    if new.get("repeat_from_done"):
+        # Due again the chosen time after it was done (a reminder keeps its time of day).
         new["due"] = nxt.isoformat()
-    if new.get("reminder"):
-        try:
-            r = datetime.fromisoformat(new["reminder"]) + shift
-            new["reminder"] = r.strftime("%Y-%m-%dT%H:%M:%S")
-        except ValueError:
-            pass
+        if new.get("reminder"):
+            new["reminder"] = nxt.isoformat() + new["reminder"][10:]
+    else:
+        if new.get("due"):
+            new["due"] = nxt.isoformat()
+        if new.get("reminder"):
+            try:
+                r = datetime.fromisoformat(new["reminder"]) + shift
+                new["reminder"] = r.strftime("%Y-%m-%dT%H:%M:%S")
+            except ValueError:
+                pass
     new["steps"] = [dict(s, id=str(uuid.uuid4()), done=False) for s in new.get("steps") or []]
     return str(uuid.uuid4()), new

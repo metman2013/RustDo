@@ -3,6 +3,15 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.7.0 - 2026-12-22
+
+### Novedades
+- Tareas de casa: haz clic derecho en una lista (o mantenla pulsada) y elige Usar como tareas de casa. Cada tarea se puede asignar a alguien (👤 Quién, en sus detalles), muestra cuándo y quién la hizo por última vez, y Todos / Mías / un nombre arriba elige de quién ves las tareas.
+- Turnarse (🔄): cuando se hace una tarea que se repite, la próxima vez le toca a la siguiente persona, como sacar la basura una semana cada uno.
+- Repetir desde que se hace: una tarea que se repite puede contar desde el día en que la hiciste en vez de su fecha de vencimiento (aspiraste el viernes, cada 3 días: vence otra vez el lunes).
+- Una lista de tareas de casa cuenta quién hizo cuántas esta semana (🏆), y las tareas vencidas se destacan en rojo.
+- Configuración: Tu nombre en las tareas de casa. Todos los que comparten una lista de tareas de casa necesitan RustDo 0.7.0 o posterior, para que no se pierdan los nombres ni los turnos.
+
 ## 0.6.10 - 2026-12-20
 
 ### Mejoras
