@@ -71,6 +71,8 @@ enum Action {
     ToggleExpand(Uuid),
     /// Tick or untick a subtask (task, subtask).
     ToggleStep(Uuid, Uuid),
+    /// Chores: give a subtask to someone, or to anyone (task, subtask, who).
+    StepWho(Uuid, Uuid, Option<String>),
     /// Add a subtask from the list (task, title).
     AddStep(Uuid, String),
     /// Rename a subtask from the list (task, subtask, new title).
@@ -4665,8 +4667,12 @@ impl TodoApp {
                 }
             }
             Action::ToggleStep(task, step) => {
+                let done = self.store.task(task).and_then(|t| t.steps.iter().find(|s| s.id == step)).is_some_and(|s| s.done);
+                self.dirty |= self.store.set_step_done(task, step, !done, now);
+            }
+            Action::StepWho(task, step, who) => {
                 if let Some(s) = self.store.task_mut(task).and_then(|t| t.steps.iter_mut().find(|s| s.id == step)) {
-                    s.done = !s.done;
+                    s.assignee = who;
                     self.dirty = true;
                 }
             }
@@ -5499,6 +5505,12 @@ impl TodoApp {
                 (Some(_), None) => true,
                 (Some(f), Some(n)) => f.eq_ignore_ascii_case(n.trim()),
             };
+            // ...or a subtask of it that's theirs.
+            let has_part = |t: &Task| {
+                chores_for
+                    .as_deref()
+                    .is_some_and(|f| t.steps.iter().any(|s| !s.done && s.assignee.as_deref().is_some_and(|a| a.trim().eq_ignore_ascii_case(f))))
+            };
             let selected = self.selected;
             let sort = store.settings.sort;
             let show_list = searching || !matches!(view, View::List(_));
@@ -5526,11 +5538,18 @@ impl TodoApp {
             let scroll = egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
                 let expanded = &self.expanded;
                 let step_inputs = &mut self.step_inputs;
+                // Chores lists: who's in it, and you, for the subtasks' 👤.
+                let people = match view {
+                    View::List(list) if store.is_chores(list) => Some(store.people(list)),
+                    _ => None,
+                };
+                let me = store.settings.my_name.trim();
                 let mut row = |ui: &mut egui::Ui, t: &Task, actions: &mut Vec<Action>, order: Option<&[Uuid]>| {
                     let open = expanded.contains(&t.id);
                     let r = task_row(ui, store, t, view, show_list, selected == Some(t.id), today, open, actions, order);
                     if open {
-                        subtask_rows(ui, t, step_inputs.entry(t.id).or_default(), actions);
+                        let chores = people.as_deref().map(|p| (p, me));
+                        subtask_rows(ui, t, step_inputs.entry(t.id).or_default(), chores, actions);
                     }
                     r
                 };
@@ -5580,7 +5599,7 @@ impl TodoApp {
                 let mut open: Vec<&Task> = store
                     .tasks
                     .iter()
-                    .filter(|t| !t.done && store.view_contains(view, t, today) && is_for(t.assignee.as_deref()))
+                    .filter(|t| !t.done && store.view_contains(view, t, today) && (is_for(t.assignee.as_deref()) || has_part(t)))
                     .collect();
                 let mut done: Vec<&Task> = store
                     .tasks
@@ -5930,11 +5949,12 @@ impl TodoApp {
                         let drag_key = Id::new(("step_drag_details", id));
                         let mut rows: Vec<(Uuid, Rect)> = Vec::new();
                         let touch = is_touch(ui);
+                        let mut who_actions: Vec<Action> = Vec::new();
                         for (i, step) in task.steps.iter_mut().enumerate() {
                             let row = ui.horizontal(|ui| {
                                 ui.add_space(4.0);
                                 if check_button(ui, step.done, 16.0).clicked() {
-                                    step.done = !step.done;
+                                    step.set_done(!step.done, chores.then_some(my_name.as_str()), now);
                                     changed = true;
                                 }
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -5943,6 +5963,17 @@ impl TodoApp {
                                     }
                                     let (handle, _) = ui.allocate_exact_size(Vec2::new(if touch { 36.0 } else { 20.0 }, 20.0), Sense::hover());
                                     step_handle(ui, handle, drag_key, step.id, true);
+                                    // Chores: who does this part.
+                                    if chores {
+                                        let weak = ui.visuals().weak_text_color();
+                                        let (label, color) = step_who_label(step, &my_name, weak).unwrap_or_else(|| ("👤".into(), weak));
+                                        let tip = tr("Who does this part");
+                                        ui.menu_button(RichText::new(label).color(color).small(), |ui| {
+                                            step_who_menu(ui, id, step, &people, &my_name, &mut who_actions)
+                                        })
+                                        .response
+                                        .on_hover_text(tip);
+                                    }
                                     let r = ui.add(
                                         egui::TextEdit::singleline(&mut step.title)
                                             .frame(false)
@@ -5952,6 +5983,14 @@ impl TodoApp {
                                 });
                             });
                             rows.push((step.id, row.response.rect));
+                        }
+                        for a in who_actions {
+                            if let Action::StepWho(_, step, who) = a {
+                                if let Some(s) = task.steps.iter_mut().find(|s| s.id == step) {
+                                    s.assignee = who;
+                                    changed = true;
+                                }
+                            }
                         }
                         if let Some((step, to)) = step_drop(ui, drag_key, &rows) {
                             changed |= task.move_step(step, to);
@@ -7747,7 +7786,48 @@ fn hold_back_pointer_gone(events: &mut Vec<egui::Event>, held: &mut bool) -> boo
 }
 
 /// A task's subtasks under its row in the list: tick them off, or add more.
-fn subtask_rows(ui: &mut egui::Ui, t: &Task, input: &mut String, actions: &mut Vec<Action>) {
+/// A chore subtask's 👤 Who menu: anyone, or one of the people in the list.
+fn step_who_menu(ui: &mut egui::Ui, task: Uuid, step: &Step, people: &[String], me: &str, actions: &mut Vec<Action>) {
+    if ui.selectable_label(step.assignee.is_none(), tr("Anyone")).clicked() {
+        actions.push(Action::StepWho(task, step.id, None));
+        ui.close_menu();
+    }
+    for p in people {
+        let label = if !me.is_empty() && p.eq_ignore_ascii_case(me) { trf("{name} (you)", &[("name", p)]) } else { p.clone() };
+        let on = step.assignee.as_deref().is_some_and(|a| a.eq_ignore_ascii_case(p));
+        if ui.selectable_label(on, label).clicked() {
+            actions.push(Action::StepWho(task, step.id, Some(p.clone())));
+            ui.close_menu();
+        }
+    }
+    // A new name, typed here.
+    let key = Id::new(("step_who_new", step.id));
+    let mut text: String = ui.ctx().data(|d| d.get_temp(key)).unwrap_or_default();
+    ui.horizontal(|ui| {
+        let r = ui.add(egui::TextEdit::singleline(&mut text).hint_text(tr("Someone else…")).desired_width(120.0));
+        let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        if (enter || ui.add_enabled(!text.trim().is_empty(), egui::Button::new(tr("Add"))).clicked()) && !text.trim().is_empty() {
+            actions.push(Action::StepWho(task, step.id, Some(text.trim().to_string())));
+            text.clear();
+            ui.close_menu();
+        }
+    });
+    ui.ctx().data_mut(|d| d.insert_temp(key, text));
+}
+
+/// A chore subtask's label: who ticked it off, or who does it (yours in blue).
+fn step_who_label(step: &Step, me: &str, weak: Color32) -> Option<(String, Color32)> {
+    let is_me = |n: &str| !me.is_empty() && n.eq_ignore_ascii_case(me);
+    if step.done {
+        let by = step.done_by.as_deref()?;
+        Some((format!("✔ {}", if is_me(by) { tr("you") } else { by }), weak))
+    } else {
+        let who = step.assignee.as_deref()?;
+        Some((format!("👤 {who}"), if is_me(who) { ACCENT } else { weak }))
+    }
+}
+
+fn subtask_rows(ui: &mut egui::Ui, t: &Task, input: &mut String, chores: Option<(&[String], &str)>, actions: &mut Vec<Action>) {
     let vis = ui.visuals().clone();
     let weak = vis.weak_text_color();
     let touch = is_touch(ui);
@@ -7775,9 +7855,20 @@ fn subtask_rows(ui: &mut egui::Ui, t: &Task, input: &mut String, actions: &mut V
             actions.push(Action::ToggleStep(t.id, step.id));
         }
         let left = center.x + radius + 10.0;
+        // Chores: who does it (or did it), just before the drag handle.
+        let mut text_right = handle_rect.left() - 4.0;
+        if let Some((_, me)) = chores {
+            if let Some((label, color)) = step_who_label(step, me, weak) {
+                let galley = ui.fonts(|f| f.layout_no_wrap(label, FontId::proportional(size - 1.5), color));
+                let w = galley.size().x;
+                let at = Pos2::new(text_right - w - 4.0, rect.center().y - galley.size().y / 2.0);
+                ui.painter().galley(at, galley, color);
+                text_right = at.x - 8.0;
+            }
+        }
         let field_id = Id::new(("step_field", step.id));
         if let Some((_, text)) = editing.as_mut().filter(|(id, _)| *id == step.id) {
-            let text_rect = Rect::from_min_max(Pos2::new(left - 4.0, rect.top() + 2.0), Pos2::new(handle_rect.left() - 4.0, rect.bottom() - 2.0));
+            let text_rect = Rect::from_min_max(Pos2::new(left - 4.0, rect.top() + 2.0), Pos2::new(text_right, rect.bottom() - 2.0));
             let r = ui.put(
                 text_rect,
                 egui::TextEdit::singleline(text).id(field_id).font(FontId::proportional(size)).vertical_align(Align::Center).desired_width(text_rect.width()),
@@ -7808,7 +7899,7 @@ fn subtask_rows(ui: &mut egui::Ui, t: &Task, input: &mut String, actions: &mut V
                     ..Default::default()
                 },
             );
-            job.wrap = TextWrapping::truncate_at_width((handle_rect.left() - 8.0 - left).max(10.0));
+            job.wrap = TextWrapping::truncate_at_width((text_right - 4.0 - left).max(10.0));
             let galley = ui.fonts(|f| f.layout_job(job));
             ui.painter().galley(Pos2::new(left, rect.center().y - galley.size().y / 2.0), galley, vis.text_color());
             let tip = if touch { tr("Tap to edit") } else { tr("Click to edit") };
@@ -7818,6 +7909,9 @@ fn subtask_rows(ui: &mut egui::Ui, t: &Task, input: &mut String, actions: &mut V
                 if ui.button(tr("✏  Edit")).clicked() {
                     start_edit = true;
                     ui.close_menu();
+                }
+                if let Some((people, me)) = chores {
+                    ui.menu_button(tr("👤  Who"), |ui| step_who_menu(ui, t.id, step, people, me, actions));
                 }
                 if i > 0 && ui.button(tr("⬆  Move up")).clicked() {
                     actions.push(Action::MoveStep(t.id, step.id, i - 1));
@@ -7953,7 +8047,7 @@ mod tests {
                 ..Default::default()
             };
             let _ = ctx.run(raw, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| subtask_rows(ui, &t, &mut input, &mut actions));
+                egui::CentralPanel::default().show(ctx, |ui| subtask_rows(ui, &t, &mut input, None, &mut actions));
             });
             actions
         };

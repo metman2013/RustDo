@@ -10,6 +10,11 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.7.1 - 2026-12-23
+
+### Improved
+- Subtasks in a chores list can be given to someone too: click the 👤 beside a subtask in the details (or right-click it in the list › 👤 Who). Ticked-off subtasks say who did them and count in the week's 🏆, Mine also shows chores with a subtask of yours, and with 🔄 Take turns each subtask moves on to the next person. Everyone sharing the list needs 0.7.1.
+
 ## 0.7.0 - 2026-12-22
 
 ### New

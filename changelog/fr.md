@@ -3,6 +3,11 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.7.1 - 2026-12-23
+
+### Améliorations
+- Les sous-tâches d'une liste de tâches ménagères peuvent aussi être confiées à quelqu'un : cliquez sur le 👤 à côté d'une sous-tâche dans les détails (ou clic droit dans la liste › 👤 Qui). Les sous-tâches cochées indiquent qui les a faites et comptent dans le 🏆 de la semaine, Les miennes montre aussi les tâches avec une sous-tâche à vous, et avec 🔄 Chacun son tour chaque sous-tâche passe à la personne suivante. Toutes les personnes qui partagent la liste ont besoin de la 0.7.1.
+
 ## 0.7.0 - 2026-12-22
 
 ### Nouveautés
