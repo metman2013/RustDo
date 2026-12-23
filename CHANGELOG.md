@@ -10,6 +10,11 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.7.3 - 2026-12-23
+
+### Fixed
+- Windows: RustDo opens again in virtual machines and over Remote Desktop (for example FreeRDP) and on PCs without a graphics driver. It now falls back to Windows' own software renderer instead of stopping with "no suitable adapter found", and if the way it opened last time stops working, it tries the other one.
+
 ## 0.7.2 - 2026-12-23
 
 ### Improved
