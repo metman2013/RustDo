@@ -368,6 +368,8 @@ pub struct TodoApp {
     bg_web_pick: WebPick,
     /// The look last applied: (dark theme, a background showing).
     bg_style: Option<(bool, bool)>,
+    /// The zoom last set from Settings › Text size (so Ctrl +/− on desktop isn't undone).
+    applied_zoom: Option<f32>,
     /// When the pictures folder was last checked for pictures added elsewhere (a sticky
     /// note's picture added in the companion), so they sync too.
     bg_scanned: Option<Instant>,
@@ -555,6 +557,7 @@ impl TodoApp {
             picking_file: false,
             held_pointer_gone: false,
             bg_style: None,
+            applied_zoom: None,
             account_notes_seen: None,
             whats_new,
             get_apps: false,
@@ -1351,7 +1354,7 @@ impl TodoApp {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(tr("RustDo is also an app")).strong());
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(egui::Button::new("✖").frame(false)).on_hover_text(tr("Close (it won't come back)")).clicked() {
+                        if ui.add(egui::Button::new("✖").frame(false)).tip(tr("Close (it won't come back)")).clicked() {
                             close = true;
                         }
                     });
@@ -1480,7 +1483,7 @@ impl TodoApp {
     /// The ⚙ button: Settings as a pane on the right on wide screens, a full page on
     /// phones. Pressing it again (or ✖, or Escape) closes it.
     fn settings_button(&mut self, ui: &mut egui::Ui, _narrow: bool) {
-        if ui.add(egui::Button::new("⚙").selected(self.show_settings)).on_hover_text(tr("Settings")).clicked() {
+        if ui.add(egui::Button::new("⚙").selected(self.show_settings)).tip(tr("Settings")).clicked() {
             self.show_settings = !self.show_settings;
         }
     }
@@ -1500,7 +1503,7 @@ impl TodoApp {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(tr("Settings")).size(20.0).strong());
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        close = small_btn(ui, "✖").on_hover_text(tr("Close")).clicked();
+                        close = small_btn(ui, "✖").tip(tr("Close")).clicked();
                     });
                 });
                 ui.separator();
@@ -1604,6 +1607,28 @@ impl TodoApp {
                     self.dirty = true;
                 }
             });
+        }
+        ui.separator();
+        ui.label(RichText::new(tr("Accessibility")).strong());
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr("Text size"));
+            for pct in [100, 125, 150, 175, 200] {
+                let v = pct as f32 / 100.0;
+                let on = (self.store.settings.text_scale - v).abs() < 0.01;
+                if ui.selectable_label(on, format!("{pct}%")).clicked() && !on {
+                    self.store.settings.text_scale = v;
+                    self.dirty = true;
+                }
+            }
+        });
+        if !cfg!(target_os = "android") && !cfg!(target_arch = "wasm32") {
+            ui.label(RichText::new(tr("Ctrl + and Ctrl − zoom too. Screen readers such as Narrator, NVDA and Orca can read RustDo, and Tab moves between buttons and fields.")).weak().small());
+        }
+        if cfg!(target_arch = "wasm32") {
+            if ui.checkbox(&mut self.store.settings.read_aloud, tr("Read aloud")).changed() {
+                self.dirty = true;
+            }
+            ui.label(RichText::new(tr("Says the button or field you move to with Tab, in your browser's voice. For a full screen reader, use the RustDo app for Windows or Linux.")).weak().small());
         }
         ui.separator();
         ui.label(RichText::new(tr("Time")).strong());
@@ -2251,6 +2276,7 @@ impl TodoApp {
                 let selected = *value == current;
                 let stroke = if selected { Stroke::new(3.0_f32, accent()) } else { Stroke::new(1.0_f32, ui.visuals().weak_text_color()) };
                 p.rect_stroke(rect, corner, stroke, egui::StrokeKind::Inside);
+                resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, selected, name.as_str()));
                 let resp = resp.on_hover_text(name.as_str()).on_hover_cursor(CursorIcon::PointingHand);
                 if resp.clicked() {
                     chosen = Some(value.clone());
@@ -4853,7 +4879,7 @@ impl TodoApp {
                 ui.add_space(10.0);
                 let touch = is_touch(ui);
                 ui.horizontal(|ui| {
-                    if narrow && back_button(ui, "").on_hover_text(tr("Back")).clicked() {
+                    if narrow && back_button(ui, "").tip(tr("Back")).clicked() {
                         self.show_nav = false;
                     }
                     let _ = touch;
@@ -4866,7 +4892,7 @@ impl TodoApp {
                             ThemeChoice::Dark => ("🌙", ThemeChoice::System, tr("Theme: dark")),
                         };
                         self.settings_button(ui, narrow);
-                        if ui.button(icon).on_hover_text(tip).clicked() {
+                        if ui.button(icon).tip(tip).clicked() {
                             self.store.settings.theme = next;
                             apply_theme(ui.ctx(), next);
                             self.dirty = true;
@@ -5355,7 +5381,7 @@ impl TodoApp {
             ui.horizontal(|ui| {
                 let menu = egui::Button::new(RichText::new("☰").size(if touch { 26.0 } else { 20.0 })).frame(false);
                 let menu = if touch { menu.min_size(Vec2::splat(44.0)) } else { menu };
-                if narrow && ui.add(menu).on_hover_text(tr("Lists")).clicked() {
+                if narrow && ui.add(menu).tip(tr("Lists")).clicked() {
                     self.show_nav = true;
                 }
                 let size = if narrow { 20.0 } else { 24.0 };
@@ -5396,7 +5422,7 @@ impl TodoApp {
                         .selected(pinned)
                         .min_size(Vec2::splat(if touch { 44.0 } else if narrow { 32.0 } else { 0.0 }));
                     let tip = if pinned { tr("Unpin this list") } else { tr("Pin this list to your sticky notes") };
-                    if ui.add(pin).on_hover_text(tip).clicked() {
+                    if ui.add(pin).tip(tip).clicked() {
                         self.toggle_pin(list);
                     }
                 }
@@ -5410,7 +5436,7 @@ impl TodoApp {
                         // Phones: a square ↕ button like the others in this row, so the 📌 pin
                         // and 📄 beside it keep their room (a "Sort ▼" box covered the pin).
                         let b = egui::Button::new(RichText::new("↕").size(20.0)).min_size(Vec2::splat(if touch { 44.0 } else { 32.0 }));
-                        let r = ui.add(b).on_hover_text(trf("Sort: {order}", &[("order", &sort.label())]));
+                        let r = ui.add(b).tip(&trf("Sort: {order}", &[("order", &sort.label())]));
                         let popup = Id::new("sort_popup");
                         if r.clicked() {
                             ui.memory_mut(|m| m.toggle_popup(popup));
@@ -5931,7 +5957,7 @@ impl TodoApp {
                     }
                     ui.label(RichText::new(tr("Details")).weak());
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.button("✖").on_hover_text(tr("Close (Esc)")).clicked() {
+                        if ui.button("✖").tip(tr("Close (Esc)")).clicked() {
                             close = true;
                         }
                     });
@@ -5971,7 +5997,7 @@ impl TodoApp {
                                     changed = true;
                                 }
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if small_btn(ui, "✖").on_hover_text(tr("Delete subtask")).clicked() {
+                                    if small_btn(ui, "✖").tip(tr("Delete subtask")).clicked() {
                                         remove = Some(i);
                                     }
                                     let (handle, _) = ui.allocate_exact_size(Vec2::new(if touch { 36.0 } else { 20.0 }, 20.0), Sense::hover());
@@ -6023,7 +6049,7 @@ impl TodoApp {
                             let plus = egui::Button::new(RichText::new("+").color(accent()).strong().size(if touch { 22.0 } else { 18.0 }))
                                 .frame(false)
                                 .min_size(Vec2::splat(if touch { 40.0 } else { 24.0 }));
-                            let plus = ui.add(plus).on_hover_text(tr("Add a subtask"));
+                            let plus = ui.add(plus).tip(tr("Add a subtask"));
                             let has_text = !new_step.trim().is_empty();
                             let mut add = false;
                             let mut enter = false;
@@ -6099,7 +6125,7 @@ impl TodoApp {
                                         task.reminder_fired = new_r <= now;
                                         changed = true;
                                     }
-                                    if small_btn(ui, "✖").on_hover_text(tr("Remove reminder")).clicked() {
+                                    if small_btn(ui, "✖").tip(tr("Remove reminder")).clicked() {
                                         task.reminder = None;
                                         task.reminder_fired = false;
                                         changed = true;
@@ -6137,7 +6163,7 @@ impl TodoApp {
                                     }
                                     let color = if task.is_overdue(today) { danger() } else { ui.visuals().weak_text_color() };
                                     ui.label(RichText::new(relative_date(date, today)).color(color));
-                                    if small_btn(ui, "✖").on_hover_text(tr("Remove due date")).clicked() {
+                                    if small_btn(ui, "✖").tip(tr("Remove due date")).clicked() {
                                         task.due = None;
                                         changed = true;
                                     }
@@ -6428,6 +6454,7 @@ impl TodoApp {
                 ui.horizontal(|ui| {
                     let size = Vec2::splat(ui.spacing().icon_width);
                     let (_, icon) = ui.allocate_exact_size(size, Sense::click());
+                    icon.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::CollapsingHeader, true, open, tr("Reminders")));
                     egui::collapsing_header::paint_default_icon(ui, if open { 1.0 } else { 0.0 }, &icon);
                     let title = if count == 1 { "🔔 Reminder".to_string() } else { format!("🔔 {count} reminders") };
                     let label = ui.add(egui::Label::new(RichText::new(title).strong().size(16.0)).sense(Sense::click()));
@@ -6661,7 +6688,7 @@ impl TodoApp {
                         if toast.undo.is_some() && ui.button(tr("Undo")).clicked() {
                             undo = true;
                         }
-                        if small_btn(ui, "✖").clicked() {
+                        if small_btn(ui, "✖").tip(tr("Close")).clicked() {
                             close = true;
                         }
                     });
@@ -6801,7 +6828,13 @@ impl eframe::App for TodoApp {
             apply_style(ctx, true);
         }
 
-        apply_text_scale(ctx, self.store.settings.crisp_text);
+        apply_text_scale(ctx, self.store.settings.crisp_text, self.store.settings.text_scale, &mut self.applied_zoom);
+        if cfg!(target_arch = "wasm32") {
+            let read = self.store.settings.read_aloud;
+            if ctx.options(|o| o.screen_reader) != read {
+                ctx.options_mut(|o| o.screen_reader = read);
+            }
+        }
         // Must come before the other panels so it sits at the very edges.
         self.apply_safe_insets(ctx);
 
@@ -7229,18 +7262,24 @@ fn dialog_width(ui: &egui::Ui, preferred: f32) -> f32 {
 /// at a fractional density (2.625x on many Pixels) letters land up to half a pixel
 /// apart and text looks uneven and fuzzy. Rounding the scale (2.625x -> 3x) keeps every
 /// glyph sharp and evenly spaced, at the cost of the UI being slightly larger or smaller.
-fn apply_text_scale(ctx: &egui::Context, crisp: bool) {
+/// Also Settings › Text size (`scale`, 1.0 to 2.0) on every platform. Set only when what
+/// it should be changes, so zooming with Ctrl +/− on desktop stays as the user left it.
+fn apply_text_scale(ctx: &egui::Context, crisp: bool, scale: f32, applied: &mut Option<f32>) {
+    let scale = scale.clamp(1.0, 2.0);
     // Android, and the web app on phones and tablets (fractional screen scales squeeze
     // the letters there). Desktop browsers keep their own zoom.
-    if !cfg!(target_os = "android") && !platform::web_touch_screen() {
-        return;
-    }
-    let Some(native) = ctx.native_pixels_per_point().filter(|p| *p > 0.0) else {
-        return;
+    let base = if cfg!(target_os = "android") || platform::web_touch_screen() {
+        let Some(native) = ctx.native_pixels_per_point().filter(|p| *p > 0.0) else {
+            return;
+        };
+        if crisp { native.round().max(1.0) / native } else { 1.0 }
+    } else {
+        1.0
     };
-    let zoom = if crisp { native.round().max(1.0) / native } else { 1.0 };
-    if (ctx.zoom_factor() - zoom).abs() > 0.001 {
+    let zoom = base * scale;
+    if applied.is_none_or(|a| (a - zoom).abs() > 0.001) {
         ctx.set_zoom_factor(zoom);
+        *applied = Some(zoom);
     }
 }
 
@@ -7378,6 +7417,21 @@ fn star_button(ui: &mut egui::Ui, important: bool) -> egui::Response {
 }
 
 /// A compact button with a mouse; a full-size, finger-friendly one in touch mode.
+/// Icon-only buttons (✖, ⚙, ☰…): `.tip("Close")` shows the tooltip and is also the name
+/// screen readers say, instead of the symbol's name.
+pub(crate) trait Tip {
+    fn tip(self, text: &str) -> Self;
+}
+
+impl Tip for egui::Response {
+    fn tip(self, text: &str) -> Self {
+        let enabled = self.enabled();
+        let label = text.to_string();
+        self.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, &label));
+        self.on_hover_text(text)
+    }
+}
+
 fn small_btn(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) -> egui::Response {
     if is_touch(ui) {
         ui.button(text)
@@ -7585,6 +7639,14 @@ fn task_row(
 
     paint_check(ui.painter(), check_rect.center(), radius, t.done, check.hovered(), &vis);
     paint_star(ui, star_rect.center(), t.important, star.hovered());
+    // What screen readers say for the row and its parts (they're drawn by RustDo, not egui).
+    let spoken: String = std::iter::once(t.title.clone()).chain(meta.iter().map(|(m, _)| m.clone())).collect::<Vec<_>>().join(", ");
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &spoken));
+    check.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, t.done, trf("Done: {title}", &[("title", &t.title)])));
+    star.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, t.important, tr("Important")));
+    if let Some(e) = &expand {
+        e.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::CollapsingHeader, true, expanded, tr("Subtasks")));
+    }
 
     let text_left = rect.left() + text_gap;
     // Touch: a ≡ handle to drag the task up or down (dragging anywhere else on the row
@@ -7889,6 +7951,7 @@ fn subtask_rows(ui: &mut egui::Ui, t: &Task, input: &mut String, chores: Option<
         let center = Pos2::new(rect.left() + indent, rect.center().y);
         // Registered after the row, so they take its clicks: tick it off, or drag it.
         let check = ui.interact(Rect::from_center_size(center, Vec2::splat(line_h)), Id::new(("step_check", step.id)), Sense::click());
+        check.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, step.done, &step.title));
         let handle_rect = Rect::from_center_size(Pos2::new(rect.right() - if touch { 22.0 } else { 14.0 }, rect.center().y), Vec2::new(if touch { 40.0 } else { 24.0 }, line_h));
         step_handle(ui, handle_rect, drag_key, step.id, touch || resp.hovered());
         paint_check(ui.painter(), center, radius, step.done, check.hovered(), &vis);
@@ -8004,7 +8067,7 @@ fn subtask_rows(ui: &mut egui::Ui, t: &Task, input: &mut String, chores: Option<
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             // ✖ folds the box (and the subtasks) away.
             let tip = if t.steps.is_empty() { tr("Done adding subtasks") } else { tr("Hide subtasks") };
-            if small_btn(ui, "✖").on_hover_text(tip).clicked() {
+            if small_btn(ui, "✖").tip(tip).clicked() {
                 actions.push(Action::ToggleExpand(t.id));
             }
             add = has_text && ui.small_button(tr("Add")).clicked();

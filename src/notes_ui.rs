@@ -5,6 +5,7 @@
 //! minimized. The notes live in one shared, locked [`Shared`] that the main window's
 //! "Sticky notes" page and the note windows all read and write.
 
+use crate::app::Tip;
 use crate::backgrounds::{self, Background};
 use crate::i18n::{tr, trf};
 use crate::notes::{self, Notes, StickyNote, MAX_TEXT_SIZE, MIN_TEXT_SIZE, PRESETS};
@@ -425,11 +426,11 @@ fn card_menu(ui: &mut egui::Ui, note: &mut StickyNote, action: &mut NoteAction, 
     ui.visuals_mut().override_text_color = None;
     ui.horizontal(|ui| {
         ui.label(tr("Size:"));
-        if ui.small_button("A−").on_hover_text(tr("Smaller")).clicked() {
+        if ui.small_button("A−").tip(tr("Smaller")).clicked() {
             note.text_size = (note.text_size - 2.0).max(MIN_TEXT_SIZE);
         }
         ui.add(egui::Slider::new(&mut note.text_size, MIN_TEXT_SIZE..=MAX_TEXT_SIZE).step_by(1.0).show_value(true));
-        if ui.small_button("A+").on_hover_text(tr("Bigger")).clicked() {
+        if ui.small_button("A+").tip(tr("Bigger")).clicked() {
             note.text_size = (note.text_size + 2.0).min(MAX_TEXT_SIZE);
         }
     });
@@ -781,7 +782,7 @@ fn note_window(ctx: &egui::Context, shared: &SharedNotes, id: Uuid) {
                 action = NoteAction::Fold;
             }
         }
-        if !is_card && !edited.collapsed && bar_ui.add(egui::Button::new(RichText::new("+").size(18.0).color(ink)).frame(false)).on_hover_text(tr("New note")).clicked() {
+        if !is_card && !edited.collapsed && bar_ui.add(egui::Button::new(RichText::new("+").size(18.0).color(ink)).frame(false)).tip(tr("New note")).clicked() {
             action = NoteAction::New;
         }
         bar_ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -792,13 +793,13 @@ fn note_window(ctx: &egui::Context, shared: &SharedNotes, id: Uuid) {
                 return;
             }
             let hide_tip = tr("Take off the desktop (it stays on RustDo's Sticky notes wall)");
-            if ui.add(egui::Button::new(RichText::new("✖").color(bar_ink)).frame(false)).on_hover_text(hide_tip).clicked() {
+            if ui.add(egui::Button::new(RichText::new("✖").color(bar_ink)).frame(false)).tip(hide_tip).clicked() {
                 action = NoteAction::Hide;
             }
             if is_card {
                 ui.menu_button(RichText::new("⚙").color(bar_ink), |ui| card_menu(ui, &mut edited, &mut action, true, &sections))
                     .response
-                    .on_hover_text(tr("Text size, completed tasks and more"));
+                    .tip(tr("Text size, completed tasks and more"));
             } else {
                 ui.menu_button(RichText::new("🎨").color(ink), |ui| {
                     note_menu(ui, &mut edited, &mut action, true, &sections, false);
@@ -1094,11 +1095,11 @@ fn opacity_slider(ui: &mut egui::Ui, note: &mut StickyNote) {
 fn note_menu_rest(ui: &mut egui::Ui, note: &mut StickyNote, action: &mut NoteAction, desktop: bool, sections: &[String], in_app: bool) {
     ui.horizontal(|ui| {
         ui.label(tr("Size:"));
-        if ui.small_button("A−").on_hover_text(tr("Smaller")).clicked() {
+        if ui.small_button("A−").tip(tr("Smaller")).clicked() {
             note.text_size = (note.text_size - 2.0).max(MIN_TEXT_SIZE);
         }
         ui.add(egui::Slider::new(&mut note.text_size, MIN_TEXT_SIZE..=MAX_TEXT_SIZE).step_by(1.0).show_value(true));
-        if ui.small_button("A+").on_hover_text(tr("Bigger")).clicked() {
+        if ui.small_button("A+").tip(tr("Bigger")).clicked() {
             note.text_size = (note.text_size + 2.0).min(MAX_TEXT_SIZE);
         }
     });
@@ -1244,7 +1245,7 @@ fn page_header(ui: &mut egui::Ui, phone: bool, can_tidy: bool, on_desktop: usize
         if phone {
             let menu = egui::Button::new(RichText::new("☰").size(if touch { 26.0 } else { 20.0 })).frame(false);
             let menu = if touch { menu.min_size(Vec2::splat(44.0)) } else { menu };
-            if ui.add(menu).on_hover_text(tr("Lists")).clicked() {
+            if ui.add(menu).tip(tr("Lists")).clicked() {
                 *page_action = PageAction::ShowLists;
             }
         }
@@ -1397,7 +1398,7 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
         if ui.ctx().data_mut(|d| d.remove_temp::<bool>(Id::new(SEARCH_FOCUS_ID))).unwrap_or(false) {
             r.request_focus();
         }
-        if !search.is_empty() && ui.add(egui::Button::new("✖").frame(false)).on_hover_text(tr("Clear the search")).clicked() {
+        if !search.is_empty() && ui.add(egui::Button::new("✖").frame(false)).tip(tr("Clear the search")).clicked() {
             search.clear();
         }
     });
@@ -1764,7 +1765,7 @@ fn wall_card(
         // Its own id: the cards' bars are built alike, so automatic ids would collide.
         let (r, _) = bar_ui.allocate_exact_size(size, Sense::hover());
         let button = bar_ui.interact(r, Id::new(("wall_fold", id)), Sense::click());
-        let button = button.on_hover_text(if folded { tr("Unfold") } else { tr("Fold up to the title bar") });
+        let button = button.tip(if folded { tr("Unfold") } else { tr("Fold up to the title bar") });
         bar_ui.visuals_mut().widgets.inactive.fg_stroke.color = bar_ink;
         bar_ui.visuals_mut().widgets.hovered.fg_stroke.color = bar_ink;
         let side = if touch { 18.0 } else { 14.0 };
@@ -1776,7 +1777,7 @@ fn wall_card(
             fold = true;
         }
     }
-    if !is_card && !folded && bar_ui.add(egui::Button::new(RichText::new("+").size(plus_size).color(ink)).frame(false).min_size(tap)).on_hover_text(tr("New note")).clicked() {
+    if !is_card && !folded && bar_ui.add(egui::Button::new(RichText::new("+").size(plus_size).color(ink)).frame(false).min_size(tap)).tip(tr("New note")).clicked() {
         action = Some(WallAction::New);
     }
     bar_ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1793,7 +1794,7 @@ fn wall_card(
         if is_card {
             ui.menu_button(RichText::new("⚙").size(icon_size).color(bar_ink), |ui| card_menu(ui, note, &mut menu_action, false, sections))
                 .response
-                .on_hover_text(tr("Text size, completed tasks and more"));
+                .tip(tr("Text size, completed tasks and more"));
         } else {
             if ui.add(egui::Button::new(RichText::new("🗑").size(icon_size).color(ink)).frame(false).min_size(tap)).on_hover_text(tr("Delete note")).clicked() {
                 action = Some(WallAction::AskDelete);
@@ -2115,6 +2116,7 @@ fn picture_row(ui: &mut egui::Ui, note: &mut StickyNote) {
             let selected = note.picture == value;
             let outline = if selected || r.hovered() { ui.visuals().strong_text_color() } else { ui.visuals().weak_text_color() };
             ui.painter().rect_stroke(rect, corner, Stroke::new(if selected { 2.0_f32 } else { 1.0 }, outline), egui::StrokeKind::Inside);
+            r.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, selected, name.as_str()));
             if r.on_hover_text(name).clicked() {
                 note.picture = value;
             }
@@ -2329,10 +2331,11 @@ fn group_heading(ui: &mut egui::Ui, s: &mut Shared, group: &notes::Group, count:
             let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
             let icon = ui.interact(r, Id::new(("group_icon", &key)), Sense::hover());
             egui::collapsing_header::paint_default_icon(ui, if folded { 0.0 } else { 1.0 }, &icon);
-            ui.add(egui::Label::new(RichText::new(label).strong().weak()).selectable(false));
+            ui.add(egui::Label::new(RichText::new(label.as_str()).strong().weak()).selectable(false));
         })
         .response;
     let row = ui.interact(row.rect, Id::new(("group_heading", &key)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    row.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::CollapsingHeader, true, !folded, &label));
     if row.clicked() {
         if folded {
             s.notes.collapsed_groups.retain(|k| *k != key);
