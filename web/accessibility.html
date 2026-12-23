@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RustDo accessibility statement</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1d1d1f; --muted: #5f6368; --bg: #ffffff; --accent: #1d4ed8; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #e8e8ea; --muted: #a0a4ab; --bg: #1b1b1b; --accent: #7aa7f7; } }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.8rem; margin-bottom: 0.2rem; }
+  h2 { font-size: 1.15rem; margin-top: 2rem; }
+  p.updated { color: var(--muted); margin-top: 0; }
+  a { color: var(--accent); }
+  li { margin: 0.3rem 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>RustDo accessibility statement</h1>
+<p class="updated">Last updated: December 23, 2026</p>
+
+<p>RustDo should be usable by everyone, including people who use a screen reader, a keyboard
+instead of a mouse, larger text or higher contrast. Our goal is to meet the
+<a href="https://www.w3.org/TR/WCAG21/">Web Content Accessibility Guidelines (WCAG) 2.1</a>
+at level AA for this website and the RustDo apps. RustDo partially conforms today: what works
+and what doesn't yet are listed below, and we keep working on the gaps.</p>
+
+<h2>What RustDo does</h2>
+<ul>
+  <li><strong>Contrast:</strong> text and controls meet WCAG AA contrast in both the light and
+    dark themes (an automatic test checks every colour RustDo uses).</li>
+  <li><strong>Text size:</strong> Settings › Appearance › Text size makes everything larger, up
+    to 200%, on every platform. On Windows and Linux, Ctrl + and Ctrl − zoom too.</li>
+  <li><strong>Keyboard:</strong> Tab and Shift+Tab move between buttons and fields, Enter or
+    Space activates them, and Esc closes dialogs and panels. Ctrl+N adds a task and Ctrl+F
+    searches. Opening a task (Enter) shows its details, where its options are.</li>
+  <li><strong>Screen readers on Windows and Linux:</strong> the RustDo app gives screen readers
+    (such as Narrator and NVDA on Windows, and Orca on Linux) the names of its buttons, fields
+    and tick boxes. Tasks, their tick boxes and stars, subtasks and icon buttons (such as ✖
+    Close and ⚙ Settings) are read with their names and whether they're ticked.</li>
+  <li><strong>The website:</strong> pages use real headings and links, have a language set,
+    can be zoomed, and load nothing from other sites.</li>
+  <li><strong>Colour is never the only signal:</strong> overdue tasks also say "Overdue", done
+    tasks are ticked and crossed out, and a chore's owner is written next to it.</li>
+</ul>
+
+<h2>Known limitations</h2>
+<ul>
+  <li><strong>Android:</strong> the RustDo app doesn't yet work with TalkBack. Text size,
+    contrast and the larger touch targets work. TalkBack support needs a newer version of
+    the toolkit RustDo is built with, and we're working on it.</li>
+  <li><strong>The web app at rustdo.app:</strong> it's drawn on a canvas, so screen readers can
+    only read part of it. Settings › Appearance › Read aloud says each button or field as you
+    Tab to it, in your browser's voice. For a full screen reader experience, use the RustDo
+    app for Windows or Linux.</li>
+  <li><strong>Pictures you add</strong> as a background or on a sticky note have no text
+    description.</li>
+</ul>
+
+<h2>Tell us about a problem</h2>
+<p>If something in RustDo or on this website is hard to use with your setup, please tell us
+what you were trying to do and what you use (for example NVDA on Windows, or TalkBack on
+Android), and we'll work on a fix or help you another way:</p>
+<ul>
+  <li><a href="https://github.com/metman2013/RustDo/issues">Open an issue on GitHub</a>
+    (you can also use the "Report a bug or idea" button in RustDo), or</li>
+  <li>ask in the <a href="https://discord.gg/HtEFHsP4TK">RustDo Discord</a>.</li>
+</ul>
+<h2>How we check</h2>
+<p>Automatic tests check colour contrast in both themes and that RustDo's own controls have
+names for screen readers. We also check RustDo with the keyboard and at 200% text size, and
+we're adding testing with screen readers. This statement is updated as RustDo changes.</p>
+
+<p><a href="/">Back to RustDo</a> · <a href="privacy.html">Privacy policy</a></p>
+</main>
+</body>
+</html>

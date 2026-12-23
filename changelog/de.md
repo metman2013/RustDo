@@ -3,6 +3,14 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.7.2 - 2026-12-23
+
+### Verbessert
+- Barrierefreiheit: Text, Links und Schaltflächen sind besser lesbar, mit einem Kontrast nach WCAG AA im hellen und im dunklen Design.
+- Barrierefreiheit: Einstellungen › Darstellung › Textgröße macht alles größer, bis 200 %, auf allen Plattformen (auch Android).
+- Barrierefreiheit: Screenreader unter Windows und Linux (Sprachausgabe, NVDA, Orca) hören jetzt Namen für Aufgaben, ihre Kästchen und Sterne, Unteraufgaben und Symbolschaltflächen wie ✖ Schließen statt Symbolen. Die Web-App kann jede Schaltfläche vorlesen, zu der du mit Tab wechselst (Einstellungen › Darstellung › Vorlesen).
+- Website: eine Erklärung zur Barrierefreiheit (rustdo.app/accessibility.html, auch unter Einstellungen › Info), und die Seite lässt sich zoomen.
+
 ## 0.7.1 - 2026-12-23
 
 ### Verbessert

@@ -42,6 +42,7 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("A wall of sticky notes, kept on this computer", "Un muro de notas rápidas, guardado en este equipo"),
     ("About", "Acerca de"),
     ("Accessibility", "Accesibilidad"),
+    ("Accessibility statement", "Declaración de accesibilidad"),
     ("Add", "Añadir"),
     ("Add a subtask", "Añadir una subtarea"),
     ("Add another subtask", "Añadir otra subtarea"),

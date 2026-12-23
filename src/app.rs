@@ -1679,6 +1679,7 @@ impl TodoApp {
             }
         });
         ui.hyperlink_to(tr("🔒 Privacy policy"), update::PRIVACY);
+        ui.hyperlink_to(tr("Accessibility statement"), update::ACCESSIBILITY);
         ui.add(
             egui::Label::new(
                 RichText::new(tr("No accounts, ads or tracking. It explains what sharing and sync send (encrypted), and how to delete it."))
@@ -8138,6 +8139,40 @@ fn step_drop(ui: &egui::Ui, key: Id, rows: &[(Uuid, Rect)]) -> Option<(Uuid, usi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Screen readers get a name for every part of a task row (drawn by RustDo itself).
+    #[test]
+    fn task_rows_have_names_for_screen_readers() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut store = Store::new();
+        let now = Local::now().naive_local();
+        let list = store.default_list;
+        let id = store.add_task("Water the plants", View::List(list), now).unwrap();
+        store.task_mut(id).unwrap().steps = vec![Step::new("Fern")];
+        let t = store.task(id).unwrap().clone();
+        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(600.0, 400.0))), ..Default::default() };
+        let out = ctx.run(raw, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let mut actions = Vec::new();
+                task_row(ui, &store, &t, View::List(list), false, false, now.date(), true, &mut actions, None);
+                subtask_rows(ui, &t, &mut String::new(), None, &mut actions);
+                let _ = small_btn(ui, "✖").tip("Close");
+            });
+        });
+        let update = out.platform_output.accesskit_update.expect("accesskit update");
+        let labels: Vec<(egui::accesskit::Role, String, Option<egui::accesskit::Toggled>)> = update
+            .nodes
+            .iter()
+            .filter_map(|(_, n)| n.label().map(|l| (n.role(), l.to_string(), n.toggled())))
+            .collect();
+        let has = |role: egui::accesskit::Role, label: &str| labels.iter().any(|(r, l, _)| *r == role && l == label);
+        assert!(labels.iter().any(|(r, l, _)| *r == egui::accesskit::Role::Button && l.starts_with("Water the plants")), "{labels:?}");
+        assert!(has(egui::accesskit::Role::CheckBox, "Done: Water the plants"), "{labels:?}");
+        assert!(has(egui::accesskit::Role::CheckBox, "Important"), "{labels:?}");
+        assert!(has(egui::accesskit::Role::CheckBox, "Fern"), "{labels:?}");
+        assert!(has(egui::accesskit::Role::Button, "Close"), "the ✖ is read as Close: {labels:?}");
+    }
 
     /// Subtasks in the list: click one's text, type, and Enter renames it; Esc drops the
     /// change; an emptied one keeps its name.

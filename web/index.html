@@ -4,8 +4,11 @@
   <meta charset="utf-8">
   <!-- No viewport-fit=cover: the browser keeps the app clear of notches and system bars.
        No interactive-widget=resizes-content: shrinking the page for the keyboard pushed
-       low text fields out of view, and the browser then hid the keyboard (0.4.11). -->
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+       low text fields out of view, and the browser then hid the keyboard (0.4.11).
+       Zooming isn't blocked (accessibility): the app draws its own touch gestures, has
+       Settings › Text size up to 200%, and text boxes are 16px so iPhones don't zoom in
+       when one is tapped. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>RustDo</title>
   <meta name="description" content="A fast, private to-do app. Your tasks stay on your device.">
   <meta name="theme-color" content="#467de6">
@@ -19,6 +22,12 @@
     /* overscroll-behavior: the app draws its own pull-to-refresh; stop the browser's. */
     html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--bg); }
     canvas#rustdo_canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+    /* iPhones zoom the page into a text box smaller than 16px when it's tapped. */
+    input, textarea { font-size: 16px !important; }
+    .sr-only {
+      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+      clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+    }
     #loading {
       position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
       font: 16px system-ui, sans-serif; color: var(--fg); padding: 16px; text-align: center;
@@ -26,8 +35,15 @@
   </style>
 </head>
 <body>
-  <canvas id="rustdo_canvas"></canvas>
-  <div id="loading">Loading RustDo…</div>
+  <main>
+  <h1 class="sr-only">RustDo: to-do lists and sticky notes</h1>
+  <p class="sr-only">The web app is drawn on a canvas, so screen readers can only read part of it.
+    Press Tab to move between buttons and fields, and turn on Settings, Appearance, Read aloud
+    to hear each one. The RustDo app for Windows and Linux works fully with screen readers.
+    <a href="accessibility.html">Accessibility statement</a></p>
+  <canvas id="rustdo_canvas" role="application" aria-label="RustDo"></canvas>
+  <div id="loading" role="status" aria-live="polite">Loading RustDo…</div>
+  </main>
   <noscript>RustDo needs JavaScript and WebAssembly.</noscript>
   <script type="module">
     import init from './pkg/rustdo_app.js';

@@ -10,6 +10,14 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.7.2 - 2026-12-23
+
+### Improved
+- Accessibility: text, links and buttons are easier to read, with contrast that meets the WCAG AA standard in both the light and dark themes.
+- Accessibility: Settings › Appearance › Text size makes everything bigger, up to 200%, on every platform (Android included).
+- Accessibility: screen readers on Windows and Linux (Narrator, NVDA, Orca) now hear names for tasks, their tick boxes and stars, subtasks and icon buttons such as ✖ Close, instead of symbols. The web app can read each button aloud as you Tab to it (Settings › Appearance › Read aloud).
+- Website: an accessibility statement (rustdo.app/accessibility.html, also in Settings › About), and the site can be zoomed.
+
 ## 0.7.1 - 2026-12-23
 
 ### Improved
