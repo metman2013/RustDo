@@ -10,6 +10,10 @@ def (major, minor, patch) = cargoVersion.tokenize(".").collect { it.replaceAll(/
 android {
     namespace "io.github.metman2013.rustdo"
     compileSdk 36
+    // The NDK CI built the Rust library with; Gradle uses its strip tool on the library.
+    if (System.getenv("ANDROID_NDK_HOME")) {
+        ndkPath System.getenv("ANDROID_NDK_HOME")
+    }
 
     defaultConfig {
         applicationId "io.github.metman2013.rustdo"
@@ -42,6 +46,9 @@ android {
     buildTypes {
         release {
             minifyEnabled false
+            // Function names of the Rust library go into the App Bundle (not the app) so
+            // Google Play can show where a crash happened.
+            ndk { debugSymbolLevel "SYMBOL_TABLE" }
             signingConfig System.getenv("RUSTDO_KEYSTORE") ? signingConfigs.release : null
         }
     }
