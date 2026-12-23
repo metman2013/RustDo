@@ -1,11 +1,15 @@
 [
   {
-    "relation": ["delegate_permission/common.handle_all_urls"],
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
     "target": {
       "namespace": "android_app",
       "package_name": "io.github.metman2013.rustdo",
       "sha256_cert_fingerprints": [
-        "2D:CC:03:AC:70:7A:5A:36:93:36:7A:28:94:A8:1C:B7:8A:D5:F6:7C:39:1B:C5:67:E4:8A:14:9D:61:17:1C:1B"
+        "2D:CC:03:AC:70:7A:5A:36:93:36:7A:28:94:A8:1C:B7:8A:D5:F6:7C:39:1B:C5:67:E4:8A:14:9D:61:17:1C:1B",
+        "4F:7E:74:8B:9B:E0:7E:F6:44:13:FE:F7:22:10:22:3D:0F:03:BC:1D:BB:9E:F2:B0:D8:54:25:D1:D4:CA:EE:1A",
+        "D0:DA:A3:4B:A6:81:EE:9B:E7:EA:0B:2B:06:97:C7:1C:7B:4D:17:20:28:66:50:74:4B:F8:73:CE:5D:AC:1E:86"
       ]
     }
   }

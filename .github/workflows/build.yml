@@ -433,6 +433,16 @@ jobs:
           echo "::notice title=APK signed by::$(grep -m1 'SHA-256' "$RUNNER_TEMP/sig.txt")"
           # Google Play: native code aligned for 16 KB pages.
           "$BT/zipalign" -c -P 16 4 "$APK" || { echo "::error::the APK isn't 16 KB aligned"; exit 1; }
+          # Google Play: the Rust library's symbols ride along in the App Bundle (for crash
+          # reports), and the library in the app itself is stripped (not bigger).
+          unzip -l "$AAB" | grep -q "BUNDLE-METADATA/com.android.tools.build.debugsymbols/arm64-v8a/" \
+            || { echo "::error::the App Bundle has no native debug symbols"; unzip -l "$AAB" | grep -i -E "symbol|\.so"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/so" && unzip -o -q "$APK" 'lib/arm64-v8a/*.so' -d "$RUNNER_TEMP/so"
+          RE=$(ls "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/llvm-readelf | head -1)
+          for so in "$RUNNER_TEMP"/so/lib/arm64-v8a/*.so; do
+            if "$RE" -S "$so" | grep -q "\.symtab"; then echo "::error::$(basename "$so") in the APK isn't stripped"; exit 1; fi
+            echo "::notice title=Native library in the APK::$(basename "$so") $(stat -c %s "$so") bytes, stripped"
+          done
           mkdir -p out
           cp "$APK" "out/RustDo-$V.apk"
           cp "$AAB" "out/RustDo-$V.aab"

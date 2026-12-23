@@ -24,7 +24,10 @@ rustdo = { path = ".." }
 [profile.release]
 opt-level = 3
 lto = "thin"
-strip = true
+# Keep the symbol table (function names), no debug info: Gradle strips the library for the
+# APK and App Bundle itself and puts the symbols into the App Bundle for Google Play, so
+# crash reports in the Play Console name RustDo's functions.
+strip = "debuginfo"
 
 # The APK and App Bundle are built with Gradle (see app/ and settings.gradle): cargo-ndk
 # builds this library into app/src/main/jniLibs, Gradle adds the Java parts.

@@ -33,6 +33,11 @@ BREAK BIG JOBS INTO SMALL STEPS
 • Add subtasks, tick them off one by one, and drag them into order.
 • Edit a subtask right in the list with a tap.
 
+SHARE THE CHORES
+• Turn any list into a chores list: give each chore to someone in the family, or let RustDo take turns.
+• See who did what and when, with a simple tally, and filter to just your own chores.
+• Works for subtasks too.
+
 LISTS FOR EVERYTHING
 • Groceries, work, home, a holiday trip: make as many lists as you like.
 • Drag tasks and lists into your own order, or sort by date, name or importance.
@@ -55,7 +60,7 @@ BRING YOUR STUFF
 
 MADE FOR YOU
 • Colour emojis, the same ones as your keyboard.
-• Light and dark themes.
+• Light and dark themes, larger text up to 200%, and high-contrast colours that meet accessibility guidelines.
 • In English, Deutsch, Español and Français.
 
 ON ALL YOUR DEVICES
