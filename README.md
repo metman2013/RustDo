@@ -6,6 +6,11 @@ Your tasks stay on your device.
 
 <a href="https://apps.microsoft.com/detail/9PK0DF0QBWWM"><img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Get it from Microsoft" height="48"></a>
 
+> 📱 **RustDo is coming to Google Play: Android testers wanted!** Google needs 12 testers
+> for 14 days before a new app can go public. Two steps, two minutes:
+> **[rustdo.app/play.html](https://rustdo.app/play.html)**. See [Android on Google Play
+> (early access)](#android-on-google-play-early-access).
+
 In English, German, Spanish and French (Settings › Language; Automatic follows your device).
 
 One codebase runs on three platforms:
@@ -14,10 +19,39 @@ One codebase runs on three platforms:
 |---|---|---|
 | **Windows** | [Get it from the Microsoft Store](https://apps.microsoft.com/detail/9PK0DF0QBWWM) (recommended: no security warning, updates through the Store), or `RustDo-<version>-setup.exe` from [Releases](https://github.com/metman2013/RustDo/releases). It installs for your user only and doesn't need admin rights. A portable `.exe` is also attached. | `Documents\RustDo\tasks.json` |
 | **Linux** | From [Releases](https://github.com/metman2013/RustDo/releases): install `rustdo_<version>_amd64.deb` on Ubuntu/Debian/Mint or `rustdo-<version>-1.x86_64.rpm` on Fedora/openSUSE. Raspberry Pi and other ARM64 computers have the same downloads with `arm64`/`aarch64` in the name. On any distro: `RustDo-<version>-x86_64.AppImage` (`chmod +x` it, then run it), or unpack `RustDo-<version>-linux-x86_64.tar.gz` and run `sh install.sh` (just you) or `sudo sh install.sh` (everyone). Needs GTK 3, which desktop installs have. | `~/Documents/RustDo/tasks.json` |
-| **Android** | `RustDo-<version>.apk` from [Releases](https://github.com/metman2013/RustDo/releases). Allow "Install unknown apps" for your browser when Android asks. | The app's private storage |
+| **Android** | **Google Play (early access):** [become a tester](https://rustdo.app/play.html), updates through Play. Or `RustDo-<version>.apk` from [Releases](https://github.com/metman2013/RustDo/releases): allow "Install unknown apps" for your browser when Android asks; it updates itself from GitHub. | The app's private storage |
 | **Web (PWA)** | Open **https://rustdo.app**, then choose **Install app** (desktop Chrome/Edge) or **Add to Home screen** (phones). It works offline. | The browser's local storage for that site |
 
-Each device keeps its own task list. There's no sync between devices yet.
+Each device keeps its own task list, unless you turn on **Sync my devices** or share a list
+(see [Sync and family sharing](#sync-and-family-sharing-rustdo-hub)).
+
+## Android on Google Play (early access)
+
+RustDo is in **closed testing** on Google Play. Google asks new apps for **12 testers who
+stay opted in for 14 days** before they can be published for everyone, so every tester
+helps.
+
+1. **Join the tester group** with the Google account you use on your Android phone:
+   [groups.google.com/g/rustdo-testers](https://groups.google.com/g/rustdo-testers)
+2. **Opt in and install:**
+   [play.google.com/apps/testing/io.github.metman2013.rustdo](https://play.google.com/apps/testing/io.github.metman2013.rustdo),
+   then **Download it on Google Play**. Keep it installed for at least 14 days.
+
+Both steps, with tips, are on **[rustdo.app/play.html](https://rustdo.app/play.html)**.
+
+- **"App not available"?** Join the group first, with the same Google account as your Play
+  Store, then wait a few minutes and open the opt-in link again.
+- **Switching from the GitHub APK:** back up first (**⚙ › Backups**), uninstall the APK,
+  install from Google Play, then restore. Android won't install the Play version over the
+  APK because they're signed differently. If a shared list or sync isn't connected after
+  restoring, open its share or sync link again.
+- **Updates** come from Google Play: each RustDo release goes to the test track
+  automatically and reaches testers after Google's review. The Play version doesn't check
+  GitHub for updates.
+- **Feedback:** open an [issue](https://github.com/metman2013/RustDo/issues) or post on the
+  Discord. Requires Android 7 or later, 64-bit (arm64).
+- Nothing extra is collected in the Play version: see the
+  [privacy policy](https://rustdo.app/privacy.html).
 
 **Community:** join the RustDo Discord at **https://discord.gg/HtEFHsP4TK** for questions, ideas
 and bug reports. In the app, it's under **⚙ → Join the RustDo Discord**.
@@ -32,7 +66,7 @@ time. Turn them off under **⚙ → Notify me about reminders**.
 | **Windows** | **Always, even after you close RustDo.** The background companion (`rustdo.exe --companion`, the same program that keeps [sticky notes](#on-the-desktop-windows-and-linux) on the desktop) shows a Windows notification at the reminder time. It starts with RustDo, and the installed version also starts it when you sign in to Windows (even with the tray icon turned off, it then runs quietly for reminders). Turning notifications and background notes off stops it; uninstalling removes it. |
 | **Linux** | While RustDo is running (minimized is fine). |
 | **Web** | While the app is open, after you click **Allow notifications** in ⚙. Browsers can't notify for a closed web page. |
-| **Android** | In-app popup while the app is open. Real Android notifications are planned. |
+| **Android** | **Always, even when RustDo is closed** and after the phone restarts. Android asks once to allow notifications; allow **Alarms & reminders** too for reminders exactly on time. |
 
 ## Backups
 
@@ -117,7 +151,8 @@ Full guide, including the Windows exe and using it away from home: [docs/hub.md]
 
 ## Updates
 
-- **Windows and Android** check this repository's latest GitHub Release at most once a day.
+- **Windows and the Android APK** check this repository's latest GitHub Release at most once a day.
+  (The Microsoft Store and Google Play versions are updated by their stores instead.)
   When there's a newer version, a banner offers **Update now**:
   - **Windows**: **Update & restart** downloads the new installer and runs it silently, with no
     wizard and no clicks. RustDo closes, updates and reopens on its own in a few seconds.
@@ -127,10 +162,10 @@ Full guide, including the Windows exe and using it away from home: [docs/hub.md]
     waits if you've started typing a new task, and only acts right after launch; otherwise you
     get the banner. Turn it off under **⚙ → Install updates automatically**. The portable exe
     never updates itself.
-  - **Android** opens the new APK download. Install it over the old version.
+  - **Android (APK)** downloads the new version and asks Android to install it over the old one.
 - To turn the check off, or check right away, use the **⚙** menu. The check is an anonymous
   request to GitHub's public API. No task data is sent. The only other network traffic is
-  to your own [RustDo Hub](#family-sharing-rustdo-hub), and only if you share a list.
+  to your own [RustDo Hub](#sync-and-family-sharing-rustdo-hub), and only if you share a list.
 - **Web** updates itself. Each published build gets a new service-worker cache, and open
   copies reload into the new version.
 
@@ -359,14 +394,12 @@ Only run the app on one machine at a time.
 
 ## Known limitations
 
-- Android reminders only show while the app is open. Real Android notifications need a
-  build-system change and are planned next. Linux and web notifications also need the app
-  running; see [Notifications](#notifications).
+- Linux and web notifications need the app running; see [Notifications](#notifications).
 - Only shared lists sync between devices, through a [RustDo Hub](docs/hub.md); the web
   app can't use a hub.
-- **Android is the least tested platform.** It's built by CI but hasn't been tried on real
-  phones yet. Typing relies on the on-screen keyboard sending key events, and some keyboard
-  apps (e.g. predictive or swipe input) may not work fully.
+- **Android** is the newest platform and in [early access on Google Play](#android-on-google-play-early-access):
+  reports from testers are very welcome. TalkBack (the screen reader) doesn't work with it
+  yet; see the [accessibility statement](https://rustdo.app/accessibility.html).
 - The export script hasn't been tested against every kind of Microsoft account
   (work, school and personal accounts sign in differently). If it fails, use the Graph Explorer route.
 
