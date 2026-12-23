@@ -19,6 +19,14 @@ in the release and in the CI artifacts) for Play.
 - **Version code** from Cargo.toml's version (`1<<24 | major<<16 | minor<<8 | patch`),
   the same formula as the cargo-apk builds before 0.5, so updates install over old APKs.
 
+## App links (rustdo.app/.well-known/assetlinks.json)
+
+Share and sync links open the app only if the app's signing certificate is listed there:
+- `2D:CC:03:…:1C:1B`: RustDo's own key (the GitHub APK; also the Play upload key).
+- `D0:DA:A3:…:1E:86`: Google Play's app signing key (shown as the post-quantum certificate
+  under Protected with Play › Play Store protection › Play app signing). If Play also
+  lists a classic app signing certificate, add its SHA-256 too.
+
 ## Permissions, and what to say about them
 
 | Permission | Why |
