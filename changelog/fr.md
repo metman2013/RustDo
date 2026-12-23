@@ -3,6 +3,14 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.7.2 - 2026-12-23
+
+### Améliorations
+- Accessibilité : le texte, les liens et les boutons sont plus lisibles, avec un contraste conforme à WCAG AA dans le thème clair comme dans le sombre.
+- Accessibilité : Paramètres › Apparence › Taille du texte agrandit tout, jusqu’à 200 %, sur toutes les plateformes (Android compris).
+- Accessibilité : les lecteurs d’écran sous Windows et Linux (Narrateur, NVDA, Orca) entendent désormais le nom des tâches, de leurs cases et étoiles, des sous-tâches et des boutons à icône comme ✖ Fermer, au lieu de symboles. L’application web peut lire à voix haute chaque bouton atteint avec Tab (Paramètres › Apparence › Lire à voix haute).
+- Site web : une déclaration d’accessibilité (rustdo.app/accessibility.html, aussi dans Paramètres › À propos), et le site peut être zoomé.
+
 ## 0.7.1 - 2026-12-23
 
 ### Améliorations

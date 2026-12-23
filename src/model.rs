@@ -134,6 +134,14 @@ fn yes() -> bool {
     true
 }
 
+fn full_size() -> f32 {
+    1.0
+}
+
+fn is_full_size(v: &f32) -> bool {
+    *v == 1.0
+}
+
 fn default_dim() -> f32 {
     0.45
 }
@@ -173,6 +181,12 @@ pub struct Settings {
     /// slightly blurry letters.
     #[serde(default = "yes")]
     pub crisp_text: bool,
+    /// Accessibility: how big everything is drawn, 1.0 to 2.0 (100% to 200%).
+    #[serde(default = "full_size", skip_serializing_if = "is_full_size")]
+    pub text_scale: f32,
+    /// Web app: speak the control that has focus (egui's screen reader, in the browser's voice).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_aloud: bool,
     /// Show and enter times on a 24-hour clock (21:30) instead of 12-hour with AM/PM (9:30 PM).
     #[serde(default)]
     pub clock_24h: bool,
@@ -238,6 +252,8 @@ impl Default for Settings {
             last_export: None,
             last_export_dir: None,
             crisp_text: true,
+            text_scale: 1.0,
+            read_aloud: false,
             clock_24h: false,
             last_seen_version: None,
             update_attempt: None,
