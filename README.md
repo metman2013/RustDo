@@ -323,9 +323,21 @@ https://rustdo.app/privacy.html.
 - **Windows 10 or 11** (64-bit). Windows 7 and 8 aren't supported: current Rust programs
   don't run there, and the installer says so. No Visual C++ Redistributable is needed.
 - **Linux**: any recent 64-bit distribution with X11 or Wayland.
-- **Graphics**: RustDo draws with OpenGL. On Windows, if that isn't available (virtual
-  machines, Remote Desktop, a missing graphics driver), it switches to Direct3D by itself.
-  Set `RUSTDO_RENDERER=wgpu` to use Direct3D from the start.
+- **Graphics (Windows)**: RustDo tries, in order, the graphics card (Direct3D 12, Vulkan or
+  OpenGL 3.3+), OpenGL, and finally Windows' own software renderer (Direct3D 12 WARP), which
+  needs no graphics driver, so it also opens in virtual machines and over Remote Desktop.
+  Whichever worked is tried first next time. To pick one yourself, set the environment
+  variable `RUSTDO_RENDERER` to `gpu`, `opengl` or `software` (or start RustDo with
+  `--software`). The log says which one was used.
+- **Graphics (Linux)**: RustDo draws with OpenGL; in a VM or remote session without 3D,
+  Mesa's software OpenGL (llvmpipe, in every distribution) does the job.
+- **Last resort on Windows (Mesa)**: if even the software renderer fails, Mesa's software
+  OpenGL works: from [mesa-dist-win](https://github.com/pal1000/mesa-dist-win/releases)
+  (the `release-msvc` archive), copy `x64\opengl32.dll` and `x64\libgallium_wgl.dll` into
+  RustDo's folder (`%LOCALAPPDATA%\Programs\RustDo` for the installed version), and set the
+  user environment variables `GALLIUM_DRIVER=llvmpipe` (without it Mesa may try its
+  Direct3D 12 driver, which fails the same way) and `RUSTDO_RENDERER=opengl`. Thanks to the
+  Proxmox user who worked this out.
 
 **Logs.** Each start and any problem are written to `rustdo.log` (and `companion.log` for
 the background companion) in `%LOCALAPPDATA%\RustDo\logs` on Windows or

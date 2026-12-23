@@ -47,7 +47,9 @@ struct FileLogger {
 impl log::Log for FileLogger {
     fn enabled(&self, m: &log::Metadata) -> bool {
         // Our own messages from Info up; libraries only when something's wrong.
-        let ours = m.target().starts_with("rustdo");
+        // eframe and egui_wgpu at Info too: which renderer and graphics adapter were used.
+        let t = m.target();
+        let ours = t.starts_with("rustdo") || t.starts_with("eframe") || t.starts_with("egui_wgpu");
         m.level() <= if ours { log::Level::Info } else { log::Level::Warn }
     }
 
@@ -178,18 +180,90 @@ pub fn show_error(title: &str, text: &str) {
 
 // ---------------------------------------------------------------- starting the window
 
-/// Remembers that Direct3D had to be used (Windows).
+/// Remembers which way of drawing worked, when it isn't the usual one (Windows).
 #[cfg(windows)]
 fn renderer_file() -> Option<PathBuf> {
     Some(log_dir()?.parent()?.join("renderer.txt"))
 }
 
-/// Opens the window with eframe. Windows: OpenGL first (or Direct3D if that worked last
-/// time); if the window can't be created, the other one. Direct3D (wgpu) includes WARP,
-/// Windows' software renderer, so it also works without a graphics driver (virtual
-/// machines, Remote Desktop). Whichever worked is remembered for next time; a remembered
-/// one that stops working (e.g. the same PC used over Remote Desktop) is forgotten.
-/// Every failure is logged.
+/// The ways RustDo can draw its window on Windows, tried in this order.
+#[cfg(windows)]
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Renderer {
+    /// wgpu with the graphics card: Direct3D 12, Vulkan or OpenGL 3.3+ (and Windows'
+    /// software renderer as its last choice).
+    Gpu,
+    /// OpenGL through glow (e.g. a graphics driver without Direct3D 12, or Mesa's
+    /// opengl32.dll next to rustdo.exe).
+    OpenGl,
+    /// Direct3D 12 on WARP, Windows' own software renderer: needs no graphics driver at all
+    /// (virtual machines, Remote Desktop). Slower, but always there on Windows 10 and 11.
+    Software,
+}
+
+#[cfg(windows)]
+impl Renderer {
+    const ALL: [Renderer; 3] = [Renderer::Gpu, Renderer::OpenGl, Renderer::Software];
+
+    fn key(self) -> &'static str {
+        match self {
+            Renderer::Gpu => "gpu",
+            Renderer::OpenGl => "opengl",
+            Renderer::Software => "software",
+        }
+    }
+
+    /// `RUSTDO_RENDERER` or renderer.txt (older versions wrote "wgpu" there).
+    fn parse(s: &str) -> Option<Renderer> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "gpu" | "wgpu" | "direct3d" | "d3d" | "dx12" => Some(Renderer::Gpu),
+            "opengl" | "glow" | "gl" => Some(Renderer::OpenGl),
+            "software" | "warp" | "cpu" => Some(Renderer::Software),
+            _ => None,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Renderer::Gpu => "the graphics card (wgpu: Direct3D 12, Vulkan or OpenGL)",
+            Renderer::OpenGl => "OpenGL (glow)",
+            Renderer::Software => "Windows' software renderer (Direct3D 12 WARP)",
+        }
+    }
+
+    fn apply(self, opts: &mut eframe::NativeOptions) {
+        use eframe::egui_wgpu::{WgpuSetup, WgpuSetupCreateNew};
+        use eframe::wgpu;
+        match self {
+            // Set explicitly: with both renderers built in, eframe's default is wgpu.
+            Renderer::OpenGl => opts.renderer = eframe::Renderer::Glow,
+            Renderer::Gpu => opts.renderer = eframe::Renderer::Wgpu,
+            Renderer::Software => {
+                opts.renderer = eframe::Renderer::Wgpu;
+                opts.wgpu_options.wgpu_setup = WgpuSetup::CreateNew(WgpuSetupCreateNew {
+                    instance_descriptor: wgpu::InstanceDescriptor { backends: wgpu::Backends::DX12, ..Default::default() },
+                    power_preference: wgpu::PowerPreference::None,
+                    native_adapter_selector: Some(std::sync::Arc::new(|adapters: &[wgpu::Adapter], _surface: Option<&wgpu::Surface<'_>>| {
+                        adapters
+                            .iter()
+                            .find(|a| a.get_info().device_type == wgpu::DeviceType::Cpu)
+                            .cloned()
+                            .ok_or_else(|| "Windows' software renderer (WARP) isn't available".to_string())
+                    })),
+                    ..Default::default()
+                });
+            }
+        }
+    }
+}
+
+/// Opens the window with eframe.
+///
+/// Windows: the graphics card through wgpu first, then OpenGL, then Windows' software
+/// renderer (WARP), which needs no graphics driver (virtual machines, Remote Desktop).
+/// One that worked other than the first is remembered and tried first next time; one that
+/// stops working is forgotten. `RUSTDO_RENDERER=gpu|opengl|software` (or `--software`)
+/// uses just that one. Every attempt and failure is logged.
 #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
 pub fn run_native(
     app_name: &str,
@@ -197,59 +271,66 @@ pub fn run_native(
     mut create: impl FnMut(&eframe::CreationContext<'_>) -> Box<dyn eframe::App>,
 ) -> eframe::Result<()> {
     #[cfg(windows)]
-    let forced = std::env::var("RUSTDO_RENDERER").ok().map(|v| v.trim().to_ascii_lowercase());
-    #[cfg(windows)]
-    let remembered = renderer_file().and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|s| s.trim() == "wgpu");
-    #[cfg(windows)]
-    let use_wgpu = match forced.as_deref() {
-        Some("wgpu") => true,
-        Some("glow") => false,
-        _ => remembered,
-    };
-    #[cfg(not(windows))]
-    let use_wgpu = false;
-
-    let name = |wgpu: bool| if wgpu { "Direct3D (wgpu)" } else { "OpenGL (glow)" };
-    #[cfg_attr(not(windows), allow(unused_mut))]
-    let mut opts = options();
-    #[cfg(windows)]
-    if use_wgpu {
-        opts.renderer = eframe::Renderer::Wgpu;
-    }
-    log::info!(target: "rustdo", "opening the window with {}", name(use_wgpu));
-    let first = eframe::run_native(app_name, opts, Box::new(|cc| Ok(create(cc))));
-    let Err(err) = first else { return Ok(()) };
-    log::error!(target: "rustdo", "couldn't open the window with {}: {err}", name(use_wgpu));
-
-    #[cfg(windows)]
     {
-        // An environment variable asked for this one: don't second-guess it.
-        if forced.is_some() {
-            return Err(err);
-        }
-        let other = !use_wgpu;
-        log::warn!(target: "rustdo", "trying again with {}", name(other));
-        let mut opts = options();
-        opts.renderer = if other { eframe::Renderer::Wgpu } else { eframe::Renderer::Glow };
-        let second = eframe::run_native(app_name, opts, Box::new(|cc| Ok(create(cc))));
-        match &second {
-            Ok(()) => {
-                if let Some(f) = renderer_file() {
-                    // Remember Direct3D; back on OpenGL, forget it (OpenGL is the default).
-                    let _ = if other { std::fs::write(f, "wgpu") } else { std::fs::remove_file(f) };
-                }
-                log::info!(target: "rustdo", "{} worked; it will be used from now on", name(other));
-            }
-            Err(e) => log::error!(target: "rustdo", "{} didn't work either: {e}", name(other)),
-        }
-        // Both failed: report the Direct3D error, which says the most (no adapter, etc.).
-        #[allow(clippy::needless_return)] // not the last line on other systems
-        return match second {
-            Err(e) if other => Err(e),
-            Err(_) => Err(err),
-            ok => ok,
+        let forced = if std::env::args().any(|a| a == "--software") {
+            Some(Renderer::Software)
+        } else {
+            std::env::var("RUSTDO_RENDERER").ok().and_then(|v| Renderer::parse(&v))
         };
+        let remembered = renderer_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|s| Renderer::parse(&s));
+        let order: Vec<Renderer> = match forced {
+            Some(r) => vec![r],
+            None => remembered.into_iter().chain(Renderer::ALL).fold(Vec::new(), |mut v, r| {
+                if !v.contains(&r) {
+                    v.push(r);
+                }
+                v
+            }),
+        };
+        let mut first_err = None;
+        for r in order {
+            log::info!(target: "rustdo", "opening the window with {}", r.name());
+            let mut opts = options();
+            r.apply(&mut opts);
+            match eframe::run_native(app_name, opts, Box::new(|cc| Ok(create(cc)))) {
+                Ok(()) => {
+                    log::info!(target: "rustdo", "window closed normally");
+                    if forced.is_none() && remembered != Some(r) {
+                        if let Some(f) = renderer_file() {
+                            // The usual one needs no note; another is tried first next time.
+                            let _ = if r == Renderer::Gpu { std::fs::remove_file(f) } else { std::fs::write(f, r.key()) };
+                        }
+                        if r != Renderer::Gpu {
+                            log::info!(target: "rustdo", "{} worked; it will be tried first from now on", r.name());
+                        }
+                    }
+                    log::logger().flush();
+                    return Ok(());
+                }
+                Err(e) => {
+                    log::error!(target: "rustdo", "couldn't open the window with {}: {e}", r.name());
+                    if remembered == Some(r) {
+                        if let Some(f) = renderer_file() {
+                            let _ = std::fs::remove_file(f);
+                        }
+                    }
+                    // The first error says the most (e.g. "no suitable adapter found").
+                    first_err.get_or_insert(e);
+                }
+            }
+        }
+        log::logger().flush();
+        #[allow(clippy::needless_return)] // not the last line on other systems
+        return Err(first_err.unwrap_or_else(|| eframe::Error::AppCreation("no way to draw the window".into())));
     }
     #[cfg(not(windows))]
-    Err(err)
+    {
+        let result = eframe::run_native(app_name, options(), Box::new(|cc| Ok(create(cc))));
+        match &result {
+            Ok(()) => log::info!(target: "rustdo", "window closed normally"),
+            Err(e) => log::error!(target: "rustdo", "couldn't open the window: {e}"),
+        }
+        log::logger().flush();
+        result
+    }
 }
