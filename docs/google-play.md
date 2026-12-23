@@ -23,9 +23,10 @@ in the release and in the CI artifacts) for Play.
 
 Share and sync links open the app only if the app's signing certificate is listed there:
 - `2D:CC:03:…:1C:1B`: RustDo's own key (the GitHub APK; also the Play upload key).
-- `D0:DA:A3:…:1E:86`: Google Play's app signing key (shown as the post-quantum certificate
-  under Protected with Play › Play Store protection › Play app signing). If Play also
-  lists a classic app signing certificate, add its SHA-256 too.
+- `4F:7E:74:…:EE:1A`: Google Play's app signing key (Protected with Play › Play Store
+  protection › Play app signing): what the Play version is signed with.
+- `D0:DA:A3:…:1E:86`: Google Play's post-quantum app signing certificate, shown on the
+  same page (for phones that check that signature).
 
 ## Permissions, and what to say about them
 
