@@ -511,7 +511,7 @@ fn card_body(ui: &mut egui::Ui, note: &StickyNote, card: Option<&CardList>, acti
                 ui.vertical(|ui| {
                     ui.add(egui::Label::new(title).wrap().selectable(false));
                     if let Some(due) = t.due.filter(|_| !t.done) {
-                        let color = if t.overdue { Color32::from_rgb(0xDC, 0x26, 0x26) } else { ink.gamma_multiply(0.6) };
+                        let color = if t.overdue { Color32::from_rgb(0xDC, 0x26, 0x26) } else { ink.gamma_multiply(0.8) };
                         ui.label(RichText::new(crate::model::relative_date(due, today)).size((size - 3.0).max(10.0)).color(color));
                     }
                 });
@@ -1294,7 +1294,7 @@ fn page_header(ui: &mut egui::Ui, phone: bool, can_tidy: bool, on_desktop: usize
             // Small phones: just "+" (the row is narrow), like the task pages' icon buttons.
             let short = phone && ui.available_width() < 200.0;
             let label = if short { RichText::new("+").size(22.0) } else { RichText::new(tr("+ New note")) };
-            let new = egui::Button::new(label.color(Color32::WHITE)).fill(Color32::from_rgb(0x3B, 0x82, 0xF6)).min_size(min);
+            let new = egui::Button::new(label.color(Color32::WHITE)).fill(crate::app::ACCENT_FILL).min_size(min);
             if ui.add(new).on_hover_text(tr("New note")).clicked() {
                 out.new_note = true;
             }
@@ -1358,7 +1358,7 @@ fn wall_page(ui: &mut egui::Ui, shared: &SharedNotes, phone: bool) -> PageAction
     };
     ui.add(egui::Label::new(RichText::new(hint).weak().small()).wrap());
     if let Some(w) = &s.warning {
-        ui.colored_label(Color32::from_rgb(0xE5, 0x48, 0x4D), w);
+        ui.colored_label(crate::app::danger(), w);
     }
     ui.add_space(6.0);
 

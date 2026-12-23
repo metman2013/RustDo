@@ -62,9 +62,37 @@ fn hub_docs() -> String {
     format!("https://github.com/{}/blob/main/docs/hub.md", update::REPO)
 }
 
-const ACCENT: Color32 = Color32::from_rgb(70, 125, 230);
-const DANGER: Color32 = Color32::from_rgb(215, 75, 75);
-const STAR: Color32 = Color32::from_rgb(240, 170, 30);
+// Colours that meet WCAG AA contrast (4.5:1 for text, 3:1 for icons and controls) in the
+// theme in use: lighter on the dark theme, deeper on the light one (a test checks them).
+static DARK_THEME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+fn dark_theme() -> bool {
+    DARK_THEME.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Blue for text, icons and highlights.
+pub(crate) fn accent() -> Color32 {
+    if dark_theme() { Color32::from_rgb(0x7A, 0xA7, 0xF7) } else { Color32::from_rgb(0x2A, 0x5F, 0xC9) }
+}
+
+/// Red for warnings and overdue dates.
+pub(crate) fn danger() -> Color32 {
+    if dark_theme() { Color32::from_rgb(0xF0, 0x7A, 0x7A) } else { Color32::from_rgb(0xC2, 0x2F, 0x2F) }
+}
+
+/// Green for good news ("encrypted", "found").
+fn success() -> Color32 {
+    if dark_theme() { Color32::from_rgb(0x4A, 0xDE, 0x80) } else { Color32::from_rgb(0x15, 0x80, 0x3D) }
+}
+
+/// An important task's star.
+fn star() -> Color32 {
+    if dark_theme() { Color32::from_rgb(240, 170, 30) } else { Color32::from_rgb(0xA8, 0x6F, 0x00) }
+}
+
+/// Filled buttons (and ticked circles) with white text on them, in either theme.
+pub(crate) const ACCENT_FILL: Color32 = Color32::from_rgb(0x34, 0x68, 0xD6);
+pub(crate) const DANGER_FILL: Color32 = Color32::from_rgb(0xD0, 0x3A, 0x3A);
 
 enum Action {
     /// Show or hide a task's subtasks in the list.
@@ -755,12 +783,12 @@ impl TodoApp {
                 }
                 ui.add_space(4.0);
                 if found.is_some() {
-                    ui.label(RichText::new(tr("✔ Sticky Notes found on this PC.")).color(Color32::from_rgb(0x16, 0xA3, 0x4A)).small());
+                    ui.label(RichText::new(tr("✔ Sticky Notes found on this PC.")).color(success()).small());
                 } else {
                     ui.add(
                         egui::Label::new(
                             RichText::new(tr("Sticky Notes wasn't found on this PC. The newer Sticky Notes inside OneNote keeps its notes in OneNote, which RustDo can't read."))
-                                .color(DANGER)
+                                .color(danger())
                                 .small(),
                         )
                         .wrap(),
@@ -786,7 +814,7 @@ impl TodoApp {
             });
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
-                let button = egui::Button::new(RichText::new(tr("Import notes")).color(Color32::WHITE)).fill(ACCENT);
+                let button = egui::Button::new(RichText::new(tr("Import notes")).color(Color32::WHITE)).fill(ACCENT_FILL);
                 if ui.add_enabled(found.is_some(), button).clicked() {
                     import = true;
                 }
@@ -840,7 +868,7 @@ impl TodoApp {
                     .wrap(),
                 );
                 if signed_in {
-                    ui.label(RichText::new(tr("✔ Sync my devices is on here.")).color(Color32::from_rgb(0x16, 0xA3, 0x4A)).small());
+                    ui.label(RichText::new(tr("✔ Sync my devices is on here.")).color(success()).small());
                 }
                 ui.add_space(8.0);
                 ui.label(RichText::new(tr("Or copy the notes file")).strong());
@@ -863,7 +891,7 @@ impl TodoApp {
             });
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
-                let button = egui::Button::new(RichText::new(tr("Choose a plum.sqlite file…")).color(Color32::WHITE)).fill(ACCENT);
+                let button = egui::Button::new(RichText::new(tr("Choose a plum.sqlite file…")).color(Color32::WHITE)).fill(ACCENT_FILL);
                 if ui.add(button).clicked() {
                     pick = true;
                 }
@@ -1270,7 +1298,7 @@ impl TodoApp {
             ui.add(egui::Label::new(RichText::new(tr("In the page that opens, turn on “Allow from this source”, then come back: the update installs.")).weak()).wrap());
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.add(egui::Button::new(RichText::new(tr("Open Android settings")).color(Color32::WHITE)).fill(ACCENT)).clicked() {
+                if ui.add(egui::Button::new(RichText::new(tr("Open Android settings")).color(Color32::WHITE)).fill(ACCENT_FILL)).clicked() {
                     platform::self_update::open_settings();
                     self.awaiting_install_permission = true;
                 }
@@ -1316,8 +1344,8 @@ impl TodoApp {
         let mut close = false;
         let mut more = false;
         egui::Frame::group(ui.style())
-            .fill(ACCENT.gamma_multiply(0.12))
-            .stroke(Stroke::new(1.0_f32, ACCENT.gamma_multiply(0.6)))
+            .fill(accent().gamma_multiply(0.12))
+            .stroke(Stroke::new(1.0_f32, accent().gamma_multiply(0.6)))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
@@ -1351,7 +1379,7 @@ impl TodoApp {
                             App::Android => tr("Download the Android app (APK)"),
                             App::Linux => tr("Downloads for Linux: .deb, .rpm, AppImage"),
                         };
-                        let button = egui::Button::new(RichText::new(format!("      {label}")).color(Color32::WHITE)).fill(ACCENT).min_size(Vec2::new(0.0, 30.0));
+                        let button = egui::Button::new(RichText::new(format!("      {label}")).color(Color32::WHITE)).fill(ACCENT_FILL).min_size(Vec2::new(0.0, 30.0));
                         let r = ui.add(button).on_hover_text(tip);
                         // A small picture at the button's left: original pictograms, not the
                         // platforms' own logos.
@@ -1404,8 +1432,8 @@ impl TodoApp {
         let Some(release) = self.update_available.clone() else { return };
         let mut install = false;
         egui::Frame::group(ui.style())
-            .fill(ACCENT.gamma_multiply(0.18))
-            .stroke(Stroke::new(1.0_f32, ACCENT))
+            .fill(accent().gamma_multiply(0.18))
+            .stroke(Stroke::new(1.0_f32, accent()))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal_wrapped(|ui| {
@@ -1428,7 +1456,7 @@ impl TodoApp {
                         tr("Update now")
                     };
                     if ui
-                        .add_enabled(!busy, egui::Button::new(RichText::new(label).color(Color32::WHITE)).fill(ACCENT))
+                        .add_enabled(!busy, egui::Button::new(RichText::new(label).color(Color32::WHITE)).fill(ACCENT_FILL))
                         .clicked()
                     {
                         install = true;
@@ -1896,7 +1924,7 @@ impl TodoApp {
             ui.add(egui::Label::new(tr("Find it by the RustDo icon near the clock: it opens RustDo again or quits it completely. You can change this in Settings › Reminders.")).wrap());
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
-                if ui.add(egui::Button::new(RichText::new(tr("OK, close the window")).color(Color32::WHITE)).fill(ACCENT)).clicked() {
+                if ui.add(egui::Button::new(RichText::new(tr("OK, close the window")).color(Color32::WHITE)).fill(ACCENT_FILL)).clicked() {
                     choice = Some(false);
                 }
                 if ui.button(tr("Quit RustDo completely")).clicked() {
@@ -2021,23 +2049,8 @@ impl TodoApp {
             return;
         }
         self.bg_style = Some((dark, showing));
-        let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
-        if showing {
-            let p = v.panel_fill;
-            v.panel_fill = Color32::TRANSPARENT;
-            v.faint_bg_color = Color32::from_rgba_unmultiplied(p.r(), p.g(), p.b(), 220);
-            // Text stays readable over any picture: normal text gets full contrast, and
-            // faint text (dates, hints), which egui fades towards this colour, stays
-            // clearly lighter (dark theme) or darker (light theme) than the picture.
-            let w = &mut v.widgets.noninteractive;
-            if dark {
-                w.fg_stroke.color = Color32::from_gray(235);
-                w.weak_bg_fill = Color32::from_gray(150);
-            } else {
-                w.fg_stroke.color = Color32::from_gray(15);
-                w.weak_bg_fill = Color32::from_gray(110);
-            }
-        }
+        DARK_THEME.store(dark, std::sync::atomic::Ordering::Relaxed);
+        let v = readable_visuals(dark, showing);
         ctx.set_visuals(v);
     }
 
@@ -2236,7 +2249,7 @@ impl TodoApp {
                     p.text(rect.center(), Align2::CENTER_CENTER, tr("Plain"), FontId::proportional(12.0), ui.visuals().text_color());
                 }
                 let selected = *value == current;
-                let stroke = if selected { Stroke::new(3.0_f32, ACCENT) } else { Stroke::new(1.0_f32, ui.visuals().weak_text_color()) };
+                let stroke = if selected { Stroke::new(3.0_f32, accent()) } else { Stroke::new(1.0_f32, ui.visuals().weak_text_color()) };
                 p.rect_stroke(rect, corner, stroke, egui::StrokeKind::Inside);
                 let resp = resp.on_hover_text(name.as_str()).on_hover_cursor(CursorIcon::PointingHand);
                 if resp.clicked() {
@@ -2425,7 +2438,7 @@ impl TodoApp {
                 );
                 ui.add_space(6.0);
                 if let Some(e) = &dialog.error {
-                    ui.label(RichText::new(e).color(DANGER).small());
+                    ui.label(RichText::new(e).color(danger()).small());
                     ui.add_space(4.0);
                 }
                 if ui.add(egui::Button::new(RichText::new(tr("Sign in with Microsoft")).strong())).clicked() {
@@ -2499,7 +2512,7 @@ impl TodoApp {
             }
             Some(acc) => {
                 let (text, color) = match &self.account_error {
-                    Some(err) => (trf("Can't sync right now: {err}", &[("err", &err)]), DANGER),
+                    Some(err) => (trf("Can't sync right now: {err}", &[("err", &err)]), danger()),
                     None => (
                         format!(
                             "{} · {} · {}",
@@ -2802,7 +2815,7 @@ impl TodoApp {
                 ui.add(egui::Label::new(RichText::new(key).monospace().size(18.0).strong()).selectable(true).wrap());
                 ui.add_space(4.0);
                 if account::is_encrypted(key) {
-                    ui.add(egui::Label::new(RichText::new(tr("🔒 End-to-end encrypted: your tasks and notes are locked with this key before they leave the device.")).color(Color32::from_rgb(0x16, 0xA3, 0x4A)).small()).wrap());
+                    ui.add(egui::Label::new(RichText::new(tr("🔒 End-to-end encrypted: your tasks and notes are locked with this key before they leave the device.")).color(success()).small()).wrap());
                 }
                 ui.add(
                     egui::Label::new(
@@ -2863,7 +2876,7 @@ impl TodoApp {
                 }
             }
             if let Some(err) = &dialog.error {
-                ui.add(egui::Label::new(RichText::new(err).color(DANGER).small()).wrap());
+                ui.add(egui::Label::new(RichText::new(err).color(danger()).small()).wrap());
             }
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -2965,7 +2978,7 @@ impl TodoApp {
                 last.map_or(tr("not synced yet").into(), |t| trf("last synced {time}", &[("time", &format_time(t, self.store.settings.clock_24h))]))
             )
         };
-        let color = if self.sync_error.is_some() && shared > 0 { DANGER } else { ui.visuals().weak_text_color() };
+        let color = if self.sync_error.is_some() && shared > 0 { danger() } else { ui.visuals().weak_text_color() };
         ui.label(RichText::new(status).color(color).small());
         ui.horizontal_wrapped(|ui| {
             if ui.button(tr("Join a shared list…")).clicked() {
@@ -3298,7 +3311,7 @@ impl TodoApp {
                             ui.vertical_centered(|ui| qr_code(ui, &secret.link(), 220.0));
                         }
                     }
-                    ui.label(RichText::new(tr("🔒 End-to-end encrypted: the hub can't read this note.")).color(Color32::from_rgb(0x16, 0xA3, 0x4A)).small());
+                    ui.label(RichText::new(tr("🔒 End-to-end encrypted: the hub can't read this note.")).color(success()).small());
                     ui.add(
                         egui::Label::new(
                             RichText::new(tr("Shared: the text, checklist and colours. Where the note sits, its section and pin stay yours. To add it, the other person opens the link, or chooses Join a shared list and types the code."))
@@ -3308,7 +3321,7 @@ impl TodoApp {
                         .wrap(),
                     );
                     let status = match (&self.sync_error, ns.share.last_sync) {
-                        (Some(e), _) => RichText::new(trf("Can't sync right now: {e}", &[("e", &e)])).color(DANGER),
+                        (Some(e), _) => RichText::new(trf("Can't sync right now: {e}", &[("e", &e)])).color(danger()),
                         (None, Some(t)) => RichText::new(trf("Last synced {time}", &[("time", &format_time(t, self.store.settings.clock_24h))])).weak(),
                         (None, None) => RichText::new(tr("Syncing…")).weak(),
                     };
@@ -3335,11 +3348,11 @@ impl TodoApp {
                         .wrap(),
                     );
                     if let Some(e) = &error {
-                        ui.colored_label(DANGER, e);
+                        ui.colored_label(danger(), e);
                     }
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        if ui.add_enabled(!busy, egui::Button::new(RichText::new(tr("Share")).color(Color32::WHITE)).fill(ACCENT)).clicked() {
+                        if ui.add_enabled(!busy, egui::Button::new(RichText::new(tr("Share")).color(Color32::WHITE)).fill(ACCENT_FILL)).clicked() {
                             share = true;
                         }
                         if busy {
@@ -3421,7 +3434,7 @@ impl TodoApp {
                             ui.add(egui::Label::new(RichText::new(tr("Scan it with a phone's camera: RustDo opens with the code filled in.")).small()).wrap());
                             ui.vertical_centered(|ui| qr_code(ui, &secret.link(), 220.0));
                         }
-                        ui.label(RichText::new(tr("🔒 End-to-end encrypted: the hub can't read this list.")).color(Color32::from_rgb(0x16, 0xA3, 0x4A)).small());
+                        ui.label(RichText::new(tr("🔒 End-to-end encrypted: the hub can't read this list.")).color(success()).small());
                     } else {
                         ui.horizontal(|ui| {
                             ui.add(egui::Label::new(RichText::new(&share.code).monospace().size(26.0).strong()).selectable(true));
@@ -3434,7 +3447,7 @@ impl TodoApp {
                         ui.label(RichText::new(trf("Hub: {hub}", &[("hub", &share.hub)])).weak().small());
                     }
                     let status = match (&self.sync_error, share.last_sync) {
-                        (Some(e), _) => RichText::new(trf("Can't sync right now: {e}", &[("e", &e)])).color(DANGER),
+                        (Some(e), _) => RichText::new(trf("Can't sync right now: {e}", &[("e", &e)])).color(danger()),
                         (None, Some(t)) => RichText::new(trf("Last synced {time}", &[("time", &format_time(t, self.store.settings.clock_24h))])).weak(),
                         (None, None) => RichText::new(tr("Syncing…")).weak(),
                     };
@@ -3475,7 +3488,7 @@ impl TodoApp {
                             .wrap(),
                         );
                         ui.horizontal(|ui| {
-                            if ui.add_enabled(!dialog.busy, egui::Button::new(RichText::new(tr("Make a new code")).color(Color32::WHITE)).fill(DANGER)).clicked() {
+                            if ui.add_enabled(!dialog.busy, egui::Button::new(RichText::new(tr("Make a new code")).color(Color32::WHITE)).fill(DANGER_FILL)).clicked() {
                                 new_code = true;
                             }
                             if ui.button(tr("Cancel")).clicked() {
@@ -3487,7 +3500,7 @@ impl TodoApp {
                         });
                     }
                     if let Some(e) = &dialog.error {
-                        ui.label(RichText::new(e).color(DANGER).small());
+                        ui.label(RichText::new(e).color(danger()).small());
                     }
                     ui.add_space(8.0);
                     ui.horizontal_wrapped(|ui| {
@@ -3553,7 +3566,7 @@ impl TodoApp {
                     let example = if cfg!(target_arch = "wasm32") { "e.g. https://todo.example.com" } else { "e.g. 192.168.1.20:7979" };
                     let r = field_with_paste(ui, &mut dialog.hub, example, "share_hub");
                     if platform::page_is_https() && dialog.hub.trim_start().starts_with("http://") {
-                        ui.label(RichText::new(tr("The web app can only reach a hub on an https:// address.")).color(DANGER).small());
+                        ui.label(RichText::new(tr("The web app can only reach a hub on an https:// address.")).color(danger()).small());
                     }
                     submit |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && list.is_some();
                 }
@@ -3563,7 +3576,7 @@ impl TodoApp {
                     submit |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
                 }
                 if let Some(e) = &dialog.error {
-                    ui.label(RichText::new(e).color(DANGER).small());
+                    ui.label(RichText::new(e).color(danger()).small());
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
@@ -3684,7 +3697,7 @@ impl TodoApp {
         #[cfg(target_os = "android")]
         if self.store.settings.notifications {
             if !platform::android_notifications_allowed() {
-                ui.label(RichText::new(tr("Android isn't allowing RustDo's notifications, so reminders only show while RustDo is open.")).color(DANGER).small());
+                ui.label(RichText::new(tr("Android isn't allowing RustDo's notifications, so reminders only show while RustDo is open.")).color(danger()).small());
                 if ui.button(tr("Allow notifications")).clicked() {
                     platform::android_ask_notifications(true);
                 }
@@ -3705,7 +3718,7 @@ impl TodoApp {
                     }
                 }
                 "denied" => {
-                    ui.label(RichText::new(tr("Notifications are blocked in this browser's site settings.")).color(DANGER).small());
+                    ui.label(RichText::new(tr("Notifications are blocked in this browser's site settings.")).color(danger()).small());
                 }
                 "unsupported" => {
                     ui.label(RichText::new(tr("This browser doesn't support notifications.")).weak().small());
@@ -3882,7 +3895,7 @@ impl TodoApp {
                 );
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if ui.add(egui::Button::new(RichText::new(tr("Import")).color(Color32::WHITE)).fill(ACCENT)).clicked() {
+                    if ui.add(egui::Button::new(RichText::new(tr("Import")).color(Color32::WHITE)).fill(ACCENT_FILL)).clicked() {
                         confirm = true;
                     }
                     if ui.button(tr("Cancel")).clicked() {
@@ -4068,7 +4081,7 @@ impl TodoApp {
                 };
                 let step = |ui: &mut egui::Ui, n: &str, title: &str| {
                     ui.add_space(8.0);
-                    ui.add(egui::Label::new(RichText::new(format!("{n}. {title}")).strong().color(ACCENT)).wrap());
+                    ui.add(egui::Label::new(RichText::new(format!("{n}. {title}")).strong().color(accent())).wrap());
                 };
                 para(ui, tr("RustDo can keep your own devices in sync and share lists with the people you choose. Both work with RustDo sharing, which is free and needs nothing set up, or with a RustDo Hub you run yourself."));
 
@@ -4169,7 +4182,7 @@ impl TodoApp {
             });
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.add(egui::Button::new(RichText::new(tr("Choose the zip…")).color(Color32::WHITE)).fill(ACCENT)).clicked() {
+                if ui.add(egui::Button::new(RichText::new(tr("Choose the zip…")).color(Color32::WHITE)).fill(ACCENT_FILL)).clicked() {
                     pick = true;
                 }
                 if ui.button(tr("Cancel")).clicked() {
@@ -4207,7 +4220,7 @@ impl TodoApp {
                     ui.add(egui::Label::new(RichText::new(about).weak()).wrap());
                     ui.horizontal_wrapped(|ui| {
                         for (label, url) in links {
-                            if ui.add(egui::Button::new(RichText::new(label.as_str()).color(Color32::WHITE)).fill(ACCENT)).clicked() {
+                            if ui.add(egui::Button::new(RichText::new(label.as_str()).color(Color32::WHITE)).fill(ACCENT_FILL)).clicked() {
                                 ui.ctx().open_url(egui::OpenUrl::new_tab(url));
                             }
                         }
@@ -4278,7 +4291,7 @@ impl TodoApp {
                     }
                     for (section, items) in &r.sections {
                         ui.add_space(4.0);
-                        ui.label(RichText::new(section).strong().color(ACCENT));
+                        ui.label(RichText::new(section).strong().color(accent()));
                         for item in items {
                             ui.horizontal_top(|ui| {
                                 ui.label("•");
@@ -4325,7 +4338,7 @@ impl TodoApp {
             );
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.add(egui::Button::new(RichText::new(tr("Restore notes")).color(Color32::WHITE)).fill(ACCENT)).clicked() {
+                if ui.add(egui::Button::new(RichText::new(tr("Restore notes")).color(Color32::WHITE)).fill(ACCENT_FILL)).clicked() {
                     confirm = true;
                 }
                 if ui.button(tr("Cancel")).clicked() {
@@ -4522,7 +4535,7 @@ impl TodoApp {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui
-                        .add(egui::Button::new(RichText::new(tr("Replace my tasks")).color(Color32::WHITE)).fill(DANGER))
+                        .add(egui::Button::new(RichText::new(tr("Replace my tasks")).color(Color32::WHITE)).fill(DANGER_FILL))
                         .clicked()
                     {
                         confirm = true;
@@ -4844,7 +4857,7 @@ impl TodoApp {
                         self.show_nav = false;
                     }
                     let _ = touch;
-                    ui.label(RichText::new(tr("✔ RustDo")).size(20.0).strong().color(ACCENT));
+                    ui.label(RichText::new(tr("✔ RustDo")).size(20.0).strong().color(accent()));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let theme = self.store.settings.theme;
                         let (icon, next, tip) = match theme {
@@ -4954,7 +4967,7 @@ impl TodoApp {
                             if let Some(task) = ui.ctx().data(|d| d.get_temp::<Uuid>(task_drag)) {
                                 let (pos, released) = ui.input(|i| (i.pointer.interact_pos(), !i.pointer.primary_down()));
                                 if pos.is_some_and(|p| r.rect.contains(p)) && self.store.task(task).is_some_and(|t| t.list_id != id) {
-                                    ui.painter().rect_stroke(r.rect, 6.0, Stroke::new(2.0_f32, ACCENT), egui::StrokeKind::Inside);
+                                    ui.painter().rect_stroke(r.rect, 6.0, Stroke::new(2.0_f32, accent()), egui::StrokeKind::Inside);
                                     ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
                                     if released {
                                         ui.ctx().data_mut(|d| d.remove::<Uuid>(task_drag));
@@ -4970,7 +4983,7 @@ impl TodoApp {
                             if is_touch(ui) && list_count > 1 {
                                 let h = Rect::from_center_size(Pos2::new(r.rect.right() - 62.0, r.rect.center().y), Vec2::new(40.0, r.rect.height()));
                                 let handle = ui.interact(h, Id::new(("list_handle", id)), Sense::drag());
-                                let color = if handle.dragged() { ACCENT } else { ui.visuals().weak_text_color() };
+                                let color = if handle.dragged() { accent() } else { ui.visuals().weak_text_color() };
                                 for dy in [-5.0, 0.0, 5.0] {
                                     ui.painter().hline((h.center().x - 8.0)..=(h.center().x + 8.0), h.center().y + dy, Stroke::new(2.0_f32, color));
                                 }
@@ -5054,7 +5067,7 @@ impl TodoApp {
                                     None => others.last().map_or(pos.y, |(_, r)| r.bottom()),
                                 };
                                 let x = ui.min_rect().x_range();
-                                ui.painter().hline(x, y, Stroke::new(2.0_f32, ACCENT));
+                                ui.painter().hline(x, y, Stroke::new(2.0_f32, accent()));
                                 ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
                                 if released {
                                     self.dirty |= self.store.move_list(dragged, to);
@@ -5135,7 +5148,7 @@ impl TodoApp {
                     }
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new(format!("RustDo {}", update::CURRENT_VERSION)).small().weak());
-                        if ui.add(egui::Label::new(RichText::new(tr("What's new")).small().color(ACCENT)).sense(Sense::click()))
+                        if ui.add(egui::Label::new(RichText::new(tr("What's new")).small().color(accent())).sense(Sense::click()))
                             .on_hover_cursor(CursorIcon::PointingHand)
                             .clicked()
                         {
@@ -5663,7 +5676,7 @@ impl TodoApp {
                                     Some((_, r)) => r.top() - 1.0,
                                     None => others.last().map_or(pos.y, |(_, r)| r.bottom() + 1.0),
                                 };
-                                ui.painter().hline(ui.min_rect().x_range(), y, Stroke::new(2.0_f32, ACCENT));
+                                ui.painter().hline(ui.min_rect().x_range(), y, Stroke::new(2.0_f32, accent()));
                                 ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
                                 notes_ui::edge_scroll(ui, pos);
                                 if released {
@@ -5819,7 +5832,7 @@ impl TodoApp {
         let ready = self.pull >= THRESHOLD;
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
         let progress = (self.pull / THRESHOLD).min(1.0);
-        let color = if ready { ACCENT } else { ui.visuals().weak_text_color() };
+        let color = if ready { accent() } else { ui.visuals().weak_text_color() };
         let center = rect.center();
         // A ring that fills as you pull, plus a label.
         let r = 9.0;
@@ -6007,7 +6020,7 @@ impl TodoApp {
                         ui.horizontal(|ui| {
                             let field_id = Id::new(("new_step", id));
                             let touch = is_touch(ui);
-                            let plus = egui::Button::new(RichText::new("+").color(ACCENT).strong().size(if touch { 22.0 } else { 18.0 }))
+                            let plus = egui::Button::new(RichText::new("+").color(accent()).strong().size(if touch { 22.0 } else { 18.0 }))
                                 .frame(false)
                                 .min_size(Vec2::splat(if touch { 40.0 } else { 24.0 }));
                             let plus = ui.add(plus).on_hover_text(tr("Add a subtask"));
@@ -6043,9 +6056,9 @@ impl TodoApp {
                     card(ui, |ui| {
                         let in_day = task.in_my_day(today);
                         let (text, color) = if in_day && is_touch(ui) {
-                            (tr("☀   Added to My Day  (tap to remove)"), ACCENT)
+                            (tr("☀   Added to My Day  (tap to remove)"), accent())
                         } else if in_day {
-                            (tr("☀   Added to My Day  (click to remove)"), ACCENT)
+                            (tr("☀   Added to My Day  (click to remove)"), accent())
                         } else {
                             (tr("☀   Add to My Day"), ui.visuals().text_color())
                         };
@@ -6122,7 +6135,7 @@ impl TodoApp {
                                         task.due = Some(date);
                                         changed = true;
                                     }
-                                    let color = if task.is_overdue(today) { DANGER } else { ui.visuals().weak_text_color() };
+                                    let color = if task.is_overdue(today) { danger() } else { ui.visuals().weak_text_color() };
                                     ui.label(RichText::new(relative_date(date, today)).color(color));
                                     if small_btn(ui, "✖").on_hover_text(tr("Remove due date")).clicked() {
                                         task.due = None;
@@ -6343,7 +6356,7 @@ impl TodoApp {
                         ui.label(RichText::new(info).weak().small());
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if ui
-                                .add(egui::Button::new(RichText::new(tr("🗑 Delete")).color(DANGER)))
+                                .add(egui::Button::new(RichText::new(tr("🗑 Delete")).color(danger())))
                                 .on_hover_text(tr("Delete task (Del)"))
                                 .clicked()
                             {
@@ -6603,7 +6616,7 @@ impl TodoApp {
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if ui.add(egui::Button::new(RichText::new(tr("Delete list")).color(Color32::WHITE)).fill(DANGER)).clicked() {
+                    if ui.add(egui::Button::new(RichText::new(tr("Delete list")).color(Color32::WHITE)).fill(DANGER_FILL)).clicked() {
                         confirm = true;
                     }
                     if ui.button(tr("Cancel")).clicked() {
@@ -7168,7 +7181,7 @@ fn back_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
         let cx = if label.is_empty() { pill.center().x - chevron_w * 0.1 } else { pill.left() + pad + chevron_w * 0.35 };
         let cy = pill.center().y;
         let half = chevron_w * 0.75;
-        let stroke = Stroke::new(if touch { 3.0_f32 } else { 2.5 }, ACCENT);
+        let stroke = Stroke::new(if touch { 3.0_f32 } else { 2.5 }, accent());
         ui.painter().line_segment([Pos2::new(cx + half * 0.6, cy - half), Pos2::new(cx - half * 0.4, cy)], stroke);
         ui.painter().line_segment([Pos2::new(cx - half * 0.4, cy), Pos2::new(cx + half * 0.6, cy + half)], stroke);
         let text_pos = Pos2::new(pill.left() + pad + chevron_w + pad * 0.6, cy - galley.size().y / 2.0);
@@ -7231,6 +7244,38 @@ fn apply_text_scale(ctx: &egui::Context, crisp: bool) {
     }
 }
 
+/// egui's look, with text that meets WCAG AA contrast: normal text well above 4.5:1, and
+/// faint text (dates, hints, details), which egui fades towards `weak_bg_fill`, still
+/// above it. `showing`: a background picture is behind the panels.
+fn readable_visuals(dark: bool, showing: bool) -> egui::Visuals {
+    let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+    let w = &mut v.widgets.noninteractive;
+    if dark {
+        w.fg_stroke.color = Color32::from_gray(190);
+        w.weak_bg_fill = Color32::from_gray(100); // faint text: #919191
+    } else {
+        w.fg_stroke.color = Color32::from_gray(50);
+        w.weak_bg_fill = Color32::from_gray(174); // faint text: #707070
+        v.hyperlink_color = Color32::from_rgb(0x0A, 0x5F, 0xC2);
+    }
+    if showing {
+        let p = v.panel_fill;
+        v.panel_fill = Color32::TRANSPARENT;
+        v.faint_bg_color = Color32::from_rgba_unmultiplied(p.r(), p.g(), p.b(), 220);
+        // Text stays readable over any picture: normal text gets full contrast, and faint
+        // text stays clearly lighter (dark theme) or darker (light theme) than the picture.
+        let w = &mut v.widgets.noninteractive;
+        if dark {
+            w.fg_stroke.color = Color32::from_gray(235);
+            w.weak_bg_fill = Color32::from_gray(150);
+        } else {
+            w.fg_stroke.color = Color32::from_gray(15);
+            w.weak_bg_fill = Color32::from_gray(110);
+        }
+    }
+    v
+}
+
 fn apply_theme(ctx: &egui::Context, theme: ThemeChoice) {
     ctx.set_theme(match theme {
         ThemeChoice::System => egui::ThemePreference::System,
@@ -7271,7 +7316,7 @@ fn nav_row(ui: &mut egui::Ui, selected: bool, icon: &str, name: &str, count: usi
         ui.painter().rect_filled(rect, 6.0, vis.widgets.hovered.weak_bg_fill);
     }
     let color = if selected { vis.strong_text_color() } else { vis.text_color() };
-    let icon_color = if selected { ACCENT } else { vis.weak_text_color() };
+    let icon_color = if selected { accent() } else { vis.weak_text_color() };
     let p = ui.painter();
     p.text(rect.left_center() + Vec2::new(12.0, 0.0), Align2::LEFT_CENTER, icon, FontId::proportional(font), icon_color);
     p.text(rect.left_center() + Vec2::new(gap, 0.0), Align2::LEFT_CENTER, name, FontId::proportional(font), color);
@@ -7292,13 +7337,13 @@ fn paint_check(painter: &egui::Painter, center: Pos2, radius: f32, done: bool, h
         painter.line_segment([b, c], stroke);
     };
     if done {
-        painter.circle_filled(center, radius, ACCENT);
+        painter.circle_filled(center, radius, ACCENT_FILL);
         check(Color32::WHITE);
     } else {
-        let color = if hovered { ACCENT } else { vis.weak_text_color() };
+        let color = if hovered { accent() } else { vis.weak_text_color() };
         painter.circle_stroke(center, radius, Stroke::new(1.5_f32, color));
         if hovered {
-            check(ACCENT.gamma_multiply(0.7));
+            check(accent().gamma_multiply(0.7));
         }
     }
 }
@@ -7314,9 +7359,9 @@ fn check_button(ui: &mut egui::Ui, done: bool, size: f32) -> egui::Response {
 
 fn paint_star(ui: &egui::Ui, center: Pos2, important: bool, hovered: bool) {
     let (glyph, color) = if important {
-        ("★", STAR)
+        ("★", star())
     } else if hovered {
-        ("★", STAR.gamma_multiply(0.5))
+        ("★", star().gamma_multiply(0.5))
     } else {
         ("☆", ui.visuals().weak_text_color())
     };
@@ -7394,13 +7439,13 @@ fn note_hit_row(ui: &mut egui::Ui, hit: &NoteHit) -> egui::Response {
 
 fn section_header(ui: &mut egui::Ui, title: &str, count: usize) {
     ui.add_space(6.0);
-    ui.label(RichText::new(format!("{title}   {count}")).strong().color(ACCENT));
+    ui.label(RichText::new(format!("{title}   {count}")).strong().color(accent()));
 }
 
 fn empty_state(ui: &mut egui::Ui, icon: &str, msg: &str) {
     ui.add_space(60.0);
     ui.vertical_centered(|ui| {
-        ui.label(RichText::new(icon).size(48.0).color(ACCENT.gamma_multiply(0.6)));
+        ui.label(RichText::new(icon).size(48.0).color(accent().gamma_multiply(0.6)));
         ui.add_space(8.0);
         ui.label(RichText::new(msg).weak());
     });
@@ -7448,7 +7493,7 @@ fn task_row(
             if let Some(who) = t.assignee.as_deref() {
                 let mine = !me.is_empty() && who.eq_ignore_ascii_case(me);
                 let turns = if t.take_turns { "  🔄" } else { "" };
-                meta.push((format!("👤 {who}{turns}"), if mine { ACCENT } else { weak }));
+                meta.push((format!("👤 {who}{turns}"), if mine { accent() } else { weak }));
             } else if t.take_turns {
                 meta.push(("🔄".into(), weak));
             }
@@ -7470,9 +7515,9 @@ fn task_row(
     }
     if let Some(due) = t.due {
         let color = if t.is_overdue(today) {
-            DANGER
+            danger()
         } else if due == today && !t.done {
-            ACCENT
+            accent()
         } else {
             weak
         };
@@ -7517,9 +7562,9 @@ fn task_row(
     ui.painter().rect_filled(rect, 6.0, bg);
     // Chores that are overdue stand out: a red edge and a faint red wash.
     if chores && !t.done && t.is_overdue(today) {
-        ui.painter().rect_filled(rect, 6.0, DANGER.gamma_multiply(0.10));
+        ui.painter().rect_filled(rect, 6.0, danger().gamma_multiply(0.10));
         let edge = Rect::from_min_max(rect.left_top(), Pos2::new(rect.left() + 4.0, rect.bottom()));
-        ui.painter().rect_filled(edge, egui::CornerRadius { nw: 6, sw: 6, ne: 0, se: 0 }, DANGER);
+        ui.painter().rect_filled(edge, egui::CornerRadius { nw: 6, sw: 6, ne: 0, se: 0 }, danger());
     }
 
     // Interactive sub-areas registered after the row so they take priority over it.
@@ -7548,7 +7593,7 @@ fn task_row(
         let left = expand.as_ref().map_or(star_rect.left(), |e| e.rect.left());
         let r = Rect::from_center_size(Pos2::new(left - hit * 0.4 - 2.0, rect.center().y), Vec2::new(hit * 0.8, hit));
         let resp = ui.interact(r, Id::new(("task_handle", t.id)), Sense::drag());
-        let color = if resp.dragged() { ACCENT } else { weak };
+        let color = if resp.dragged() { accent() } else { weak };
         for dy in [-5.0, 0.0, 5.0] {
             let y = r.center().y + dy;
             ui.painter().hline((r.center().x - 8.0)..=(r.center().x + 8.0), y, Stroke::new(2.0_f32, color));
@@ -7624,7 +7669,7 @@ fn task_row(
                 let (strip, color, icon) = if dx > 0.0 {
                     (Rect::from_min_size(rect.min, Vec2::new(w, rect.height())), Color32::from_rgb(0x2E, 0x9E, 0x5B), "✔")
                 } else {
-                    (Rect::from_min_max(Pos2::new(rect.right() - w, rect.top()), rect.max), DANGER, "🗑")
+                    (Rect::from_min_max(Pos2::new(rect.right() - w, rect.top()), rect.max), danger(), "🗑")
                 };
                 let color = if ready { color } else { color.gamma_multiply(0.6) };
                 ui.painter().rect_filled(strip, 6.0, color);
@@ -7708,7 +7753,7 @@ fn task_row(
             ui.close_menu();
         }
         ui.separator();
-        if ui.button(RichText::new(tr("🗑  Delete task")).color(DANGER)).clicked() {
+        if ui.button(RichText::new(tr("🗑  Delete task")).color(danger())).clicked() {
             actions.push(Action::Delete(t.id));
             ui.close_menu();
         }
@@ -7823,7 +7868,7 @@ fn step_who_label(step: &Step, me: &str, weak: Color32) -> Option<(String, Color
         Some((format!("✔ {}", if is_me(by) { tr("you") } else { by }), weak))
     } else {
         let who = step.assignee.as_deref()?;
-        Some((format!("👤 {who}"), if is_me(who) { ACCENT } else { weak }))
+        Some((format!("👤 {who}"), if is_me(who) { accent() } else { weak }))
     }
 }
 
@@ -7922,7 +7967,7 @@ fn subtask_rows(ui: &mut egui::Ui, t: &Task, input: &mut String, chores: Option<
                     ui.close_menu();
                 }
                 ui.separator();
-                if ui.button(RichText::new(tr("🗑  Delete subtask")).color(DANGER)).clicked() {
+                if ui.button(RichText::new(tr("🗑  Delete subtask")).color(danger())).clicked() {
                     actions.push(Action::DeleteStep(t.id, step.id));
                     ui.close_menu();
                 }
@@ -7992,7 +8037,7 @@ fn step_handle(ui: &mut egui::Ui, rect: Rect, key: Id, step: Uuid, show: bool) -
     let resp = ui.interact(rect, Id::new(("step_handle", step)), Sense::drag());
     let dragging = ui.ctx().data(|d| d.get_temp::<Uuid>(key)) == Some(step);
     if show || resp.hovered() || dragging {
-        let color = if dragging || resp.hovered() { ACCENT } else { ui.visuals().weak_text_color() };
+        let color = if dragging || resp.hovered() { accent() } else { ui.visuals().weak_text_color() };
         let c = rect.center();
         for dy in [-4.0, 0.0, 4.0] {
             ui.painter().hline((c.x - 6.0)..=(c.x + 6.0), c.y + dy, Stroke::new(1.5_f32, color));
@@ -8022,7 +8067,7 @@ fn step_drop(ui: &egui::Ui, key: Id, rows: &[(Uuid, Rect)]) -> Option<(Uuid, usi
         Some((_, r)) => r.top(),
         None => others.last().map_or(pos.y, |(_, r)| r.bottom()),
     };
-    ui.painter().hline(rows[0].1.x_range(), y, Stroke::new(2.5_f32, ACCENT));
+    ui.painter().hline(rows[0].1.x_range(), y, Stroke::new(2.5_f32, accent()));
     ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
     released.then_some((dragged, to))
 }
@@ -8206,5 +8251,62 @@ mod tests {
         assert!(worst_texel_error(16384) >= 4.0);
         // The fix: within half a texel, i.e. inside the 1 px padding between glyphs.
         assert!(worst_texel_error(MAX_ATLAS_SIDE) <= 0.5);
+    }
+}
+
+/// WCAG AA contrast for RustDo's colours, in both themes.
+#[cfg(test)]
+mod contrast {
+    use super::*;
+
+    fn luminance(c: Color32) -> f64 {
+        let f = |v: u8| {
+            let v = v as f64 / 255.0;
+            if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * f(c.r()) + 0.7152 * f(c.g()) + 0.0722 * f(c.b())
+    }
+
+    /// A (premultiplied) colour drawn over an opaque one.
+    fn over(fg: Color32, bg: Color32) -> Color32 {
+        let a = fg.a() as f32 / 255.0;
+        let m = |f: u8, b: u8| (f as f32 + b as f32 * (1.0 - a)).round().min(255.0) as u8;
+        Color32::from_rgb(m(fg.r(), bg.r()), m(fg.g(), bg.g()), m(fg.b(), bg.b()))
+    }
+
+    fn ratio(a: Color32, b: Color32) -> f64 {
+        let (x, y) = (luminance(a), luminance(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn colours_meet_wcag_aa() {
+        for dark in [true, false] {
+            DARK_THEME.store(dark, std::sync::atomic::Ordering::Relaxed);
+            let v = readable_visuals(dark, false);
+            let panel = v.panel_fill;
+            let row = over(v.faint_bg_color, panel);
+            let w = &v.widgets;
+            let mut checks: Vec<(&str, Color32, Color32, f64)> = Vec::new();
+            for (place, bg) in [("panel", panel), ("task row", row), ("text box", v.extreme_bg_color)] {
+                checks.push(("text", v.text_color(), bg, 4.5));
+                checks.push(("faint text", v.weak_text_color(), bg, 4.5));
+                checks.push(("accent", accent(), bg, 4.5));
+                checks.push(("danger", danger(), bg, 4.5));
+                checks.push(("star", star(), bg, 3.0));
+                checks.push(("green", success(), bg, 4.5));
+                checks.push(("filled button edge", ACCENT_FILL, bg, 3.0));
+                checks.push(("red button edge", DANGER_FILL, bg, 3.0));
+                let _ = place;
+            }
+            checks.push(("link", v.hyperlink_color, panel, 4.5));
+            checks.push(("button text", w.inactive.text_color(), w.inactive.weak_bg_fill, 4.5));
+            checks.push(("white on filled button", Color32::WHITE, ACCENT_FILL, 4.5));
+            checks.push(("white on red button", Color32::WHITE, DANGER_FILL, 4.5));
+            for (what, fg, bg, need) in checks {
+                let r = ratio(fg, bg);
+                assert!(r >= need, "{} theme: {what} {fg:?} on {bg:?} is {r:.2}:1, needs {need}:1", if dark { "dark" } else { "light" });
+            }
+        }
     }
 }
