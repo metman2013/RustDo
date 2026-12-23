@@ -10,6 +10,12 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.7.4 - 2026-12-23
+
+### Fixed
+- Windows: if RustDo can't use the graphics card, it now really tries OpenGL next (before, it tried the same way twice), and then Windows' own software renderer, which works in virtual machines and over Remote Desktop without any 3D graphics.
+- Windows: set RUSTDO_RENDERER to gpu, opengl or software (or start RustDo with --software) to choose how it draws. The log now says which way was used, and the message when nothing works explains what to do in a virtual machine.
+
 ## 0.7.3 - 2026-12-23
 
 ### Fixed

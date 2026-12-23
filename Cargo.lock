@@ -3279,7 +3279,7 @@ dependencies = [
 
 [[package]]
 name = "rustdo"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "android_logger",
  "arboard",

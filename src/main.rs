@@ -33,17 +33,24 @@ fn main() -> eframe::Result<()> {
             ),
         ..Default::default()
     };
-    // OpenGL, falling back to Direct3D on Windows (see diagnostics.rs).
+    // Windows: the graphics card, then OpenGL, then Windows' software renderer (see
+    // diagnostics.rs).
     let result = rustdo_app::diagnostics::run_native("RustDo", options, |cc| Box::new(rustdo_app::TodoApp::new(cc)));
     if let Err(e) = &result {
         let log = rustdo_app::diagnostics::log_path("rustdo").map_or_else(String::new, |p| p.display().to_string());
+        let help = if cfg!(windows) {
+            "RustDo tried the graphics card, OpenGL and Windows' own software renderer, and none of them could \
+             draw a window.\n\nOn a PC, updating the graphics driver from your PC maker or graphics card maker \
+             usually helps. In a virtual machine or over Remote Desktop, there's usually no 3D graphics: see \
+             \"Graphics\" under Requirements and troubleshooting at github.com/metman2013/RustDo for a \
+             software OpenGL (Mesa) that works there."
+        } else {
+            "This usually means the graphics driver is missing or out of date, or OpenGL isn't available \
+             (virtual machines, remote sessions). Installing Mesa's OpenGL drivers usually helps."
+        };
         rustdo_app::diagnostics::show_error(
             "RustDo couldn't start",
-            &format!(
-                "RustDo couldn't open its window:\n\n{e}\n\nThis usually means the graphics driver is missing or \
-                 out of date. Updating it from your PC maker or graphics card maker usually helps.\n\n\
-                 Details are in:\n{log}"
-            ),
+            &format!("RustDo couldn't open its window:\n\n{e}\n\n{help}\n\nDetails are in:\n{log}"),
         );
     }
     result

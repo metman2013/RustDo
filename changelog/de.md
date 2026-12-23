@@ -3,6 +3,12 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.7.4 - 2026-12-23
+
+### Behoben
+- Windows: Kann RustDo die Grafikkarte nicht nutzen, versucht es jetzt wirklich als Nächstes OpenGL (vorher zweimal denselben Weg) und dann die Software-Darstellung von Windows, die in virtuellen Maschinen und über Remotedesktop ohne 3D-Grafik funktioniert.
+- Windows: Mit RUSTDO_RENDERER auf gpu, opengl oder software (oder dem Start mit --software) wählst du, wie RustDo zeichnet. Das Protokoll nennt jetzt den verwendeten Weg, und die Meldung, wenn nichts geht, erklärt, was in einer virtuellen Maschine hilft.
+
 ## 0.7.3 - 2026-12-23
 
 ### Behoben
