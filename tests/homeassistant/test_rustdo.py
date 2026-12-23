@@ -78,6 +78,11 @@ def test_chores_repeat_and_take_turns():
     _, new = _next_occurrence(data, ["Alex", "Sam"])
     assert new["assignee"] == "Alex" and "done_by" not in new and new["due"] == "2026-12-29"
     assert new["points"] == 3, "fields from a newer RustDo are kept"
+    data["steps"] = [{"id": "a", "title": "Bathroom", "done": True, "assignee": "Sam", "done_by": "Sam", "done_at": "2026-12-22T10:00:00"},
+                     {"id": "b", "title": "Hall", "done": False}]
+    _, new = _next_occurrence(data, ["Alex", "Sam"])
+    assert new["steps"][0]["assignee"] == "Alex" and "done_by" not in new["steps"][0] and not new["steps"][0]["done"]
+    assert "assignee" not in new["steps"][1]
     data = {"title": "Vacuum", "done": True, "recurrence": "Daily", "repeat_every": 3, "due": "2020-01-01",
             "reminder": "2020-01-01T18:00:00", "steps": [], "repeat_from_done": True}
     _, new = _next_occurrence(data)

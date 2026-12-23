@@ -3,6 +3,11 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.7.1 - 2026-12-23
+
+### Mejoras
+- Las subtareas de una lista de tareas de casa también se pueden asignar a alguien: haz clic en el 👤 junto a una subtarea en los detalles (o clic derecho en la lista › 👤 Quién). Las subtareas marcadas dicen quién las hizo y cuentan en el 🏆 de la semana, Mías también muestra tareas con una subtarea tuya, y con 🔄 Turnarse cada subtarea pasa a la siguiente persona. Todos los que comparten la lista necesitan la 0.7.1.
+
 ## 0.7.0 - 2026-12-22
 
 ### Novedades

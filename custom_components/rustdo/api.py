@@ -261,7 +261,8 @@ class RustDo:
             datas = [i.get("data") or {} for i in self.shares[lv.code].items.values() if i.get("kind") == "task"]
         names: list[str] = []
         for d in datas:
-            for n in (d.get("assignee"), d.get("done_by")):
+            parts = [(s.get("assignee"), s.get("done_by")) for s in d.get("steps") or []]
+            for n in [x for pair in [(d.get("assignee"), d.get("done_by")), *parts] for x in pair]:
                 n = (n or "").strip()
                 if n and not any(x.lower() == n.lower() for x in names):
                     names.append(n)
@@ -436,5 +437,14 @@ def _next_occurrence(data: dict[str, Any], people: list[str] | None = None) -> t
                 new["reminder"] = r.strftime("%Y-%m-%dT%H:%M:%S")
             except ValueError:
                 pass
-    new["steps"] = [dict(s, id=str(uuid.uuid4()), done=False) for s in new.get("steps") or []]
+    steps = []
+    for s in new.get("steps") or []:
+        s = dict(s, id=str(uuid.uuid4()), done=False)
+        s.pop("done_by", None)
+        s.pop("done_at", None)
+        # Taking turns: each subtask given to someone moves on to the next person too.
+        if new.get("take_turns") and s.get("assignee"):
+            s["assignee"] = next_in_turn(people or [], s["assignee"]) or s["assignee"]
+        steps.append(s)
+    new["steps"] = steps
     return str(uuid.uuid4()), new

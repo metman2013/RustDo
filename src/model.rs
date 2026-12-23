@@ -263,6 +263,18 @@ pub struct Step {
     pub title: String,
     #[serde(default)]
     pub done: bool,
+    /// Chores: who does this part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assignee: Option<String>,
+    /// Chores: who ticked it off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done_by: Option<String>,
+    /// Chores: when it was ticked off (for the week's count).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done_at: Option<NaiveDateTime>,
+    /// Fields from a newer RustDo, kept as they are.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Step {
@@ -271,6 +283,20 @@ impl Step {
             id: Uuid::new_v4(),
             title: title.into(),
             done: false,
+            assignee: None,
+            done_by: None,
+            done_at: None,
+            extra: serde_json::Map::new(),
+        }
+    }
+
+    /// Ticks it off or back on; on a chores list (`who` = your name, maybe empty) it notes
+    /// who did it and when.
+    pub fn set_done(&mut self, done: bool, chores: Option<&str>, now: NaiveDateTime) {
+        self.done = done;
+        if let Some(me) = chores {
+            self.done_by = (done && !me.trim().is_empty()).then(|| me.trim().to_string());
+            self.done_at = done.then_some(now);
         }
     }
 }
@@ -552,6 +578,18 @@ impl Store {
         }
     }
 
+    /// Ticks a subtask off (or back on); on a chores list it says who did it.
+    pub fn set_step_done(&mut self, task: Uuid, step: Uuid, done: bool, now: NaiveDateTime) -> bool {
+        let chores = self.task(task).is_some_and(|t| self.is_chores(t.list_id));
+        let me = self.settings.my_name.trim().to_string();
+        let Some(s) = self.task_mut(task).and_then(|t| t.steps.iter_mut().find(|s| s.id == step)) else { return false };
+        if s.done == done {
+            return false;
+        }
+        s.set_done(done, chores.then_some(me.as_str()), now);
+        true
+    }
+
     /// Whether a list is a chores list.
     pub fn is_chores(&self, list: Uuid) -> bool {
         self.lists.iter().any(|l| l.id == list && l.chores)
@@ -566,7 +604,11 @@ impl Store {
             .tasks
             .iter()
             .filter(|t| t.list_id == list)
-            .flat_map(|t| [t.assignee.as_deref(), t.done_by.as_deref()])
+            .flat_map(|t| {
+                [t.assignee.as_deref(), t.done_by.as_deref()]
+                    .into_iter()
+                    .chain(t.steps.iter().flat_map(|s| [s.assignee.as_deref(), s.done_by.as_deref()]))
+            })
             .flatten()
             .chain((!me.is_empty()).then_some(me));
         for n in all {
@@ -593,8 +635,21 @@ impl Store {
     /// Chores done in a list since `since`, per person (people with none left out), most first.
     pub fn tally(&self, list: Uuid, since: NaiveDateTime) -> Vec<(String, usize)> {
         let mut counts: Vec<(String, usize)> = Vec::new();
-        for t in self.tasks.iter().filter(|t| t.list_id == list && t.done && t.completed_at.is_some_and(|at| at >= since)) {
-            let Some(who) = t.done_by.as_deref().map(str::trim).filter(|w| !w.is_empty()) else { continue };
+        let tasks = self
+            .tasks
+            .iter()
+            .filter(|t| t.list_id == list && t.done && t.completed_at.is_some_and(|at| at >= since))
+            .map(|t| t.done_by.as_deref());
+        // Subtasks count too (a chore split between people).
+        let parts = self
+            .tasks
+            .iter()
+            .filter(|t| t.list_id == list)
+            .flat_map(|t| t.steps.iter())
+            .filter(|s| s.done && s.done_at.is_some_and(|at| at >= since))
+            .map(|s| s.done_by.as_deref());
+        for who in tasks.chain(parts) {
+            let Some(who) = who.map(str::trim).filter(|w| !w.is_empty()) else { continue };
             match counts.iter_mut().find(|(n, _)| n.eq_ignore_ascii_case(who)) {
                 Some((_, c)) => *c += 1,
                 None => counts.push((who.to_string(), 1)),
@@ -759,8 +814,9 @@ impl Store {
         let chores = self.is_chores(self.tasks[idx].list_id);
         let me = self.settings.my_name.trim().to_string();
         // Who's next when it takes turns (worked out before the task is borrowed).
-        let next_person = if done && chores && self.tasks[idx].take_turns {
-            let people = self.people(self.tasks[idx].list_id);
+        let turns = done && chores && self.tasks[idx].take_turns;
+        let people = if turns { self.people(self.tasks[idx].list_id) } else { Vec::new() };
+        let next_person = if turns {
             let current = self.tasks[idx].assignee.clone().or_else(|| (!me.is_empty()).then(|| me.clone()));
             next_in_turn(&people, current.as_deref())
         } else {
@@ -809,6 +865,14 @@ impl Store {
         for s in &mut next.steps {
             s.id = Uuid::new_v4();
             s.done = false;
+            s.done_by = None;
+            s.done_at = None;
+            // Taking turns: each subtask given to someone moves on to the next person too.
+            if turns && s.assignee.is_some() {
+                if let Some(p) = next_in_turn(&people, s.assignee.as_deref()) {
+                    s.assignee = Some(p);
+                }
+            }
         }
         let next_id = next.id;
         self.tasks.insert(idx, next);
@@ -1100,7 +1164,7 @@ mod tests {
             t.due = Some(d(2026, 11, 19));
             t.reminder = Some(at(d(2026, 11, 19), 8, 0));
             t.reminder_fired = true;
-            t.steps.push(Step { id: Uuid::new_v4(), title: "Fern".into(), done: true });
+            t.steps.push(Step { done: true, ..Step::new("Fern") });
         }
         let next = s.set_done(id, true, now).expect("next occurrence");
         let old = s.task(id).unwrap();
@@ -1225,6 +1289,38 @@ mod tests {
         let n3 = store.set_done(next2, true, now + Duration::days(14)).unwrap();
         assert_eq!(store.task(next2).unwrap().done_by, None);
         assert_eq!(store.task(n3).unwrap().assignee.as_deref(), Some("sam"));
+    }
+
+    #[test]
+    fn chores_subtasks_have_people_too() {
+        let (mut store, list, now) = chores_store();
+        let id = store.add_task("Clean the house", View::List(list), now).unwrap();
+        let t = store.task_mut(id).unwrap();
+        t.recurrence = Recurrence::Weekly;
+        t.take_turns = true;
+        t.assignee = Some("Alex".into());
+        t.steps = vec![
+            Step { assignee: Some("Sam".into()), ..Step::new("Bathroom") },
+            Step { assignee: Some("Alex".into()), ..Step::new("Kitchen") },
+            Step::new("Hallway"),
+        ];
+        let kitchen = t.steps[1].id;
+        assert_eq!(store.people(list), ["Alex", "Sam"]);
+        assert!(store.set_step_done(id, kitchen, true, now));
+        assert_eq!(store.task(id).unwrap().steps[1].done_by.as_deref(), Some("Alex"));
+        assert!(!store.set_step_done(id, kitchen, true, now), "already done");
+        assert_eq!(store.tally(list, now), [("Alex".to_string(), 1)], "subtasks count this week");
+        let next = store.set_done(id, true, now).unwrap();
+        let n = store.task(next).unwrap();
+        let who: Vec<Option<&str>> = n.steps.iter().map(|s| s.assignee.as_deref()).collect();
+        assert_eq!(who, [Some("Alex"), Some("Sam"), None], "each part changes hands");
+        assert!(n.steps.iter().all(|s| !s.done && s.done_by.is_none() && s.done_at.is_none()));
+        assert_eq!(n.assignee.as_deref(), Some("Sam"));
+        // An ordinary subtask writes nothing new.
+        let plain = serde_json::to_value(Step::new("x")).unwrap();
+        assert_eq!(plain.as_object().unwrap().len(), 3);
+        let back: Step = serde_json::from_value(serde_json::json!({"id": Uuid::new_v4(), "title": "y", "points": 2})).unwrap();
+        assert_eq!(back.extra.get("points"), Some(&serde_json::json!(2)));
     }
 
     #[test]

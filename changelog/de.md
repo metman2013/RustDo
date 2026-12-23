@@ -3,6 +3,11 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.7.1 - 2026-12-23
+
+### Verbessert
+- Auch Unteraufgaben in einer Haushaltsliste können jemandem gegeben werden: Klicke in den Details auf das 👤 neben einer Unteraufgabe (oder klicke sie in der Liste mit rechts an › 👤 Wer). Abgehakte Unteraufgaben zeigen, wer sie erledigt hat, und zählen bei 🏆 der Woche mit, Meine zeigt auch Aufgaben mit einer Unteraufgabe von dir, und mit 🔄 Abwechseln geht jede Unteraufgabe an die nächste Person. Alle, die die Liste teilen, brauchen 0.7.1.
+
 ## 0.7.0 - 2026-12-22
 
 ### Neu
