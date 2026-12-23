@@ -90,6 +90,9 @@ fn star() -> Color32 {
     if dark_theme() { Color32::from_rgb(240, 170, 30) } else { Color32::from_rgb(0xA8, 0x6F, 0x00) }
 }
 
+/// How to join the Google Play test (early access): rustdo.app's page with the two steps.
+const PLAY_TESTING: &str = "https://rustdo.app/play.html";
+
 /// Filled buttons (and ticked circles) with white text on them, in either theme.
 pub(crate) const ACCENT_FILL: Color32 = Color32::from_rgb(0x34, 0x68, 0xD6);
 pub(crate) const DANGER_FILL: Color32 = Color32::from_rgb(0xD0, 0x3A, 0x3A);
@@ -1327,6 +1330,7 @@ impl TodoApp {
             Windows,
             WindowsExe,
             Android,
+            Play,
             Linux,
         }
         let v = update::CURRENT_VERSION;
@@ -1335,14 +1339,15 @@ impl TodoApp {
             App::Windows => "https://apps.microsoft.com/detail/9PK0DF0QBWWM".to_string(),
             App::WindowsExe => format!("https://github.com/{repo}/releases/download/v{v}/RustDo-{v}-setup.exe"),
             App::Android => format!("https://github.com/{repo}/releases/download/v{v}/RustDo-{v}.apk"),
+            App::Play => PLAY_TESTING.to_string(),
             App::Linux => format!("https://github.com/{repo}/releases/tag/v{v}"),
         };
-        let mut apps = [App::Windows, App::WindowsExe, App::Android, App::Linux];
+        let mut apps = [App::Windows, App::WindowsExe, App::Android, App::Play, App::Linux];
         let here = platform::user_agent().to_lowercase();
         if here.contains("android") {
-            apps = [App::Android, App::Windows, App::WindowsExe, App::Linux];
+            apps = [App::Play, App::Android, App::Windows, App::WindowsExe, App::Linux];
         } else if here.contains("linux") || here.contains("cros") {
-            apps = [App::Linux, App::Windows, App::WindowsExe, App::Android];
+            apps = [App::Linux, App::Windows, App::WindowsExe, App::Android, App::Play];
         }
         let mut close = false;
         let mut more = false;
@@ -1374,12 +1379,14 @@ impl TodoApp {
                             App::Windows => tr("Microsoft Store"),
                             App::WindowsExe => tr("Windows (.exe)"),
                             App::Android => tr("Android"),
+                            App::Play => tr("Google Play (early access)"),
                             App::Linux => tr("Linux"),
                         };
                         let tip = match app {
                             App::Windows => tr("Get RustDo from the Microsoft Store for Windows"),
                             App::WindowsExe => tr("Download the Windows installer (.exe), without the Store. A portable .exe is under More…"),
                             App::Android => tr("Download the Android app (APK)"),
+                            App::Play => tr("RustDo is coming to Google Play: testers needed. Join early and help it get there"),
                             App::Linux => tr("Downloads for Linux: .deb, .rpm, AppImage"),
                         };
                         let button = egui::Button::new(RichText::new(format!("      {label}")).color(Color32::WHITE)).fill(ACCENT_FILL).min_size(Vec2::new(0.0, 30.0));
@@ -1395,7 +1402,7 @@ impl TodoApp {
                                     p.rect_filled(Rect::from_min_size(c + Vec2::new(dx, dy), Vec2::splat(4.0)), 0.5, white);
                                 }
                             }
-                            App::Android => {
+                            App::Android | App::Play => {
                                 let phone = Rect::from_center_size(c, Vec2::new(9.0, 15.0));
                                 p.rect_stroke(phone, 2.0, Stroke::new(1.5_f32, white), egui::StrokeKind::Inside);
                                 p.circle_filled(Pos2::new(c.x, phone.bottom() - 2.5), 1.0, white);
@@ -4268,8 +4275,11 @@ impl TodoApp {
                 row(
                     ui,
                     "Android",
-                    tr("For phones and tablets: download the APK and open it. Android asks once to allow installing apps from your browser."),
-                    &[(tr("Download the APK").to_string(), apk)],
+                    tr("For phones and tablets: download the APK and open it. Android asks once to allow installing apps from your browser. RustDo is also coming to Google Play: testers needed, join early."),
+                    &[
+                        (tr("Download the APK").to_string(), apk),
+                        (tr("Google Play (early access)").to_string(), PLAY_TESTING.to_string()),
+                    ],
                 );
                 row(ui, "Linux", tr("A .deb (Debian, Ubuntu, Mint), an .rpm (Fedora, openSUSE), or for any distribution an AppImage or a .tar.gz with an install script."), &[(tr("Downloads").to_string(), release.clone())]);
                 row(
