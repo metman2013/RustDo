@@ -1,6 +1,6 @@
 [workspace.package]
 # The one place to bump the version for a release (desktop, web and Android).
-version = "0.7.2"
+version = "0.7.3"
 
 [package]
 name = "rustdo"
@@ -88,6 +88,11 @@ windows = { version = "0.58", features = [
 # Windows: Direct3D (wgpu) as a fallback when OpenGL can't start (virtual machines,
 # Remote Desktop, missing graphics drivers). See diagnostics.rs.
 eframe = { version = "0.31", features = ["wgpu"] }
+# ...with wgpu's Direct3D 12 backend, which egui leaves out (it turns wgpu's default features
+# off): without it the fallback only had Vulkan and OpenGL, and a VM or Remote Desktop session
+# often has neither. Direct3D 12 includes WARP, Windows' own software renderer, so the window
+# opens even without a graphics driver.
+wgpu = { version = "24", default-features = false, features = ["dx12"] }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 
 # Linux: desktop notifications over D-Bus.

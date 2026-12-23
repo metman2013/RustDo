@@ -3,6 +3,11 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.7.3 - 2026-12-23
+
+### Behoben
+- Windows: RustDo startet wieder in virtuellen Maschinen, über Remotedesktop (zum Beispiel FreeRDP) und auf PCs ohne Grafiktreiber. Es weicht jetzt auf die Software-Darstellung von Windows aus, statt mit „no suitable adapter found“ abzubrechen, und wenn die Darstellung vom letzten Mal nicht mehr geht, versucht es die andere.
+
 ## 0.7.2 - 2026-12-23
 
 ### Verbessert

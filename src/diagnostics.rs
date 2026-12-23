@@ -185,8 +185,11 @@ fn renderer_file() -> Option<PathBuf> {
 }
 
 /// Opens the window with eframe. Windows: OpenGL first (or Direct3D if that worked last
-/// time); if the window can't be created, Direct3D (wgpu), which also works without a
-/// graphics driver. Every failure is logged.
+/// time); if the window can't be created, the other one. Direct3D (wgpu) includes WARP,
+/// Windows' software renderer, so it also works without a graphics driver (virtual
+/// machines, Remote Desktop). Whichever worked is remembered for next time; a remembered
+/// one that stops working (e.g. the same PC used over Remote Desktop) is forgotten.
+/// Every failure is logged.
 #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
 pub fn run_native(
     app_name: &str,
@@ -194,38 +197,59 @@ pub fn run_native(
     mut create: impl FnMut(&eframe::CreationContext<'_>) -> Box<dyn eframe::App>,
 ) -> eframe::Result<()> {
     #[cfg(windows)]
-    let use_wgpu = renderer_file().and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|s| s.trim() == "wgpu")
-        || std::env::var("RUSTDO_RENDERER").is_ok_and(|v| v.eq_ignore_ascii_case("wgpu"));
+    let forced = std::env::var("RUSTDO_RENDERER").ok().map(|v| v.trim().to_ascii_lowercase());
+    #[cfg(windows)]
+    let remembered = renderer_file().and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|s| s.trim() == "wgpu");
+    #[cfg(windows)]
+    let use_wgpu = match forced.as_deref() {
+        Some("wgpu") => true,
+        Some("glow") => false,
+        _ => remembered,
+    };
     #[cfg(not(windows))]
     let use_wgpu = false;
 
+    let name = |wgpu: bool| if wgpu { "Direct3D (wgpu)" } else { "OpenGL (glow)" };
     #[cfg_attr(not(windows), allow(unused_mut))]
     let mut opts = options();
     #[cfg(windows)]
     if use_wgpu {
         opts.renderer = eframe::Renderer::Wgpu;
     }
-    log::info!(target: "rustdo", "opening the window with {}", if use_wgpu { "Direct3D (wgpu)" } else { "OpenGL (glow)" });
+    log::info!(target: "rustdo", "opening the window with {}", name(use_wgpu));
     let first = eframe::run_native(app_name, opts, Box::new(|cc| Ok(create(cc))));
     let Err(err) = first else { return Ok(()) };
-    log::error!(target: "rustdo", "couldn't open the window: {err}");
+    log::error!(target: "rustdo", "couldn't open the window with {}: {err}", name(use_wgpu));
 
     #[cfg(windows)]
-    if !use_wgpu {
-        log::warn!(target: "rustdo", "trying again with Direct3D (wgpu)");
+    {
+        // An environment variable asked for this one: don't second-guess it.
+        if forced.is_some() {
+            return Err(err);
+        }
+        let other = !use_wgpu;
+        log::warn!(target: "rustdo", "trying again with {}", name(other));
         let mut opts = options();
-        opts.renderer = eframe::Renderer::Wgpu;
+        opts.renderer = if other { eframe::Renderer::Wgpu } else { eframe::Renderer::Glow };
         let second = eframe::run_native(app_name, opts, Box::new(|cc| Ok(create(cc))));
         match &second {
             Ok(()) => {
                 if let Some(f) = renderer_file() {
-                    let _ = std::fs::write(f, "wgpu");
+                    // Remember Direct3D; back on OpenGL, forget it (OpenGL is the default).
+                    let _ = if other { std::fs::write(f, "wgpu") } else { std::fs::remove_file(f) };
                 }
-                log::info!(target: "rustdo", "Direct3D worked; it will be used from now on");
+                log::info!(target: "rustdo", "{} worked; it will be used from now on", name(other));
             }
-            Err(e) => log::error!(target: "rustdo", "Direct3D didn't work either: {e}"),
+            Err(e) => log::error!(target: "rustdo", "{} didn't work either: {e}", name(other)),
         }
-        return second;
+        // Both failed: report the Direct3D error, which says the most (no adapter, etc.).
+        #[allow(clippy::needless_return)] // not the last line on other systems
+        return match second {
+            Err(e) if other => Err(e),
+            Err(_) => Err(err),
+            ok => ok,
+        };
     }
+    #[cfg(not(windows))]
     Err(err)
 }
