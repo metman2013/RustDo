@@ -79,6 +79,29 @@ Share and sync links open the app only if the app's signing certificate is liste
   - Tablet screenshots are optional; docs/store-screenshots has the wider Microsoft Store ones.
 - Short description (80 characters at most): "Tasks, lists and sticky notes. Free, no ads, no tracking."
 
+## Automatic uploads (CI)
+
+Each release's `play-submit` job (.github/workflows/build.yml, tools/play_upload.py) uploads
+`RustDo-<version>.aab` to the closed testing track ("alpha"; the repository variable
+`PLAY_TRACK` overrides it) with "What's new" from CHANGELOG.md (and changelog/de, es, fr for
+listing languages that exist), as a completed release. Google reviews it; testers then get
+the update from Play. Without the secret below the job only logs a notice.
+
+One-time setup:
+1. Google Cloud console (console.cloud.google.com), with the same Google account: create a
+   project (e.g. "RustDo Play"), enable the **Google Play Android Developer API**, then
+   IAM & Admin › Service accounts › Create (e.g. "rustdo-ci"; no roles needed there).
+   On the service account: Keys › Add key › JSON. A .json file downloads.
+2. Play Console › Users and permissions › Invite new users: the service account's email
+   (…@….iam.gserviceaccount.com). App permissions › RustDo: **Release to testing tracks**
+   (and View app information). Invite.
+3. GitHub › RustDo › Settings › Secrets and variables › Actions › New repository secret:
+   `PLAY_SERVICE_ACCOUNT_JSON`, with the whole contents of the .json file. Then delete the
+   file from your computer. Never paste it anywhere else.
+
+Moving to production later: set `PLAY_TRACK` to `production` (or keep testing first and
+promote releases in the Play Console).
+
 ## Closed testing (new personal developer accounts)
 
 Google requires at least **12 testers opted in for 14 days in a row** before you can apply

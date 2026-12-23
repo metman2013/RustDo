@@ -23,7 +23,7 @@ STORE_LIMIT = 1500
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def notes(version: str, changelog: str) -> str:
+def notes(version: str, changelog: str, limit: int = STORE_LIMIT) -> str:
     """The version's CHANGELOG section as plain Store text: headings, then "• " lines."""
     lines, on = [], False
     for line in changelog.splitlines():
@@ -39,13 +39,13 @@ def notes(version: str, changelog: str) -> str:
         elif line.startswith("- "):
             lines.append("• " + line[2:].strip())
     text = "\n".join(lines).strip()
-    if len(text) <= STORE_LIMIT:
+    if len(text) <= limit:
         return text
     # Too long: keep whole lines, and say there's more.
     more = "\n• …and more: see the release notes on GitHub."
     kept = []
     for line in text.split("\n"):
-        if len("\n".join(kept + [line])) + len(more) > STORE_LIMIT:
+        if len("\n".join(kept + [line])) + len(more) > limit:
             break
         kept.append(line)
     return "\n".join(kept).rstrip() + more

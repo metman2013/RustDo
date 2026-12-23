@@ -603,3 +603,43 @@ jobs:
           Write-Host 'Sending the submission for certification'
           msstore submission publish $id
           if ($LASTEXITCODE -ne 0) { throw 'msstore submission publish failed' }
+
+  # Sends the new version's App Bundle to Google Play's testing track (closed testing,
+  # "alpha", unless the repository variable PLAY_TRACK says otherwise), with "What's new"
+  # from the CHANGELOG. Google reviews it, then testers get the update from Play. Needs the
+  # repository secret PLAY_SERVICE_ACCOUNT_JSON (a service account's JSON key, invited in
+  # the Play Console with permission to release to testing tracks); without it this does
+  # nothing. A failure here doesn't affect the GitHub release; the .aab can then be
+  # uploaded by hand from the release.
+  play-submit:
+    if: needs.version.outputs.release == 'true'
+    needs: [version, android, release]
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    env:
+      PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+      PLAY_TRACK: ${{ vars.PLAY_TRACK || 'alpha' }}
+    steps:
+      - name: Check the Google Play settings
+        id: cfg
+        run: |
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::notice::Not uploading to Google Play: PLAY_SERVICE_ACCOUNT_JSON not set."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.cfg.outputs.ready == 'true'
+        uses: actions/checkout@v5
+      - if: steps.cfg.outputs.ready == 'true'
+        uses: actions/download-artifact@v7
+        with:
+          name: android
+          path: android-out
+      - name: Upload to Google Play
+        if: steps.cfg.outputs.ready == 'true'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          pip install --quiet google-api-python-client google-auth
+          python tools/play_upload.py "$VERSION" "android-out/RustDo-$VERSION.aab" "$PLAY_TRACK"
