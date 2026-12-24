@@ -472,7 +472,7 @@ def _next_occurrence(data: dict[str, Any], people: list[str] | None = None) -> t
         s.pop("done_by", None)
         s.pop("done_at", None)
         # Taking turns: each subtask given to someone moves on to the next person too.
-        if new.get("take_turns") and s.get("assignee"):
+        if new.get("take_turns") and s.get("assignee") and not s.get("keeps_person"):
             s["assignee"] = next_in_turn(people or [], s["assignee"]) or s["assignee"]
         steps.append(s)
     new["steps"] = steps

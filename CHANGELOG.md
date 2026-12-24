@@ -15,6 +15,10 @@ Each release needs its entry in all three (a test checks the current version).
 ### New
 - Chores: choose who does a chore straight from its menu (right-click, or long-press on a phone): 👤 Who, without opening its details.
 - Chores: give a chore to several people, like "Sam & Alex". It shows in each person's "Mine", and with Take turns everyone on it moves on to the next person each time.
+- Chores: subtasks show who's next when the chore takes turns ("👤 Alex 🔄 Sam"), and a subtask can stay with the same person: untick 🔄 Take turns in its 👤 Who menu.
+
+### Fixed
+- Shared lists: renaming a shared list on one phone while someone else turned on chores no longer turns chores back off (each change is kept).
 
 ## 0.7.5 - 2026-12-24
 

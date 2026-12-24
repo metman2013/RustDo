@@ -40,6 +40,15 @@ pub struct Share {
     /// Local time of the last successful sync.
     #[serde(default)]
     pub last_sync: Option<chrono::NaiveDateTime>,
+    /// The list's name and settings as last synced, so a change here and one from someone
+    /// else can be put together field by field (a rename here doesn't undo "chores" there).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list_base: Option<Value>,
+    /// The list (name, chores) changed here and this device has just caught up with the
+    /// hub: it goes up next round. Held back until then, as the hub keeps only the newest
+    /// copy of the whole list and it would replace someone else's change.
+    #[serde(skip)]
+    pub list_ready: bool,
 }
 
 /// What goes over the wire (the hub's `Item`).
@@ -169,7 +178,9 @@ fn outgoing_from(now: HashMap<Uuid, (&'static str, Value)>, share: &Share, now_m
     let mut sent = HashMap::new();
     for (id, (kind, data)) in &now {
         let fp = fingerprint(data);
-        if share.known.get(id) != Some(&fp) {
+        // Never synced yet (the first upload): nothing to catch up with first.
+        let hold = *id == share.list_id && !share.list_ready && share.known.contains_key(id);
+        if share.known.get(id) != Some(&fp) && !hold {
             let data = match &key {
                 None => data.clone(),
                 Some(key) => match e2e::seal(key, kind, &id.to_string(), data) {
@@ -214,12 +225,22 @@ pub fn apply(store: &mut Store, share: &mut Share, out: &Outgoing, resp: &SyncRe
             None => share.known.remove(id),
         };
     }
+    // Our list went up: the hub's copy (the base for merging) is ours now.
+    if matches!(out.sent.get(&share.list_id), Some(Some(_))) {
+        share.list_base = store.lists.iter().find(|l| l.id == share.list_id).map(list_data);
+        share.list_ready = false;
+    }
     let list_id = share.list_id;
     let mut applied = 0;
     for item in &resp.changes {
         let local = current_fingerprint(store, list_id, item.id);
-        // Edited (or deleted) here since we sent: keep the local version.
+        // Edited (or deleted) here since we sent: keep the local version. For the list itself,
+        // only what was changed here: the rest comes from the hub, and the merged list goes
+        // out next round.
         if local != share.known.get(&item.id).copied() {
+            if item.kind == "list" && item.id == list_id {
+                applied += merge_list(store, share, &item.data);
+            }
             continue;
         }
         match item.kind.as_str() {
@@ -233,6 +254,7 @@ pub fn apply(store: &mut Store, share: &mut Share, out: &Outgoing, resp: &SyncRe
                         applied += 1;
                     }
                     share.known.insert(list_id, fingerprint(&list_data(list)));
+                    share.list_base = Some(list_data(list));
                 }
             }
             "task" if item.deleted => {
@@ -262,8 +284,37 @@ pub fn apply(store: &mut Store, share: &mut Share, out: &Outgoing, resp: &SyncRe
     }
     if unreadable == 0 {
         share.rev = resp.rev;
+        // Caught up: a list change made here (merged with any from the hub) can go up.
+        share.list_ready = current_fingerprint(store, list_id, list_id) != share.known.get(&list_id).copied();
     }
     applied
+}
+
+/// The list changed here and on the hub: each of its fields from whichever side changed it
+/// since the last sync (this device's, when both did). Returns 1 if the list changed here.
+fn merge_list(store: &mut Store, share: &mut Share, remote: &Value) -> usize {
+    let Some(list) = store.lists.iter_mut().find(|l| l.id == share.list_id) else { return 0 };
+    let local = list_data(list);
+    let base = share.list_base.clone().unwrap_or_else(|| serde_json::json!({}));
+    let pick = |key: &str| -> Value {
+        if local.get(key) == base.get(key) {
+            remote.get(key).cloned().unwrap_or(Value::Null)
+        } else {
+            local.get(key).cloned().unwrap_or(Value::Null)
+        }
+    };
+    let name = pick("name").as_str().filter(|n| !n.trim().is_empty()).map(str::to_string).unwrap_or_else(|| list.name.clone());
+    let chores = pick("chores").as_bool().unwrap_or(false);
+    // What the hub has is now the base: what's left of ours goes out as a change.
+    share.list_base = Some(remote.clone());
+    share.known.insert(share.list_id, fingerprint(remote));
+    if list.name != name || list.chores != chores {
+        list.name = name;
+        list.chores = chores;
+        1
+    } else {
+        0
+    }
 }
 
 /// Adds a list someone shared, from the hub's first answer. `None` if it's already here.
@@ -288,6 +339,8 @@ pub fn join(store: &mut Store, hub: &str, code: &str, resp: &SyncResponse) -> Op
         rev: 0,
         known: HashMap::from([(list.id, fingerprint(&list_data(&list)))]),
         last_sync: None,
+        list_base: Some(list_data(&list)),
+        list_ready: false,
     };
     store.lists.push(list);
     let nothing_sent = Outgoing {
@@ -418,7 +471,7 @@ pub fn join_note(hub: &str, code: &str, resp: &SyncResponse, now: chrono::NaiveD
     if let Some(l) = list {
         known.insert(resp.list_id, fingerprint(&l.data));
     }
-    let share = Share { list_id: resp.list_id, hub: hub.to_string(), code: code.to_string(), rev: resp.rev, known, last_sync: None };
+    let share = Share { list_id: resp.list_id, hub: hub.to_string(), code: code.to_string(), rev: resp.rev, known, last_sync: None, list_base: None, list_ready: false };
     let note_id = note.id;
     Some((note, NoteShare { note: note_id, share }))
 }
@@ -658,11 +711,16 @@ mod tests {
     fn round(store: &mut Store, share: &mut Share, hub: &mut FakeHub, ms: i64) -> usize {
         let out = outgoing(store, share, ms);
         let resp = hub.sync(&out.request);
-        apply(store, share, &out, &resp)
+        let applied = apply(store, share, &out, &resp);
+        // As the app: a list change waiting to go up goes straight away.
+        if share.list_ready {
+            return applied + round(store, share, hub, ms + 1);
+        }
+        applied
     }
 
     fn share_for(list_id: Uuid) -> Share {
-        Share { list_id, hub: "http://hub:7979".into(), code: "AAAA-BBBB".into(), rev: 0, known: HashMap::new(), last_sync: None }
+        Share { list_id, hub: "http://hub:7979".into(), code: "AAAA-BBBB".into(), rev: 0, known: HashMap::new(), last_sync: None, list_base: None, list_ready: false }
     }
 
     /// Alice shares "Groceries"; Bob joins (an empty list with the same id).
@@ -703,6 +761,29 @@ mod tests {
         let first = hub.sync(&SyncRequest { code: "AAAA-BBBB".into(), since: 0, changes: Vec::new() });
         join(&mut carol, "http://hub:7979", "AAAA-BBBB", &first).unwrap();
         assert!(carol.is_chores(list));
+    }
+
+    #[test]
+    fn a_rename_and_chores_at_the_same_time_both_stay() {
+        let (mut alice, mut a_share, mut bob, mut b_share, mut hub, list) = setup();
+        round(&mut bob, &mut b_share, &mut hub, 1500);
+        // Alice makes it a chores list while Bob, offline, renames it.
+        alice.lists.iter_mut().find(|l| l.id == list).unwrap().chores = true;
+        bob.lists.iter_mut().find(|l| l.id == list).unwrap().name = "House jobs".into();
+        round(&mut alice, &mut a_share, &mut hub, 2000);
+        round(&mut bob, &mut b_share, &mut hub, 3000);
+        round(&mut bob, &mut b_share, &mut hub, 3500);
+        round(&mut alice, &mut a_share, &mut hub, 4000);
+        for s in [&alice, &bob] {
+            let l = s.lists.iter().find(|l| l.id == list).unwrap();
+            assert_eq!(l.name, "House jobs");
+            assert!(l.chores, "the rename didn't undo chores");
+        }
+        // Turning chores off still goes through.
+        bob.lists.iter_mut().find(|l| l.id == list).unwrap().chores = false;
+        round(&mut bob, &mut b_share, &mut hub, 5000);
+        round(&mut alice, &mut a_share, &mut hub, 6000);
+        assert!(!alice.is_chores(list));
     }
 
     #[test]

@@ -288,6 +288,9 @@ pub struct Step {
     /// Chores: when it was ticked off (for the week's count).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done_at: Option<NaiveDateTime>,
+    /// Chores: stays with the same person when the chore takes turns (it doesn't move on).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not", rename = "keeps_person")]
+    pub stays: bool,
     /// Fields from a newer RustDo, kept as they are.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
@@ -302,6 +305,7 @@ impl Step {
             assignee: None,
             done_by: None,
             done_at: None,
+            stays: false,
             extra: serde_json::Map::new(),
         }
     }
@@ -954,7 +958,7 @@ impl Store {
             s.done_by = None;
             s.done_at = None;
             // Taking turns: each subtask given to someone moves on to the next person too.
-            if turns && s.assignee.is_some() {
+            if turns && s.assignee.is_some() && !s.stays {
                 if let Some(p) = next_in_turn(&people, s.assignee.as_deref()) {
                     s.assignee = Some(p);
                 }
@@ -1440,6 +1444,17 @@ mod tests {
         let n = store.task(next).unwrap();
         let who: Vec<Option<&str>> = n.steps.iter().map(|s| s.assignee.as_deref()).collect();
         assert_eq!(who, [Some("Alex"), Some("Sam"), None], "each part changes hands");
+        // A part that stays with its person doesn't move on.
+        let bath = n.steps[0].id;
+        store.task_mut(next).unwrap().steps[0].stays = true;
+        let json = serde_json::to_value(&store.task(next).unwrap().steps[0]).unwrap();
+        assert_eq!(json["keeps_person"], true);
+        let after = store.set_done(next, true, now).unwrap();
+        let a = store.task(after).unwrap();
+        assert_eq!(a.steps[0].assignee.as_deref(), Some("Alex"), "stays with Alex");
+        assert!(a.steps[0].stays && a.steps[0].id != bath);
+        assert_eq!(a.steps[1].assignee.as_deref(), Some("Alex"), "Sam's turn moves on");
+        let n = store.task(next).unwrap();
         assert!(n.steps.iter().all(|s| !s.done && s.done_by.is_none() && s.done_at.is_none()));
         assert_eq!(n.assignee.as_deref(), Some("Sam"));
         // An ordinary subtask writes nothing new.

@@ -8,6 +8,10 @@ traduites. Les versions absentes ici s'affichent en anglais.
 ### Nouveautés
 - Tâches ménagères : choisissez qui fait une tâche directement depuis son menu (clic droit, ou appui long sur un téléphone) : 👤 Qui, sans ouvrir ses détails.
 - Tâches ménagères : confiez une tâche à plusieurs personnes, comme « Sam et Alex ». Elle apparaît dans « Les miennes » de chacun, et avec Chacun son tour, chacun passe à la personne suivante à chaque fois.
+- Tâches ménagères : les sous-tâches indiquent à qui c'est le tour ensuite quand la tâche se fait chacun son tour (« 👤 Alex 🔄 Sam »), et une sous-tâche peut rester avec la même personne : décochez 🔄 Chacun son tour dans son menu 👤 Qui.
+
+### Corrections
+- Listes partagées : renommer une liste partagée sur un téléphone pendant qu'une autre personne en fait une liste de tâches ménagères n'annule plus ce changement (les deux sont conservés).
 
 ## 0.7.5 - 2026-12-24
 

@@ -8,6 +8,10 @@ traducidas. Las versiones que falten aquí aparecen en inglés.
 ### Novedades
 - Tareas de casa: elige quién hace una tarea directamente desde su menú (clic derecho o mantener pulsado en el móvil): 👤 Quién, sin abrir sus detalles.
 - Tareas de casa: asigna una tarea a varias personas, como «Sam y Alex». Aparece en «Mías» de cada una y, con Turnarse, cada vez todos pasan a la siguiente persona.
+- Tareas de casa: las subtareas muestran a quién le toca después cuando la tarea se turna («👤 Alex 🔄 Sam»), y una subtarea puede quedarse con la misma persona: desmarca 🔄 Turnarse en su menú 👤 Quién.
+
+### Correcciones
+- Listas compartidas: cambiar el nombre de una lista compartida en un móvil mientras otra persona la convierte en lista de tareas de casa ya no lo deshace (se conservan ambos cambios).
 
 ## 0.7.5 - 2026-12-24
 

@@ -35,7 +35,7 @@ fn two_devices_share_a_list() {
         Done::Shared { result, .. } => result.expect("share"),
         _ => unreachable!(),
     };
-    alice.shares.push(sync::Share { list_id: list, hub: hub.clone(), code: code.clone(), rev: 0, known: Default::default(), last_sync: None });
+    alice.shares.push(sync::Share { list_id: list, hub: hub.clone(), code: code.clone(), rev: 0, known: Default::default(), last_sync: None, list_base: None, list_ready: false });
     round(&mut alice, &hub);
 
     let mut bob = Store::new();

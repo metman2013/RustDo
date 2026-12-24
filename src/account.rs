@@ -450,7 +450,7 @@ pub fn apply(
                         account.known.remove(&key("task", &t.id.to_string()));
                     }
                     account.known.remove(&key("list", &item.id));
-                    store.shares.push(Share { list_id: id, hub: hub.into(), code: code.into(), rev: 0, known: HashMap::new(), last_sync: None });
+                    store.shares.push(Share { list_id: id, hub: hub.into(), code: code.into(), rev: 0, known: HashMap::new(), last_sync: None, list_base: None, list_ready: false });
                     applied.joined += 1;
                 }
                 account.known.insert(k, local_fingerprint(store, notes.as_deref(), images.as_deref(), "share", &item.id).unwrap_or_default());
@@ -929,7 +929,7 @@ mod tests {
         let mut a = Device::new();
         let groceries = a.store.add_list("Groceries").unwrap();
         a.store.tasks.push(Task::new("Bananas", groceries, now()));
-        a.store.shares.push(Share { list_id: groceries, hub: "http://hub".into(), code: "K7QM-2XPD".into(), rev: 3, known: HashMap::new(), last_sync: None });
+        a.store.shares.push(Share { list_id: groceries, hub: "http://hub".into(), code: "K7QM-2XPD".into(), rev: 3, known: HashMap::new(), last_sync: None, list_base: None, list_ready: false });
         let out = outgoing(&a.store, Some(&a.notes), Some(&a.images), &a.account, 1);
         assert!(out.request.changes.iter().all(|i| i.kind != "task"), "a shared list's tasks never go into the account");
         assert!(out.request.changes.iter().any(|i| i.kind == "share" && i.data["code"] == "K7QM-2XPD"));

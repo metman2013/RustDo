@@ -8,6 +8,10 @@
 ### Neu
 - Haushalt: Wähle direkt im Menü einer Aufgabe (Rechtsklick oder auf dem Handy lange drücken), wer sie macht: 👤 Wer, ohne die Details zu öffnen.
 - Haushalt: Gib eine Aufgabe mehreren Personen, etwa „Sam und Alex“. Sie erscheint bei jeder Person unter „Meine“, und mit Abwechseln rückt jedes Mal jeder auf die nächste Person weiter.
+- Haushalt: Unteraufgaben zeigen, wer als Nächstes dran ist, wenn die Aufgabe abwechselt („👤 Alex 🔄 Sam“), und eine Unteraufgabe kann bei derselben Person bleiben: 🔄 Abwechseln in ihrem Menü 👤 Wer abwählen.
+
+### Behoben
+- Geteilte Listen: Wird eine geteilte Liste auf einem Handy umbenannt, während jemand anderes sie zur Haushaltsliste macht, wird das nicht mehr zurückgesetzt (beide Änderungen bleiben).
 
 ## 0.7.5 - 2026-12-24
 
