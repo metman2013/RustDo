@@ -27,7 +27,8 @@ public class TasksWidget extends AppWidgetProvider {
     }
 
     static void setView(Context c, int widgetId, String view) {
-        prefs(c).edit().putString("widget_" + widgetId, view).apply();
+        // commit, not apply: the widget is redrawn right after, possibly by another thread.
+        prefs(c).edit().putString("widget_" + widgetId, view).commit();
     }
 
     private static SharedPreferences prefs(Context c) {
@@ -48,6 +49,13 @@ public class TasksWidget extends AppWidgetProvider {
         return c.getString(R.string.app_name);
     }
 
+    /** Sets just the heading, from the same moment the rows were read (see the factory). */
+    static void updateTitle(Context c, int widgetId, String view, JSONObject store) {
+        RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.widget);
+        rv.setTextViewText(R.id.widget_title, title(c, view, store));
+        AppWidgetManager.getInstance(c).partiallyUpdateAppWidget(widgetId, rv);
+    }
+
     static void refreshAll(Context c) {
         AppWidgetManager m = AppWidgetManager.getInstance(c);
         int[] ids = m.getAppWidgetIds(new ComponentName(c, TasksWidget.class));
@@ -61,8 +69,12 @@ public class TasksWidget extends AppWidgetProvider {
         RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.widget);
         rv.setTextViewText(R.id.widget_title, title(c, view, TaskStore.load(c)));
 
-        Intent open = new Intent(c, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        PendingIntent openPi = PendingIntent.getActivity(c, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        // Opens RustDo on what this widget shows (rustdo://open/myday, /important or
+        // /list/<id>, read by the Rust app
+        // like a shared-list link). One PendingIntent per widget: each opens its own view.
+        Intent open = new Intent(Intent.ACTION_VIEW, Uri.parse("rustdo://open/" + view.replace(':', '/')), c, MainActivity.class)
+                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent openPi = PendingIntent.getActivity(c, widgetId, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         rv.setOnClickPendingIntent(R.id.widget_title, openPi);
         rv.setOnClickPendingIntent(R.id.widget_add, openPi);
 

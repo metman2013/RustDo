@@ -1,6 +1,6 @@
 [workspace.package]
 # The one place to bump the version for a release (desktop, web and Android).
-version = "0.7.4"
+version = "0.7.5"
 
 [package]
 name = "rustdo"
@@ -138,15 +138,23 @@ name = "rustdo"
 maintainer = "metman2013 <6624070+metman2013@users.noreply.github.com>"
 copyright = "2026 metman2013"
 license-file = ["LICENSE", "0"]
-extended-description = "A fast, local-first to-do app modeled on Microsoft To Do: My Day, Important, Planned, lists, steps, reminders, repeats, notes, backups and Microsoft To Do import. No account, no cloud, no telemetry."
+extended-description = "A fast, local-first to-do app with sticky notes, chores lists, reminders and repeats, optional end-to-end encrypted sharing and sync. No account, no ads, no tracking. Installing this package adds RustDo's package repository (rustdo.app/apt), so new versions arrive through the system's software updates."
 section = "utils"
 priority = "optional"
-depends = "$auto"
+# RustDo loads its graphics and windowing libraries at run time (OpenGL/EGL, X11 or
+# Wayland, xkbcommon), so cargo-deb's automatic list only finds the C library.
+depends = "$auto, libgl1, libegl1, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libxcursor1, libxrandr2, libxi6, libwayland-client0"
+# File dialogs (backups, imports) go through the desktop portal.
+recommends = "xdg-desktop-portal"
 assets = [
     ["target/release/rustdo", "usr/bin/", "755"],
     ["assets/rustdo.desktop", "usr/share/applications/", "644"],
     ["assets/rustdo.png", "usr/share/icons/hicolor/512x512/apps/", "644"],
     ["README.md", "usr/share/doc/rustdo/", "644"],
+    # RustDo's package repository and the key its index is signed with: after the first
+    # install, new versions come through apt (Update Manager, Software Updater).
+    ["assets/apt/rustdo.sources", "etc/apt/sources.list.d/", "644"],
+    ["assets/apt/rustdo-archive-keyring.gpg", "usr/share/keyrings/", "644"],
 ]
 
 # Fedora / openSUSE / RHEL package (cargo generate-rpm, in CI).

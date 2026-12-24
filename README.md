@@ -18,7 +18,7 @@ One codebase runs on three platforms:
 | Platform | How to get it | Where your tasks live |
 |---|---|---|
 | **Windows** | [Get it from the Microsoft Store](https://apps.microsoft.com/detail/9PK0DF0QBWWM) (recommended: no security warning, updates through the Store), or `RustDo-<version>-setup.exe` from [Releases](https://github.com/metman2013/RustDo/releases). It installs for your user only and doesn't need admin rights. A portable `.exe` is also attached. | `Documents\RustDo\tasks.json` |
-| **Linux** | From [Releases](https://github.com/metman2013/RustDo/releases): install `rustdo_<version>_amd64.deb` on Ubuntu/Debian/Mint or `rustdo-<version>-1.x86_64.rpm` on Fedora/openSUSE. Raspberry Pi and other ARM64 computers have the same downloads with `arm64`/`aarch64` in the name. On any distro: `RustDo-<version>-x86_64.AppImage` (`chmod +x` it, then run it), or unpack `RustDo-<version>-linux-x86_64.tar.gz` and run `sh install.sh` (just you) or `sudo sh install.sh` (everyone). Needs GTK 3, which desktop installs have. | `~/Documents/RustDo/tasks.json` |
+| **Linux** | From [Releases](https://github.com/metman2013/RustDo/releases): install `rustdo_<version>_amd64.deb` on Ubuntu/Debian/Mint (once: from then on it [updates through Update Manager](#linux-updates-through-update-manager)) or `rustdo-<version>-1.x86_64.rpm` on Fedora/openSUSE. Raspberry Pi and other ARM64 computers have the same downloads with `arm64`/`aarch64` in the name. On any distro: `RustDo-<version>-x86_64.AppImage` (`chmod +x` it, then run it), or unpack `RustDo-<version>-linux-x86_64.tar.gz` and run `sh install.sh` (just you) or `sudo sh install.sh` (everyone). Needs GTK 3, which desktop installs have. | `~/Documents/RustDo/tasks.json` |
 | **Android** | **Google Play (early access):** [become a tester](https://rustdo.app/play.html), updates through Play. Or `RustDo-<version>.apk` from [Releases](https://github.com/metman2013/RustDo/releases): allow "Install unknown apps" for your browser when Android asks; it updates itself from GitHub. | The app's private storage |
 | **Web (PWA)** | Open **https://rustdo.app**, then choose **Install app** (desktop Chrome/Edge) or **Add to Home screen** (phones). It works offline. | The browser's local storage for that site |
 
@@ -163,11 +163,34 @@ Full guide, including the Windows exe and using it away from home: [docs/hub.md]
     get the banner. Turn it off under **⚙ → Install updates automatically**. The portable exe
     never updates itself.
   - **Android (APK)** downloads the new version and asks Android to install it over the old one.
+- **Linux (.deb)** updates through the system: see below.
 - To turn the check off, or check right away, use the **⚙** menu. The check is an anonymous
   request to GitHub's public API. No task data is sent. The only other network traffic is
   to your own [RustDo Hub](#sync-and-family-sharing-rustdo-hub), and only if you share a list.
 - **Web** updates itself. Each published build gets a new service-worker cache, and open
   copies reload into the new version.
+
+### Linux updates through Update Manager
+
+Since 0.7.5 the `.deb` adds RustDo's package repository (`https://rustdo.app/apt`, signed),
+so new versions arrive with your other updates in Linux Mint's **Update Manager**, Ubuntu's
+**Software Updater**, or `sudo apt update && sudo apt upgrade` on Debian and Raspberry Pi OS
+(amd64 and arm64).
+
+Install it once from a terminal in the folder you downloaded it to:
+
+```bash
+sudo apt install ./rustdo_<version>_amd64.deb
+```
+
+(Double-clicking the file usually works too; if Mint's installer window just flashes and
+closes, use the command above, which also shows any error.)
+
+The package installs `/etc/apt/sources.list.d/rustdo.sources` and the repository's public
+key, `/usr/share/keyrings/rustdo-archive-keyring.gpg` (fingerprint
+`D791 EA74 BFDB FC38 1199 CFA4 81AB 5173 2EB1 003E`). Uninstalling RustDo removes both.
+The `.rpm`, AppImage and `.tar.gz` don't update themselves; download the new version from
+Releases.
 
 ## Features
 
@@ -295,6 +318,11 @@ check. Pushing a `v0.2.0` tag yourself also works.
 - **Web hosting:** the app is served from GitHub Pages at **https://rustdo.app**. The
   domain's DNS is at Cloudflare. See [docs/hosting.md](docs/hosting.md) for the exact
   settings.
+- **apt repository signing (Linux updates):** the repository on rustdo.app/apt is signed
+  with an OpenPGP key. Its public half is `assets/apt/rustdo-archive-keyring.gpg` (shipped in
+  the .deb); the private half is the repository secret `APT_SIGNING_KEY` (armored, no
+  passphrase). CI refuses to publish if the two don't match. Never replace the key casually:
+  every installed RustDo trusts only this one.
 - **Android signing:** Android only installs an update if it's signed with the same key as
   the installed app. Create a key once, and keep the file and password somewhere safe. If
   you lose them, users must uninstall before the next update.

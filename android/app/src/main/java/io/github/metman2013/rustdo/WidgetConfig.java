@@ -49,6 +49,10 @@ public class WidgetConfig extends Activity {
         list.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, labels));
         list.setOnItemClickListener((parent, v, position, id) -> {
             TasksWidget.setView(this, widgetId, views.get(position));
+            // This widget first (a new one may not be listed by the home screen yet), then all.
+            AppWidgetManager m = AppWidgetManager.getInstance(this);
+            TasksWidget.update(this, m, widgetId);
+            m.notifyAppWidgetViewDataChanged(new int[] {widgetId}, R.id.widget_list);
             TasksWidget.refreshAll(this);
             setResult(RESULT_OK, new Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId));
             finish();
