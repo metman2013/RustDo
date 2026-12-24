@@ -10,6 +10,14 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.7.7 - 2026-12-24
+
+### New
+- Chores: a subtask can have several people too: tick each one in its 👤 Who menu (it stays open while you pick). With Take turns, everyone on it moves on together.
+
+### Improved
+- Chores: ticking off someone else's chore or subtask gives them the credit ("Done by Kim" and Kim's count this week), not whoever's phone it was ticked on. A shared chore credits everyone on it; a chore for anyone still credits you.
+
 ## 0.7.6 - 2026-12-24
 
 ### New

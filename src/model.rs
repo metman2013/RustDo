@@ -279,12 +279,18 @@ pub struct Step {
     pub title: String,
     #[serde(default)]
     pub done: bool,
-    /// Chores: who does this part.
+    /// Chores: who does this part. With several people, the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assignee: Option<String>,
+    /// Chores: the others who do this part too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", rename = "also_assigned")]
+    pub also: Vec<String>,
     /// Chores: who ticked it off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done_by: Option<String>,
+    /// Chores: the others credited with it (a part several people share).
+    #[serde(default, skip_serializing_if = "Vec::is_empty", rename = "done_by_also")]
+    pub done_also: Vec<String>,
     /// Chores: when it was ticked off (for the week's count).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done_at: Option<NaiveDateTime>,
@@ -297,13 +303,32 @@ pub struct Step {
 }
 
 impl Step {
+    /// Chores: everyone on this part, each name once.
+    pub fn assignees(&self) -> Vec<&str> {
+        names_of(&self.assignee, &self.also)
+    }
+
+    pub fn is_for(&self, name: &str) -> bool {
+        self.assignees().iter().any(|a| a.eq_ignore_ascii_case(name.trim()))
+    }
+
+    pub fn set_assignees<S: AsRef<str>>(&mut self, names: &[S]) {
+        set_names(&mut self.assignee, &mut self.also, names);
+    }
+
+    pub fn toggle_assignee(&mut self, name: &str) {
+        toggle_name(&mut self.assignee, &mut self.also, name);
+    }
+
     pub fn new(title: impl Into<String>) -> Self {
         Self {
             id: Uuid::new_v4(),
             title: title.into(),
             done: false,
             assignee: None,
+            also: Vec::new(),
             done_by: None,
+            done_also: Vec::new(),
             done_at: None,
             stays: false,
             extra: serde_json::Map::new(),
@@ -311,13 +336,19 @@ impl Step {
     }
 
     /// Ticks it off or back on; on a chores list (`who` = your name, maybe empty) it notes
-    /// who did it and when.
+    /// who gets the credit (the people it's for, else you) and when.
     pub fn set_done(&mut self, done: bool, chores: Option<&str>, now: NaiveDateTime) {
         self.done = done;
         if let Some(me) = chores {
-            self.done_by = (done && !me.trim().is_empty()).then(|| me.trim().to_string());
+            let credit = if done { credit_for(&self.assignees(), me) } else { Vec::new() };
+            set_names(&mut self.done_by, &mut self.done_also, &credit);
             self.done_at = done.then_some(now);
         }
+    }
+
+    /// Chores: everyone credited with it.
+    pub fn done_by_all(&self) -> Vec<&str> {
+        names_of(&self.done_by, &self.done_also)
     }
 }
 
@@ -383,9 +414,12 @@ pub struct Task {
     /// as it is and show only `assignee`.
     #[serde(default, skip_serializing_if = "Vec::is_empty", rename = "also_assigned")]
     pub also: Vec<String>,
-    /// Chores: who ticked it off.
+    /// Chores: who ticked it off (gets the credit). With several people, the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done_by: Option<String>,
+    /// Chores: the others credited with it (a shared chore).
+    #[serde(default, skip_serializing_if = "Vec::is_empty", rename = "done_by_also")]
+    pub done_also: Vec<String>,
     /// Chores: once done, the next time goes to the next person.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub take_turns: bool,
@@ -433,6 +467,7 @@ impl Task {
             assignee: None,
             also: Vec::new(),
             done_by: None,
+            done_also: Vec::new(),
             take_turns: false,
             repeat_from_done: false,
             extra: serde_json::Map::new(),
@@ -441,14 +476,12 @@ impl Task {
 
     /// Chores: everyone it's for (first `assignee`, then `also`), each name once.
     pub fn assignees(&self) -> Vec<&str> {
-        let mut out: Vec<&str> = Vec::new();
-        for n in self.assignee.iter().chain(&self.also) {
-            let n = n.trim();
-            if !n.is_empty() && !out.iter().any(|o| o.eq_ignore_ascii_case(n)) {
-                out.push(n);
-            }
-        }
-        out
+        names_of(&self.assignee, &self.also)
+    }
+
+    /// Chores: everyone credited with doing it.
+    pub fn done_by_all(&self) -> Vec<&str> {
+        names_of(&self.done_by, &self.done_also)
     }
 
     /// Chores: is it (also) for this person?
@@ -458,27 +491,12 @@ impl Task {
 
     /// Chores: gives it to these people (none: anyone).
     pub fn set_assignees<S: AsRef<str>>(&mut self, names: &[S]) {
-        let mut out: Vec<String> = Vec::new();
-        for n in names {
-            let n = n.as_ref().trim();
-            if !n.is_empty() && !out.iter().any(|o| o.eq_ignore_ascii_case(n)) {
-                out.push(n.to_string());
-            }
-        }
-        let mut it = out.into_iter();
-        self.assignee = it.next();
-        self.also = it.collect();
+        set_names(&mut self.assignee, &mut self.also, names);
     }
 
     /// Chores: adds this person, or takes them off if they're already on it.
     pub fn toggle_assignee(&mut self, name: &str) {
-        let mut names: Vec<String> = self.assignees().into_iter().map(str::to_string).collect();
-        if let Some(i) = names.iter().position(|n| n.eq_ignore_ascii_case(name.trim())) {
-            names.remove(i);
-        } else {
-            names.push(name.trim().to_string());
-        }
-        self.set_assignees(&names);
+        toggle_name(&mut self.assignee, &mut self.also, name);
     }
 
     pub fn in_my_day(&self, today: NaiveDate) -> bool {
@@ -599,7 +617,8 @@ impl Default for Store {
 /// Whose turn is after `current` among `people` (in their order, starting over at the end).
 /// Nobody yet: the first person. `None` with fewer than two people.
 /// Taking turns with a shared chore: each person on it moves on to the next one (Alex and
-/// Sam, then Sam and Jo, ...). `None` when that would put someone on it twice.
+/// Sam, then Sam and Jo, ...). `None` when that would put someone on it twice, or when it
+/// would be the same people.
 pub fn next_group(people: &[String], current: &[String]) -> Option<Vec<String>> {
     let mut out: Vec<String> = Vec::new();
     for c in current {
@@ -609,7 +628,67 @@ pub fn next_group(people: &[String], current: &[String]) -> Option<Vec<String>> 
         }
         out.push(n);
     }
+    // The same people (only the order changed): nothing moves on.
+    if out.iter().all(|o| current.iter().any(|c| c.trim().eq_ignore_ascii_case(o))) {
+        return None;
+    }
     Some(out)
+}
+
+/// Taking turns: who's on it next time. One person: the next one; several: each moves on
+/// one place (`next_group`). `None` when it stays as it is (nobody on it, or no one to move to).
+pub fn next_people_for(people: &[String], current: &[&str]) -> Option<Vec<String>> {
+    match current {
+        [] => None,
+        [one] => next_in_turn(people, Some(one)).map(|p| vec![p]),
+        many => next_group(people, &many.iter().map(|s| s.to_string()).collect::<Vec<_>>()),
+    }
+}
+
+/// Who gets the credit for a chore ticked off on your device: the people it's for, or you
+/// when it's anyone's (nobody, if you haven't set your name).
+fn credit_for(assignees: &[&str], me: &str) -> Vec<String> {
+    if assignees.is_empty() {
+        let me = me.trim();
+        if me.is_empty() { Vec::new() } else { vec![me.to_string()] }
+    } else {
+        assignees.iter().map(|a| a.to_string()).collect()
+    }
+}
+
+/// `assignee` then `also`, trimmed, each name once (any case).
+fn names_of<'a>(first: &'a Option<String>, also: &'a [String]) -> Vec<&'a str> {
+    let mut out: Vec<&str> = Vec::new();
+    for n in first.iter().chain(also) {
+        let n = n.trim();
+        if !n.is_empty() && !out.iter().any(|o| o.eq_ignore_ascii_case(n)) {
+            out.push(n);
+        }
+    }
+    out
+}
+
+fn set_names<S: AsRef<str>>(first: &mut Option<String>, also: &mut Vec<String>, names: &[S]) {
+    let mut out: Vec<String> = Vec::new();
+    for n in names {
+        let n = n.as_ref().trim();
+        if !n.is_empty() && !out.iter().any(|o| o.eq_ignore_ascii_case(n)) {
+            out.push(n.to_string());
+        }
+    }
+    let mut it = out.into_iter();
+    *first = it.next();
+    *also = it.collect();
+}
+
+fn toggle_name(first: &mut Option<String>, also: &mut Vec<String>, name: &str) {
+    let mut names: Vec<String> = names_of(first, also).into_iter().map(str::to_string).collect();
+    if let Some(i) = names.iter().position(|n| n.eq_ignore_ascii_case(name.trim())) {
+        names.remove(i);
+    } else {
+        names.push(name.trim().to_string());
+    }
+    set_names(first, also, &names);
 }
 
 pub fn next_in_turn(people: &[String], current: Option<&str>) -> Option<String> {
@@ -688,10 +767,12 @@ impl Store {
             .flat_map(|t| {
                 [t.assignee.as_deref(), t.done_by.as_deref()]
                     .into_iter()
-                    .chain(t.also.iter().map(|a| Some(a.as_str())))
+                    .chain(t.also.iter().chain(&t.done_also).map(|a| Some(a.as_str())))
                     .collect::<Vec<_>>()
                     .into_iter()
-                    .chain(t.steps.iter().flat_map(|s| [s.assignee.as_deref(), s.done_by.as_deref()]))
+                    .chain(t.steps.iter().flat_map(|s| {
+                        [s.assignee.as_deref(), s.done_by.as_deref()].into_iter().chain(s.also.iter().chain(&s.done_also).map(|a| Some(a.as_str())))
+                    }))
             })
             .flatten()
             .chain((!me.is_empty()).then_some(me));
@@ -707,12 +788,12 @@ impl Store {
 
     /// When a chore was last done, and by whom: the newest completed task in the list with
     /// the same title (a repeating chore leaves one behind each time).
-    pub fn last_done(&self, task: &Task) -> Option<(NaiveDateTime, Option<&str>)> {
+    pub fn last_done(&self, task: &Task) -> Option<(NaiveDateTime, Vec<&str>)> {
         let title = task.title.trim();
         self.tasks
             .iter()
             .filter(|t| t.list_id == task.list_id && t.done && t.id != task.id && t.title.trim().eq_ignore_ascii_case(title))
-            .filter_map(|t| t.completed_at.map(|at| (at, t.done_by.as_deref())))
+            .filter_map(|t| t.completed_at.map(|at| (at, t.done_by_all())))
             .max_by_key(|(at, _)| *at)
     }
 
@@ -723,7 +804,7 @@ impl Store {
             .tasks
             .iter()
             .filter(|t| t.list_id == list && t.done && t.completed_at.is_some_and(|at| at >= since))
-            .map(|t| t.done_by.as_deref());
+            .flat_map(|t| t.done_by_all());
         // Subtasks count too (a chore split between people).
         let parts = self
             .tasks
@@ -731,9 +812,8 @@ impl Store {
             .filter(|t| t.list_id == list)
             .flat_map(|t| t.steps.iter())
             .filter(|s| s.done && s.done_at.is_some_and(|at| at >= since))
-            .map(|s| s.done_by.as_deref());
+            .flat_map(|s| s.done_by_all());
         for who in tasks.chain(parts) {
-            let Some(who) = who.map(str::trim).filter(|w| !w.is_empty()) else { continue };
             match counts.iter_mut().find(|(n, _)| n.eq_ignore_ascii_case(who)) {
                 Some((_, c)) => *c += 1,
                 None => counts.push((who.to_string(), 1)),
@@ -901,13 +981,12 @@ impl Store {
         let turns = done && chores && self.tasks[idx].take_turns;
         let people = if turns { self.people(self.tasks[idx].list_id) } else { Vec::new() };
         let next_people: Option<Vec<String>> = if turns {
-            let current: Vec<String> = self.tasks[idx].assignees().into_iter().map(str::to_string).collect();
-            if current.len() > 1 {
-                // A shared chore: everyone on it moves on one place.
-                next_group(&people, &current)
+            let current = self.tasks[idx].assignees();
+            if current.is_empty() {
+                // Anyone's: whoever's after you.
+                next_in_turn(&people, (!me.is_empty()).then_some(me.as_str())).map(|p| vec![p])
             } else {
-                let current = current.into_iter().next().or_else(|| (!me.is_empty()).then(|| me.clone()));
-                next_in_turn(&people, current.as_deref()).map(|p| vec![p])
+                next_people_for(&people, &current)
             }
         } else {
             None
@@ -919,7 +998,9 @@ impl Store {
         task.done = done;
         task.completed_at = done.then_some(now);
         if chores {
-            task.done_by = if done && !me.is_empty() { Some(me) } else { None };
+            // The credit goes to whoever it's for (ticked off for Kim on your phone: Kim's).
+            let credit = if done { credit_for(&task.assignees(), &me) } else { Vec::new() };
+            set_names(&mut task.done_by, &mut task.done_also, &credit);
         }
         if !done || task.recurrence == Recurrence::Never {
             return None;
@@ -941,6 +1022,7 @@ impl Store {
         next.my_day = None;
         next.reminder_fired = false;
         next.done_by = None;
+        next.done_also.clear();
         if let Some(p) = next_people {
             next.set_assignees(&p);
         }
@@ -956,11 +1038,12 @@ impl Store {
             s.id = Uuid::new_v4();
             s.done = false;
             s.done_by = None;
+            s.done_also.clear();
             s.done_at = None;
             // Taking turns: each subtask given to someone moves on to the next person too.
-            if turns && s.assignee.is_some() && !s.stays {
-                if let Some(p) = next_in_turn(&people, s.assignee.as_deref()) {
-                    s.assignee = Some(p);
+            if turns && !s.stays {
+                if let Some(p) = next_people_for(&people, &s.assignees()) {
+                    s.set_assignees(&p);
                 }
             }
         }
@@ -1385,6 +1468,34 @@ mod tests {
     }
 
     #[test]
+    fn ticking_off_someone_elses_chore_gives_them_the_credit() {
+        let (mut store, list, now) = chores_store(); // you're Alex
+        let id = store.add_task("Dishes", View::List(list), now).unwrap();
+        store.task_mut(id).unwrap().assignee = Some("Kim".into());
+        store.set_done(id, true, now);
+        assert_eq!(store.task(id).unwrap().done_by_all(), ["Kim"], "Kim's chore, ticked off on Alex's phone");
+        assert_eq!(store.tally(list, now), [("Kim".to_string(), 1)]);
+        // Shared: everyone on it. Anyone's: you.
+        let both = store.add_task("Garage", View::List(list), now).unwrap();
+        store.task_mut(both).unwrap().set_assignees(&["Kim", "Sam"]);
+        store.set_done(both, true, now);
+        let mine = store.add_task("Bins", View::List(list), now).unwrap();
+        store.set_done(mine, true, now);
+        assert_eq!(store.task(both).unwrap().done_by_all(), ["Kim", "Sam"]);
+        assert_eq!(store.task(mine).unwrap().done_by_all(), ["Alex"]);
+        assert_eq!(store.tally(list, now), [("Kim".to_string(), 2), ("Alex".to_string(), 1), ("Sam".to_string(), 1)]);
+        // Undone: no credit.
+        store.set_done(both, false, now);
+        assert!(store.task(both).unwrap().done_by_all().is_empty());
+        // Subtasks the same.
+        let t = store.task_mut(id).unwrap();
+        t.steps.push(Step { assignee: Some("Sam".into()), ..Step::new("Pots") });
+        let pots = t.steps[0].id;
+        store.set_step_done(id, pots, true, now);
+        assert_eq!(store.task(id).unwrap().steps[0].done_by_all(), ["Sam"]);
+    }
+
+    #[test]
     fn chores_take_turns_and_say_who_did_them() {
         let (mut store, list, now) = chores_store();
         let id = store.add_task("Bins out", View::List(list), now).unwrap();
@@ -1399,7 +1510,7 @@ mod tests {
         assert_eq!(store.people(list), ["Alex", "sam"]);
 
         let next = store.set_done(id, true, now).unwrap();
-        assert_eq!(store.task(id).unwrap().done_by.as_deref(), Some("Alex"), "ticked off on Alex's device");
+        assert_eq!(store.task(id).unwrap().done_by.as_deref(), Some("sam"), "sam's turn: the credit is sam's, wherever it was ticked off");
         let n = store.task(next).unwrap();
         assert_eq!(n.assignee.as_deref(), Some("Alex"), "after sam comes Alex");
         assert_eq!(n.done_by, None);
@@ -1410,8 +1521,8 @@ mod tests {
 
         // Last done, and this week's tally.
         let (when, who) = store.last_done(store.task(next2).unwrap()).unwrap();
-        assert_eq!((when, who), (now + Duration::days(7), Some("Alex")));
-        assert_eq!(store.tally(list, now), [("Alex".to_string(), 2)]);
+        assert_eq!((when, who), (now + Duration::days(7), vec!["Alex"]));
+        assert_eq!(store.tally(list, now), [("Alex".to_string(), 1), ("sam".to_string(), 1)]);
         assert!(store.tally(list, now + Duration::days(8)).is_empty());
 
         // Not a chores list: nobody is recorded and nothing rotates.
@@ -1444,6 +1555,17 @@ mod tests {
         let n = store.task(next).unwrap();
         let who: Vec<Option<&str>> = n.steps.iter().map(|s| s.assignee.as_deref()).collect();
         assert_eq!(who, [Some("Alex"), Some("Sam"), None], "each part changes hands");
+        // Several people on one part: everyone on it moves on together.
+        let mut st = Step::new("Windows");
+        st.set_assignees(&["Alex", "SAM", "alex"]);
+        assert_eq!(st.assignees(), ["Alex", "SAM"]);
+        let json = serde_json::to_value(&st).unwrap();
+        assert_eq!(json["also_assigned"], serde_json::json!(["SAM"]));
+        st.toggle_assignee("sam");
+        assert_eq!(st.assignees(), ["Alex"]);
+        let people: Vec<String> = ["Alex", "Jo", "Sam"].map(String::from).to_vec();
+        assert_eq!(next_people_for(&people, &["Alex", "Jo"]), Some(vec!["Jo".to_string(), "Sam".to_string()]));
+        assert_eq!(next_people_for(&people[..2], &["Alex", "Jo"]), None, "everyone's on it: no turns");
         // A part that stays with its person doesn't move on.
         let bath = n.steps[0].id;
         store.task_mut(next).unwrap().steps[0].stays = true;
