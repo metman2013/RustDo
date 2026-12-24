@@ -3,6 +3,14 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.7.7 - 2026-12-24
+
+### Nouveautés
+- Tâches ménagères : une sous-tâche peut aussi avoir plusieurs personnes : cochez chacune dans son menu 👤 Qui (il reste ouvert pendant que vous choisissez). Avec Chacun son tour, tout le monde passe ensemble au suivant.
+
+### Améliorations
+- Tâches ménagères : cocher la tâche ou la sous-tâche de quelqu'un d'autre la lui attribue (« Fait par Kim » et le compte de Kim cette semaine), et non au téléphone sur lequel elle a été cochée. Une tâche partagée compte pour chacun ; une tâche pour n'importe qui compte toujours pour vous.
+
 ## 0.7.6 - 2026-12-24
 
 ### Nouveautés

@@ -3,6 +3,14 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.7.7 - 2026-12-24
+
+### Neu
+- Haushalt: Auch eine Unteraufgabe kann mehrere Personen haben: Hake jede in ihrem Menü 👤 Wer an (es bleibt beim Auswählen offen). Mit Abwechseln rücken alle zusammen weiter.
+
+### Verbessert
+- Haushalt: Hakst du die Aufgabe oder Unteraufgabe einer anderen Person ab, wird sie ihr gutgeschrieben („Erledigt von Kim“ und Kims Zähler dieser Woche), nicht dem Handy, auf dem sie abgehakt wurde. Eine geteilte Aufgabe zählt für alle darauf; eine Aufgabe für jeden zählt weiter für dich.
+
 ## 0.7.6 - 2026-12-24
 
 ### Neu

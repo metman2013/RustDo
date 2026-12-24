@@ -3,6 +3,14 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.7.7 - 2026-12-24
+
+### Novedades
+- Tareas de casa: una subtarea también puede tener varias personas: marca cada una en su menú 👤 Quién (se queda abierto mientras eliges). Con Turnarse, todas pasan juntas a las siguientes.
+
+### Mejoras
+- Tareas de casa: al marcar como hecha la tarea o subtarea de otra persona, el mérito es suyo («Hecho por Kim» y el recuento de Kim esta semana), no del móvil donde se marcó. Una tarea compartida cuenta para todas las personas asignadas; una tarea para cualquiera sigue contando para ti.
+
 ## 0.7.6 - 2026-12-24
 
 ### Novedades

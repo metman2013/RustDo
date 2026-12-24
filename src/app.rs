@@ -104,6 +104,8 @@ enum Action {
     ToggleStep(Uuid, Uuid),
     /// Chores: give a subtask to someone, or to anyone (task, subtask, who).
     StepWho(Uuid, Uuid, Option<String>),
+    /// Chores: add or take off one person on a subtask.
+    StepWhoToggle(Uuid, Uuid, String),
     /// Chores: add or take off one person (from the task's menu).
     WhoToggle(Uuid, String),
     /// Chores: a subtask moves on with the chore's turns (true) or stays with its person.
@@ -4760,7 +4762,13 @@ impl TodoApp {
             }
             Action::StepWho(task, step, who) => {
                 if let Some(s) = self.store.task_mut(task).and_then(|t| t.steps.iter_mut().find(|s| s.id == step)) {
-                    s.assignee = who;
+                    s.set_assignees(&who.into_iter().collect::<Vec<_>>());
+                    self.dirty = true;
+                }
+            }
+            Action::StepWhoToggle(task, step, who) => {
+                if let Some(s) = self.store.task_mut(task).and_then(|t| t.steps.iter_mut().find(|s| s.id == step)) {
+                    s.toggle_assignee(&who);
                     self.dirty = true;
                 }
             }
@@ -5608,7 +5616,7 @@ impl TodoApp {
             let has_part = |t: &Task| {
                 chores_for
                     .as_deref()
-                    .is_some_and(|f| t.steps.iter().any(|s| !s.done && s.assignee.as_deref().is_some_and(|a| a.trim().eq_ignore_ascii_case(f))))
+                    .is_some_and(|f| t.steps.iter().any(|s| !s.done && s.is_for(f)))
             };
             let selected = self.selected;
             let sort = store.settings.sort;
@@ -5703,7 +5711,11 @@ impl TodoApp {
                 let mut done: Vec<&Task> = store
                     .tasks
                     .iter()
-                    .filter(|t| t.done && store.view_contains(view, t, today) && is_for(t.done_by.as_deref().or(t.assignee.as_deref())))
+                    .filter(|t| {
+                        let by = t.done_by_all();
+                        let who = if by.is_empty() { t.assignees() } else { by };
+                        t.done && store.view_contains(view, t, today) && (who.is_empty() || who.iter().any(|w| is_for(Some(w))))
+                    })
                     .collect();
 
                 if open.is_empty() && done.is_empty() {
@@ -5996,7 +6008,7 @@ impl TodoApp {
             Some(t) if self.store.is_chores(t.list_id) => (
                 true,
                 self.store.people(t.list_id),
-                self.store.last_done(t).map(|(at, who)| (at, who.map(str::to_string))),
+                self.store.last_done(t).map(|(at, who)| (at, (!who.is_empty()).then(|| names_text(&who)))),
             ),
             _ => (false, Vec::new(), None),
         };
@@ -6088,7 +6100,13 @@ impl TodoApp {
                             match a {
                                 Action::StepWho(_, step, who) => {
                                     if let Some(s) = task.steps.iter_mut().find(|s| s.id == step) {
-                                        s.assignee = who;
+                                        s.set_assignees(&who.into_iter().collect::<Vec<_>>());
+                                        changed = true;
+                                    }
+                                }
+                                Action::StepWhoToggle(_, step, who) => {
+                                    if let Some(s) = task.steps.iter_mut().find(|s| s.id == step) {
+                                        s.toggle_assignee(&who);
                                         changed = true;
                                     }
                                 }
@@ -6394,12 +6412,13 @@ impl TodoApp {
                                 });
                             }
                             let is_me = |n: &str| !my_name.is_empty() && n.eq_ignore_ascii_case(&my_name);
-                            match (&last_done, task.done.then_some(task.done_by.as_deref()).flatten()) {
-                                (_, Some(by)) => {
-                                    let by = if is_me(by) { tr("you") } else { by };
-                                    ui.label(RichText::new(trf("Done by {name}", &[("name", &by)])).weak());
+                            let done_by = task.done_by_all();
+                            match (&last_done, task.done && !done_by.is_empty()) {
+                                (_, true) => {
+                                    let by: Vec<&str> = done_by.iter().map(|b| if is_me(b) { tr("you") } else { b }).collect();
+                                    ui.label(RichText::new(trf("Done by {name}", &[("name", &names_text(&by))])).weak());
                                 }
-                                (Some((at, who)), None) => {
+                                (Some((at, who)), false) => {
                                     let when = ago(at.date(), today);
                                     let text = match who {
                                         Some(w) if is_me(w) => trf("Last done {when} by {name}", &[("when", &when), ("name", &tr("you"))]),
@@ -7621,8 +7640,10 @@ fn task_row(
         // You, as "you".
         let name_of = |n: &str| if !me.is_empty() && n.eq_ignore_ascii_case(me) { tr("you").to_string() } else { n.to_string() };
         if t.done {
-            if let Some(by) = t.done_by.as_deref() {
-                meta.push((trf("✔ {name}", &[("name", &name_of(by))]), weak));
+            let by: Vec<String> = t.done_by_all().into_iter().map(name_of).collect();
+            if !by.is_empty() {
+                let by: Vec<&str> = by.iter().map(String::as_str).collect();
+                meta.push((trf("✔ {name}", &[("name", &names_text(&by))]), weak));
             }
         } else {
             let who = t.assignees();
@@ -7635,9 +7656,12 @@ fn task_row(
             }
             if let Some((at, by)) = store.last_done(t) {
                 let when = ago(at.date(), today);
-                last_done = Some(match by {
-                    Some(by) => trf("Done {when} by {name}", &[("when", &when), ("name", &name_of(by))]),
-                    None => trf("Done {when}", &[("when", &when)]),
+                let by: Vec<String> = by.into_iter().map(name_of).collect();
+                last_done = Some(if by.is_empty() {
+                    trf("Done {when}", &[("when", &when)])
+                } else {
+                    let by: Vec<&str> = by.iter().map(String::as_str).collect();
+                    trf("Done {when} by {name}", &[("when", &when), ("name", &names_text(&by))])
                 });
             }
         }
@@ -8019,11 +8043,12 @@ fn who_menu(ui: &mut egui::Ui, t: &Task, people: &[String], me: &str, actions: &
 
 fn step_who_menu(ui: &mut egui::Ui, task: Uuid, step: &Step, turns: bool, people: &[String], me: &str, actions: &mut Vec<Action>) {
     // The chore takes turns: this part can move on with it, or stay with its person.
-    if turns && step.assignee.is_some() {
+    let who = step.assignees();
+    if turns && !who.is_empty() {
         let mut on = !step.stays;
-        let next = crate::model::next_in_turn(people, step.assignee.as_deref());
+        let next = crate::model::next_people_for(people, &who);
         let tip = match (&next, on) {
-            (Some(n), true) => trf("Next time: {name}", &[("name", n)]),
+            (Some(n), true) => trf("Next time: {name}", &[("name", &names_text(&n.iter().map(String::as_str).collect::<Vec<_>>()))]),
             _ => tr("Stays with the same person each time").to_string(),
         };
         if ui.checkbox(&mut on, tr("🔄  Take turns")).on_hover_text(tip).changed() {
@@ -8031,16 +8056,16 @@ fn step_who_menu(ui: &mut egui::Ui, task: Uuid, step: &Step, turns: bool, people
         }
         ui.separator();
     }
-    if ui.selectable_label(step.assignee.is_none(), tr("Anyone")).clicked() {
+    if ui.selectable_label(who.is_empty(), tr("Anyone")).clicked() {
         actions.push(Action::StepWho(task, step.id, None));
         ui.close_menu();
     }
+    // A tick for each person: several can share a part. The menu stays open while you pick.
     for p in people {
         let label = if !me.is_empty() && p.eq_ignore_ascii_case(me) { trf("{name} (you)", &[("name", p)]) } else { p.clone() };
-        let on = step.assignee.as_deref().is_some_and(|a| a.eq_ignore_ascii_case(p));
-        if ui.selectable_label(on, label).clicked() {
-            actions.push(Action::StepWho(task, step.id, Some(p.clone())));
-            ui.close_menu();
+        let on = step.is_for(p);
+        if ui.selectable_label(on, format!("{}  {label}", if on { "✔" } else { "    " })).clicked() {
+            actions.push(Action::StepWhoToggle(task, step.id, p.clone()));
         }
     }
     // A new name, typed here.
@@ -8050,9 +8075,10 @@ fn step_who_menu(ui: &mut egui::Ui, task: Uuid, step: &Step, turns: bool, people
         let r = ui.add(egui::TextEdit::singleline(&mut text).hint_text(tr("Someone else…")).desired_width(120.0));
         let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         if (enter || ui.add_enabled(!text.trim().is_empty(), egui::Button::new(tr("Add"))).clicked()) && !text.trim().is_empty() {
-            actions.push(Action::StepWho(task, step.id, Some(text.trim().to_string())));
+            if !step.is_for(&text) {
+                actions.push(Action::StepWhoToggle(task, step.id, text.trim().to_string()));
+            }
             text.clear();
-            ui.close_menu();
         }
     });
     ui.ctx().data_mut(|d| d.insert_temp(key, text));
@@ -8063,16 +8089,22 @@ fn step_who_menu(ui: &mut egui::Ui, task: Uuid, step: &Step, turns: bool, people
 fn step_who_label(step: &Step, me: &str, turns: Option<&[String]>, weak: Color32) -> Option<(String, Color32)> {
     let is_me = |n: &str| !me.is_empty() && n.eq_ignore_ascii_case(me);
     if step.done {
-        let by = step.done_by.as_deref()?;
-        Some((format!("✔ {}", if is_me(by) { tr("you") } else { by }), weak))
+        let by: Vec<&str> = step.done_by_all().into_iter().map(|b| if is_me(b) { tr("you") } else { b }).collect();
+        if by.is_empty() {
+            return None;
+        }
+        Some((format!("✔ {}", names_text(&by)), weak))
     } else {
-        let who = step.assignee.as_deref()?;
-        let next = turns.filter(|_| !step.stays).and_then(|people| crate::model::next_in_turn(people, Some(who)));
+        let who = step.assignees();
+        if who.is_empty() {
+            return None;
+        }
+        let next = turns.filter(|_| !step.stays).and_then(|people| crate::model::next_people_for(people, &who));
         let label = match next {
-            Some(n) => format!("👤 {who} 🔄 {n}"),
-            None => format!("👤 {who}"),
+            Some(n) => format!("👤 {} 🔄 {}", names_text(&who), names_text(&n.iter().map(String::as_str).collect::<Vec<_>>())),
+            None => format!("👤 {}", names_text(&who)),
         };
-        Some((label, if is_me(who) { accent() } else { weak }))
+        Some((label, if who.iter().any(|w| is_me(w)) { accent() } else { weak }))
     }
 }
 

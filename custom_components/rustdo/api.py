@@ -262,7 +262,8 @@ class RustDo:
         names: list[str] = []
         for d in datas:
             parts = [(s.get("assignee"), s.get("done_by")) for s in d.get("steps") or []]
-            also = [(a, None) for a in d.get("also_assigned") or []]
+            parts += [(a, None) for s in d.get("steps") or [] for a in [*(s.get("also_assigned") or []), *(s.get("done_by_also") or [])]]
+            also = [(a, None) for a in [*(d.get("also_assigned") or []), *(d.get("done_by_also") or [])]]
             for n in [x for pair in [(d.get("assignee"), d.get("done_by")), *also, *parts] for x in pair]:
                 n = (n or "").strip()
                 if n and not any(x.lower() == n.lower() for x in names):
@@ -419,6 +420,9 @@ def next_group(people: list[str], current: list[str]) -> list[str] | None:
         if n is None or any(o.lower() == n.lower() for o in out):
             return None
         out.append(n)
+    # The same people (only the order changed): nothing moves on.
+    if all(any(o.lower() == c.strip().lower() for c in current) for o in out):
+        return None
     return out
 
 
@@ -439,6 +443,7 @@ def _next_occurrence(data: dict[str, Any], people: list[str] | None = None) -> t
     new = dict(data)
     new.update(done=False, completed_at=None, created=naive_now())
     new.pop("done_by", None)
+    new.pop("done_by_also", None)
     if "my_day" in new:
         new["my_day"] = None
     if new.get("take_turns"):
@@ -470,10 +475,17 @@ def _next_occurrence(data: dict[str, Any], people: list[str] | None = None) -> t
     for s in new.get("steps") or []:
         s = dict(s, id=str(uuid.uuid4()), done=False)
         s.pop("done_by", None)
+        s.pop("done_by_also", None)
         s.pop("done_at", None)
         # Taking turns: each subtask given to someone moves on to the next person too.
-        if new.get("take_turns") and s.get("assignee") and not s.get("keeps_person"):
-            s["assignee"] = next_in_turn(people or [], s["assignee"]) or s["assignee"]
+        if new.get("take_turns") and not s.get("keeps_person"):
+            group = assignees(s)
+            if len(group) > 1:
+                moved = next_group(people or [], group)
+                if moved:
+                    s["assignee"], s["also_assigned"] = moved[0], moved[1:]
+            elif group:
+                s["assignee"] = next_in_turn(people or [], group[0]) or group[0]
         steps.append(s)
     new["steps"] = steps
     return str(uuid.uuid4()), new
