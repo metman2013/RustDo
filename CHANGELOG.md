@@ -10,6 +10,17 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.7.5 - 2026-12-24
+
+### New
+- Linux: RustDo now updates through Linux Mint's Update Manager and Ubuntu's Software Updater (and apt on Debian and Raspberry Pi OS). Install the .deb once (from now on it adds RustDo's package repository), and new versions arrive with your other updates.
+
+### Improved
+- Linux: the .deb lists the libraries RustDo needs, so apt installs anything missing.
+
+### Fixed
+- Android widget: after choosing a list, the widget's title shows that list's name (not "My Day"), and tapping it opens that list in RustDo.
+
 ## 0.7.4 - 2026-12-23
 
 ### Fixed

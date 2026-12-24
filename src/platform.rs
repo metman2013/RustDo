@@ -692,11 +692,24 @@ pub fn user_agent() -> String {
 pub enum Link {
     Join(String),
     Sync(String),
+    /// Android's home-screen widget: open this view (`rustdo://open/myday`, `/important`,
+    /// `/list/<id>`).
+    Open(crate::model::View),
 }
 
 /// What's in a RustDo link (`https://rustdo.app/join#CODE`, `/sync#KEY`, or the web app's
 /// own `#join=CODE` / `#sync=KEY`).
 pub fn parse_link(url: &str) -> Option<Link> {
+    if let Some(view) = url.strip_prefix("rustdo://open/") {
+        use crate::model::View;
+        let view = view.trim_end_matches('/');
+        return match view.split_once('/') {
+            _ if view == "myday" => Some(Link::Open(View::MyDay)),
+            _ if view == "important" => Some(Link::Open(View::Important)),
+            Some(("list", id)) => uuid::Uuid::parse_str(id).ok().map(|id| Link::Open(View::List(id))),
+            _ => None,
+        };
+    }
     let (before, code) = url.split_once('#')?;
     let code = code.trim();
     if let Some(c) = code.strip_prefix("join=") {
@@ -948,5 +961,16 @@ mod tests {
         assert_eq!(parse_link("#sync=ABCD"), Some(Link::Sync("ABCD".into())));
         assert_eq!(parse_link("https://rustdo.app/"), None);
         assert_eq!(parse_link("https://rustdo.app/privacy.html#top"), None);
+    }
+
+    #[test]
+    fn widget_links_open_their_view() {
+        use crate::model::View;
+        let id = uuid::Uuid::new_v4();
+        assert_eq!(parse_link("rustdo://open/myday"), Some(Link::Open(View::MyDay)));
+        assert_eq!(parse_link("rustdo://open/important"), Some(Link::Open(View::Important)));
+        assert_eq!(parse_link(&format!("rustdo://open/list/{id}")), Some(Link::Open(View::List(id))));
+        assert_eq!(parse_link("rustdo://open/list/not-an-id"), None);
+        assert_eq!(parse_link("rustdo://open/elsewhere"), None);
     }
 }

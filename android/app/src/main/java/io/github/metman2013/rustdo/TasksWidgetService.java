@@ -85,6 +85,9 @@ public class TasksWidgetService extends RemoteViewsService {
                 out.add(new Row(t.optString("id"), t.optString("title"), due == null ? null : dueText(due, today), due != null && due.compareTo(today) < 0));
             }
             rows = out;
+            // The heading always matches the rows: some home screens keep a stale title from
+            // when the widget was placed, before its list was chosen.
+            TasksWidget.updateTitle(c, widgetId, view, store);
         }
 
         /** "Today", "Tomorrow", or a short date. */

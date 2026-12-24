@@ -3,6 +3,17 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.7.5 - 2026-12-24
+
+### Novedades
+- Linux: RustDo ahora se actualiza con el Gestor de actualizaciones de Linux Mint y el Actualizador de software de Ubuntu (y con apt en Debian y Raspberry Pi OS). Instala el .deb una vez (desde ahora añade el repositorio de paquetes de RustDo) y las nuevas versiones llegan con tus demás actualizaciones.
+
+### Mejoras
+- Linux: el .deb indica las bibliotecas que RustDo necesita, así apt instala lo que falte.
+
+### Correcciones
+- Widget de Android: tras elegir una lista, el título del widget muestra su nombre (no «Mi día») y al tocarlo se abre esa lista en RustDo.
+
 ## 0.7.4 - 2026-12-23
 
 ### Correcciones

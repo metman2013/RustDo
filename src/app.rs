@@ -1902,6 +1902,21 @@ impl TodoApp {
                     self.show_settings = false;
                 }
             }
+            Some(platform::Link::Open(view)) => {
+                // From the widget: its list (if it still exists), task details closed.
+                let exists = match view {
+                    View::List(id) => self.store.lists.iter().any(|l| l.id == id),
+                    _ => true,
+                };
+                if exists {
+                    self.view = view;
+                    self.notes_page = false;
+                    self.search.clear();
+                    self.show_nav = false;
+                    self.show_settings = false;
+                    self.selected = None;
+                }
+            }
             None => {}
         }
     }

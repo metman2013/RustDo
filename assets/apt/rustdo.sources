@@ -1,0 +1,7 @@
+# RustDo's package repository: new RustDo versions arrive with the system's updates.
+# Added by the rustdo package; removing the package removes this file.
+Types: deb
+URIs: https://rustdo.app/apt
+Suites: stable
+Components: main
+Signed-By: /usr/share/keyrings/rustdo-archive-keyring.gpg
