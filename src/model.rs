@@ -372,9 +372,13 @@ pub struct Task {
     /// Place in "My order" (smaller first; 0 = not placed yet, shown first, newest first).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub position: i64,
-    /// Chores: who does it (a name as people typed it).
+    /// Chores: who does it (a name as people typed it). With several people, the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assignee: Option<String>,
+    /// Chores: the others who do it too (a shared chore). Older RustDo versions keep this
+    /// as it is and show only `assignee`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", rename = "also_assigned")]
+    pub also: Vec<String>,
     /// Chores: who ticked it off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done_by: Option<String>,
@@ -423,11 +427,54 @@ impl Task {
             repeat_every: 1,
             position: 0,
             assignee: None,
+            also: Vec::new(),
             done_by: None,
             take_turns: false,
             repeat_from_done: false,
             extra: serde_json::Map::new(),
         }
+    }
+
+    /// Chores: everyone it's for (first `assignee`, then `also`), each name once.
+    pub fn assignees(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        for n in self.assignee.iter().chain(&self.also) {
+            let n = n.trim();
+            if !n.is_empty() && !out.iter().any(|o| o.eq_ignore_ascii_case(n)) {
+                out.push(n);
+            }
+        }
+        out
+    }
+
+    /// Chores: is it (also) for this person?
+    pub fn is_for(&self, name: &str) -> bool {
+        self.assignees().iter().any(|a| a.eq_ignore_ascii_case(name.trim()))
+    }
+
+    /// Chores: gives it to these people (none: anyone).
+    pub fn set_assignees<S: AsRef<str>>(&mut self, names: &[S]) {
+        let mut out: Vec<String> = Vec::new();
+        for n in names {
+            let n = n.as_ref().trim();
+            if !n.is_empty() && !out.iter().any(|o| o.eq_ignore_ascii_case(n)) {
+                out.push(n.to_string());
+            }
+        }
+        let mut it = out.into_iter();
+        self.assignee = it.next();
+        self.also = it.collect();
+    }
+
+    /// Chores: adds this person, or takes them off if they're already on it.
+    pub fn toggle_assignee(&mut self, name: &str) {
+        let mut names: Vec<String> = self.assignees().into_iter().map(str::to_string).collect();
+        if let Some(i) = names.iter().position(|n| n.eq_ignore_ascii_case(name.trim())) {
+            names.remove(i);
+        } else {
+            names.push(name.trim().to_string());
+        }
+        self.set_assignees(&names);
     }
 
     pub fn in_my_day(&self, today: NaiveDate) -> bool {
@@ -547,6 +594,20 @@ impl Default for Store {
 
 /// Whose turn is after `current` among `people` (in their order, starting over at the end).
 /// Nobody yet: the first person. `None` with fewer than two people.
+/// Taking turns with a shared chore: each person on it moves on to the next one (Alex and
+/// Sam, then Sam and Jo, ...). `None` when that would put someone on it twice.
+pub fn next_group(people: &[String], current: &[String]) -> Option<Vec<String>> {
+    let mut out: Vec<String> = Vec::new();
+    for c in current {
+        let n = next_in_turn(people, Some(c))?;
+        if out.iter().any(|o| o.eq_ignore_ascii_case(&n)) {
+            return None;
+        }
+        out.push(n);
+    }
+    Some(out)
+}
+
 pub fn next_in_turn(people: &[String], current: Option<&str>) -> Option<String> {
     if people.len() < 2 {
         return None;
@@ -622,6 +683,9 @@ impl Store {
             .filter(|t| t.list_id == list)
             .flat_map(|t| {
                 [t.assignee.as_deref(), t.done_by.as_deref()]
+                    .into_iter()
+                    .chain(t.also.iter().map(|a| Some(a.as_str())))
+                    .collect::<Vec<_>>()
                     .into_iter()
                     .chain(t.steps.iter().flat_map(|s| [s.assignee.as_deref(), s.done_by.as_deref()]))
             })
@@ -832,9 +896,15 @@ impl Store {
         // Who's next when it takes turns (worked out before the task is borrowed).
         let turns = done && chores && self.tasks[idx].take_turns;
         let people = if turns { self.people(self.tasks[idx].list_id) } else { Vec::new() };
-        let next_person = if turns {
-            let current = self.tasks[idx].assignee.clone().or_else(|| (!me.is_empty()).then(|| me.clone()));
-            next_in_turn(&people, current.as_deref())
+        let next_people: Option<Vec<String>> = if turns {
+            let current: Vec<String> = self.tasks[idx].assignees().into_iter().map(str::to_string).collect();
+            if current.len() > 1 {
+                // A shared chore: everyone on it moves on one place.
+                next_group(&people, &current)
+            } else {
+                let current = current.into_iter().next().or_else(|| (!me.is_empty()).then(|| me.clone()));
+                next_in_turn(&people, current.as_deref()).map(|p| vec![p])
+            }
         } else {
             None
         };
@@ -867,8 +937,8 @@ impl Store {
         next.my_day = None;
         next.reminder_fired = false;
         next.done_by = None;
-        if next_person.is_some() {
-            next.assignee = next_person;
+        if let Some(p) = next_people {
+            next.set_assignees(&p);
         }
         if next.repeat_from_done {
             // Due again the chosen time after it was done (a reminder keeps its time of day).
@@ -1268,6 +1338,46 @@ mod tests {
         let list = store.add_list("Chores").unwrap();
         store.lists.iter_mut().find(|l| l.id == list).unwrap().chores = true;
         (store, list, at(d(2026, 12, 22), 9, 0))
+    }
+
+    #[test]
+    fn shared_chores_have_several_people_and_take_turns_together() {
+        let (mut store, list, now) = chores_store();
+        let mut t = Task::new("Dishes", list, now);
+        t.set_assignees(&["Alex", "sam", "Alex", " "]);
+        assert_eq!(t.assignees(), vec!["Alex", "sam"], "each name once, blanks dropped");
+        assert_eq!(t.assignee.as_deref(), Some("Alex"), "older versions still see the first person");
+        assert!(t.is_for("SAM") && !t.is_for("Jo"));
+        t.toggle_assignee("Jo");
+        t.toggle_assignee("Alex");
+        assert_eq!(t.assignees(), vec!["sam", "Jo"]);
+        // Saved and read back.
+        let json = serde_json::to_value(&t).unwrap();
+        assert_eq!(json["assignee"], "sam");
+        assert_eq!(json["also_assigned"], serde_json::json!(["Jo"]));
+        let back: Task = serde_json::from_value(json).unwrap();
+        assert_eq!(back.assignees(), vec!["sam", "Jo"]);
+        t.set_assignees::<&str>(&[]);
+        assert!(t.assignees().is_empty() && t.also.is_empty());
+
+        // Taking turns among Alex, Jo and Sam: Alex & Jo, then Jo & Sam, then Sam & Alex.
+        let id = store.add_task("Bins out", View::List(list), now).unwrap();
+        let t = store.task_mut(id).unwrap();
+        t.recurrence = Recurrence::Weekly;
+        t.take_turns = true;
+        t.set_assignees(&["Alex", "Jo"]);
+        let other = store.add_task("Sweep", View::List(list), now).unwrap();
+        store.task_mut(other).unwrap().assignee = Some("Sam".into());
+        let next = store.set_done(id, true, now).unwrap();
+        assert_eq!(store.task(next).unwrap().assignees(), vec!["Jo", "Sam"]);
+        let next2 = store.set_done(next, true, now).unwrap();
+        assert_eq!(store.task(next2).unwrap().assignees(), vec!["Sam", "Alex"]);
+        // Everyone on it: still everyone.
+        store.task_mut(next2).unwrap().set_assignees(&["Alex", "Jo", "Sam"]);
+        let next3 = store.set_done(next2, true, now).unwrap();
+        let mut all = store.task(next3).unwrap().assignees();
+        all.sort();
+        assert_eq!(all, vec!["Alex", "Jo", "Sam"]);
     }
 
     #[test]

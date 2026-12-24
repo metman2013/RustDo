@@ -104,6 +104,10 @@ enum Action {
     ToggleStep(Uuid, Uuid),
     /// Chores: give a subtask to someone, or to anyone (task, subtask, who).
     StepWho(Uuid, Uuid, Option<String>),
+    /// Chores: add or take off one person (from the task's menu).
+    WhoToggle(Uuid, String),
+    /// Chores: for anyone.
+    WhoAnyone(Uuid),
     /// Add a subtask from the list (task, title).
     AddStep(Uuid, String),
     /// Rename a subtask from the list (task, subtask, new title).
@@ -4735,6 +4739,18 @@ impl TodoApp {
                 let done = self.store.task(task).and_then(|t| t.steps.iter().find(|s| s.id == step)).is_some_and(|s| s.done);
                 self.dirty |= self.store.set_step_done(task, step, !done, now);
             }
+            Action::WhoToggle(task, who) => {
+                if let Some(t) = self.store.task_mut(task) {
+                    t.toggle_assignee(&who);
+                    self.dirty = true;
+                }
+            }
+            Action::WhoAnyone(task) => {
+                if let Some(t) = self.store.task_mut(task) {
+                    t.set_assignees::<&str>(&[]);
+                    self.dirty = true;
+                }
+            }
             Action::StepWho(task, step, who) => {
                 if let Some(s) = self.store.task_mut(task).and_then(|t| t.steps.iter_mut().find(|s| s.id == step)) {
                     s.assignee = who;
@@ -5570,6 +5586,11 @@ impl TodoApp {
                 (Some(_), None) => true,
                 (Some(f), Some(n)) => f.eq_ignore_ascii_case(n.trim()),
             };
+            // Anyone's, or one of the people it's for.
+            let is_for_task = |t: &Task| match &chores_for {
+                None => true,
+                Some(f) => t.assignees().is_empty() || t.is_for(f),
+            };
             // ...or a subtask of it that's theirs.
             let has_part = |t: &Task| {
                 chores_for
@@ -5664,7 +5685,7 @@ impl TodoApp {
                 let mut open: Vec<&Task> = store
                     .tasks
                     .iter()
-                    .filter(|t| !t.done && store.view_contains(view, t, today) && (is_for(t.assignee.as_deref()) || has_part(t)))
+                    .filter(|t| !t.done && store.view_contains(view, t, today) && (is_for_task(t) || has_part(t)))
                     .collect();
                 let mut done: Vec<&Task> = store
                     .tasks
@@ -6274,27 +6295,38 @@ impl TodoApp {
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new(tr("👤   Who")).strong());
                                 let anyone = tr("Anyone");
-                                let shown = task.assignee.clone().unwrap_or_else(|| anyone.to_string());
-                                let mut pick: Option<Option<String>> = None;
+                                let who = task.assignees();
+                                let shown = if who.is_empty() { anyone.to_string() } else { names_text(&who) };
+                                // Several people can share a chore: each pick adds or takes
+                                // off one, and the list stays open.
+                                let mut anyone_picked = false;
+                                let mut toggle: Option<String> = None;
                                 let mut someone_else = false;
-                                egui::ComboBox::from_id_salt("chore_who").selected_text(shown).show_ui(ui, |ui| {
-                                    if ui.selectable_label(task.assignee.is_none(), anyone).clicked() {
-                                        pick = Some(None);
-                                    }
-                                    for p in &people {
-                                        let me = p.eq_ignore_ascii_case(&my_name);
-                                        let label = if me { trf("{name} (you)", &[("name", p)]) } else { p.clone() };
-                                        let on = task.assignee.as_deref().is_some_and(|a| a.eq_ignore_ascii_case(p));
-                                        if ui.selectable_label(on, label).clicked() {
-                                            pick = Some(Some(p.clone()));
+                                egui::ComboBox::from_id_salt("chore_who")
+                                    .selected_text(shown)
+                                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                                    .show_ui(ui, |ui| {
+                                        if ui.selectable_label(who.is_empty(), anyone).clicked() {
+                                            anyone_picked = true;
                                         }
-                                    }
-                                    if ui.selectable_label(false, tr("Someone else…")).clicked() {
-                                        someone_else = true;
-                                    }
-                                });
-                                if let Some(p) = pick {
-                                    task.assignee = p;
+                                        for p in &people {
+                                            let me = p.eq_ignore_ascii_case(&my_name);
+                                            let label = if me { trf("{name} (you)", &[("name", p)]) } else { p.clone() };
+                                            let on = task.is_for(p);
+                                            if ui.selectable_label(on, format!("{}  {label}", if on { "✔" } else { "    " })).clicked() {
+                                                toggle = Some(p.clone());
+                                            }
+                                        }
+                                        if ui.selectable_label(false, tr("Someone else…")).clicked() {
+                                            someone_else = true;
+                                        }
+                                    });
+                                if anyone_picked {
+                                    task.set_assignees::<&str>(&[]);
+                                    changed = true;
+                                }
+                                if let Some(p) = toggle {
+                                    task.toggle_assignee(&p);
                                     changed = true;
                                 }
                                 let typing_id = Id::new(("chore_who_new", task.id));
@@ -6309,8 +6341,8 @@ impl TodoApp {
                                     let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
                                     if enter || ui.button(tr("Add")).clicked() {
                                         let name = text.trim();
-                                        if !name.is_empty() {
-                                            task.assignee = Some(name.to_string());
+                                        if !name.is_empty() && !task.is_for(name) {
+                                            task.toggle_assignee(name);
                                             changed = true;
                                         }
                                         ui.ctx().data_mut(|d| d.remove_temp::<String>(typing_id));
@@ -7570,10 +7602,11 @@ fn task_row(
                 meta.push((trf("✔ {name}", &[("name", &name_of(by))]), weak));
             }
         } else {
-            if let Some(who) = t.assignee.as_deref() {
-                let mine = !me.is_empty() && who.eq_ignore_ascii_case(me);
+            let who = t.assignees();
+            if !who.is_empty() {
+                let mine = !me.is_empty() && t.is_for(me);
                 let turns = if t.take_turns { "  🔄" } else { "" };
-                meta.push((format!("👤 {who}{turns}"), if mine { accent() } else { weak }));
+                meta.push((format!("👤 {}{turns}", names_text(&who)), if mine { accent() } else { weak }));
             } else if t.take_turns {
                 meta.push(("🔄".into(), weak));
             }
@@ -7810,6 +7843,11 @@ fn task_row(
             actions.push(Action::ToggleDone(t.id));
             ui.close_menu();
         }
+        // Chores: who does it, without opening the details. Ticking several people makes it a
+        // shared chore; the menu stays open while you pick.
+        if store.is_chores(t.list_id) && !t.done {
+            ui.menu_button(tr("👤  Who"), |ui| who_menu(ui, t, &store.people(t.list_id), store.settings.my_name.trim(), actions));
+        }
         if let Some(ids) = order {
             if let Some(i) = ids.iter().position(|x| *x == t.id) {
                 ui.separator();
@@ -7920,6 +7958,42 @@ fn hold_back_pointer_gone(events: &mut Vec<egui::Event>, held: &mut bool) -> boo
 
 /// A task's subtasks under its row in the list: tick them off, or add more.
 /// A chore subtask's 👤 Who menu: anyone, or one of the people in the list.
+/// "Alex", "Alex & Sam", "Alex, Sam & Jo".
+fn names_text(names: &[&str]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.to_string(),
+        [rest @ .., last] => trf("{names} & {last}", &[("names", &rest.join(", ")), ("last", last)]),
+    }
+}
+
+/// A chore's "👤 Who" menu (from its row): anyone, a tick for each person, or a new name.
+fn who_menu(ui: &mut egui::Ui, t: &Task, people: &[String], me: &str, actions: &mut Vec<Action>) {
+    if ui.selectable_label(t.assignees().is_empty(), tr("Anyone")).clicked() {
+        actions.push(Action::WhoAnyone(t.id));
+        ui.close_menu();
+    }
+    for p in people {
+        let on = t.is_for(p);
+        let name = if !me.is_empty() && p.eq_ignore_ascii_case(me) { trf("{name} (you)", &[("name", p)]) } else { p.clone() };
+        if ui.selectable_label(on, format!("{}  {name}", if on { "✔" } else { "    " })).clicked() {
+            actions.push(Action::WhoToggle(t.id, p.clone()));
+        }
+    }
+    ui.separator();
+    let id = Id::new(("who_menu_new", t.id));
+    let mut text = ui.ctx().data(|d| d.get_temp::<String>(id)).unwrap_or_default();
+    let r = ui.add(egui::TextEdit::singleline(&mut text).hint_text(tr("Someone else…")).desired_width(140.0));
+    if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && !text.trim().is_empty() {
+        if !t.is_for(&text) {
+            actions.push(Action::WhoToggle(t.id, text.trim().to_string()));
+        }
+        ui.ctx().data_mut(|d| d.remove_temp::<String>(id));
+    } else {
+        ui.ctx().data_mut(|d| d.insert_temp(id, text));
+    }
+}
+
 fn step_who_menu(ui: &mut egui::Ui, task: Uuid, step: &Step, people: &[String], me: &str, actions: &mut Vec<Action>) {
     if ui.selectable_label(step.assignee.is_none(), tr("Anyone")).clicked() {
         actions.push(Action::StepWho(task, step.id, None));

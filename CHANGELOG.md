@@ -10,6 +10,12 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.7.6 - 2026-12-24
+
+### New
+- Chores: choose who does a chore straight from its menu (right-click, or long-press on a phone): 👤 Who, without opening its details.
+- Chores: give a chore to several people, like "Sam & Alex". It shows in each person's "Mine", and with Take turns everyone on it moves on to the next person each time.
+
 ## 0.7.5 - 2026-12-24
 
 ### New

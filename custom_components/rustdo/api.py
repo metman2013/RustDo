@@ -262,7 +262,8 @@ class RustDo:
         names: list[str] = []
         for d in datas:
             parts = [(s.get("assignee"), s.get("done_by")) for s in d.get("steps") or []]
-            for n in [x for pair in [(d.get("assignee"), d.get("done_by")), *parts] for x in pair]:
+            also = [(a, None) for a in d.get("also_assigned") or []]
+            for n in [x for pair in [(d.get("assignee"), d.get("done_by")), *also, *parts] for x in pair]:
                 n = (n or "").strip()
                 if n and not any(x.lower() == n.lower() for x in names):
                     names.append(n)
@@ -400,6 +401,27 @@ def next_in_turn(people: list[str], current: str | None) -> str | None:
     return people[0]
 
 
+def assignees(data: dict[str, Any]) -> list[str]:
+    """RustDo's Task::assignees: `assignee`, then `also_assigned`, each name once."""
+    out: list[str] = []
+    for n in [data.get("assignee"), *(data.get("also_assigned") or [])]:
+        n = (n or "").strip()
+        if n and not any(o.lower() == n.lower() for o in out):
+            out.append(n)
+    return out
+
+
+def next_group(people: list[str], current: list[str]) -> list[str] | None:
+    """RustDo's model::next_group: each person on a shared chore moves on one place."""
+    out: list[str] = []
+    for c in current:
+        n = next_in_turn(people, c)
+        if n is None or any(o.lower() == n.lower() for o in out):
+            return None
+        out.append(n)
+    return out
+
+
 def _next_occurrence(data: dict[str, Any], people: list[str] | None = None) -> tuple[str, dict[str, Any]] | None:
     """Completing a repeating task makes its next one (as RustDo's Store::set_done)."""
     recurrence = data.get("recurrence") or "Never"
@@ -420,9 +442,16 @@ def _next_occurrence(data: dict[str, Any], people: list[str] | None = None) -> t
     if "my_day" in new:
         new["my_day"] = None
     if new.get("take_turns"):
-        nxt_person = next_in_turn(people or [], new.get("assignee"))
-        if nxt_person:
-            new["assignee"] = nxt_person
+        group = assignees(new)
+        if len(group) > 1:
+            # A shared chore: everyone on it moves on one place.
+            moved = next_group(people or [], group)
+            if moved:
+                new["assignee"], new["also_assigned"] = moved[0], moved[1:]
+        else:
+            nxt_person = next_in_turn(people or [], new.get("assignee"))
+            if nxt_person:
+                new["assignee"] = nxt_person
     if new.get("repeat_from_done"):
         # Due again the chosen time after it was done (a reminder keeps its time of day).
         new["due"] = nxt.isoformat()

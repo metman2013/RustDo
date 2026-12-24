@@ -3,6 +3,12 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.7.6 - 2026-12-24
+
+### Novedades
+- Tareas de casa: elige quién hace una tarea directamente desde su menú (clic derecho o mantener pulsado en el móvil): 👤 Quién, sin abrir sus detalles.
+- Tareas de casa: asigna una tarea a varias personas, como «Sam y Alex». Aparece en «Mías» de cada una y, con Turnarse, cada vez todos pasan a la siguiente persona.
+
 ## 0.7.5 - 2026-12-24
 
 ### Novedades

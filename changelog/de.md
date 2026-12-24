@@ -3,6 +3,12 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.7.6 - 2026-12-24
+
+### Neu
+- Haushalt: Wähle direkt im Menü einer Aufgabe (Rechtsklick oder auf dem Handy lange drücken), wer sie macht: 👤 Wer, ohne die Details zu öffnen.
+- Haushalt: Gib eine Aufgabe mehreren Personen, etwa „Sam und Alex“. Sie erscheint bei jeder Person unter „Meine“, und mit Abwechseln rückt jedes Mal jeder auf die nächste Person weiter.
+
 ## 0.7.5 - 2026-12-24
 
 ### Neu

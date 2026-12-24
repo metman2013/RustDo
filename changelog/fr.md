@@ -3,6 +3,12 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.7.6 - 2026-12-24
+
+### Nouveautés
+- Tâches ménagères : choisissez qui fait une tâche directement depuis son menu (clic droit, ou appui long sur un téléphone) : 👤 Qui, sans ouvrir ses détails.
+- Tâches ménagères : confiez une tâche à plusieurs personnes, comme « Sam et Alex ». Elle apparaît dans « Les miennes » de chacun, et avec Chacun son tour, chacun passe à la personne suivante à chaque fois.
+
 ## 0.7.5 - 2026-12-24
 
 ### Nouveautés

@@ -763,6 +763,7 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("{date} at {time}", "{date} à {time}"),
     ("{how} the list in the menu and choose Share list. With RustDo sharing, press Share: you get a code and a link to send to the people you're sharing with. They open the link, or choose Join a shared list in Settings, under Family sharing, and enter the code.", "{how} la liste dans le menu et choisissez Partager la liste. Avec le Partage RustDo, appuyez sur Partager : vous obtenez un code et un lien à envoyer aux personnes avec qui vous partagez. Elles ouvrent le lien, ou choisissent Rejoindre une liste partagée dans Paramètres, sous Partage familial, et saisissent le code."),
     ("{lists_without_tasks} list(s) in the file had no task data and were skipped.", "{lists_without_tasks} liste(s) du fichier sans données de tâches ont été ignorées."),
+    ("{names} & {last}", "{names} et {last}"),
     ("{name} (you)", "{name} (vous)"),
     ("{name}'s chores, and those for anyone", "Tâches de {name}, et celles pour tout le monde"),
     ("{name}: {lists} lists, {tasks} tasks ({open} open){notes}.", "{name} : {lists} listes, {tasks} tâches ({open} en cours){notes}."),
