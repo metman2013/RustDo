@@ -220,6 +220,8 @@ jobs:
             echo "::notice::No apt repository on rustdo.app: APT_SIGNING_KEY not set."
             exit 0
           fi
+          # apt-ftparchive isn't on GitHub's runners.
+          sudo apt-get install -y -qq apt-utils >/dev/null
           mkdir -p debs && cp linux/*.deb debs/
           tools/build-apt-repo.sh debs dist/apt
           # The key in the repository must be the one the .deb trusts.
