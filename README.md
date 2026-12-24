@@ -187,7 +187,8 @@ sudo apt install ./rustdo_<version>_amd64.deb
 closes, use the command above, which also shows any error.)
 
 The package installs `/etc/apt/sources.list.d/rustdo.sources` and the repository's public
-key, `/usr/share/keyrings/rustdo-archive-keyring.gpg`. Uninstalling RustDo removes both.
+key, `/usr/share/keyrings/rustdo-archive-keyring.gpg` (fingerprint
+`D791 EA74 BFDB FC38 1199 CFA4 81AB 5173 2EB1 003E`). Uninstalling RustDo removes both.
 The `.rpm`, AppImage and `.tar.gz` don't update themselves; download the new version from
 Releases.
 
