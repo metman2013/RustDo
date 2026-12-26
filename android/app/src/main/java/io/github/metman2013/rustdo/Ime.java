@@ -171,6 +171,24 @@ final class Ime {
             }
         }
 
+        /**
+         * Backspace as a key press. Keyboards such as Gboard send this while the key is held
+         * down (one press per repeat). On its own it would go past this text box to RustDo,
+         * which would then have to restart the keyboard to catch up, and that stops the
+         * repeat after one letter. Deleting here instead keeps it going like any other edit.
+         */
+        @Override
+        public boolean sendKeyEvent(KeyEvent event) {
+            int code = event.getKeyCode();
+            if (code == KeyEvent.KEYCODE_DEL || code == KeyEvent.KEYCODE_FORWARD_DEL) {
+                if (event.getAction() != KeyEvent.ACTION_DOWN) return true;
+                synchronized (field) {
+                    return done(deleteKey(field.text, code == KeyEvent.KEYCODE_FORWARD_DEL));
+                }
+            }
+            return super.sendKeyEvent(event);
+        }
+
         @Override
         public boolean performEditorAction(int action) {
             // Done / Go on a one-line field: Enter, which RustDo handles like the key.
@@ -178,6 +196,36 @@ final class Ime {
             sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER));
             return true;
         }
+    }
+
+    /**
+     * What Backspace (or Delete, `forward`) does to the text: removes the selection, or the
+     * character before (after) the cursor, a whole emoji or accented letter at a time.
+     */
+    static boolean deleteKey(android.text.Editable text, boolean forward) {
+        int a = Selection.getSelectionStart(text);
+        int b = Selection.getSelectionEnd(text);
+        int n = text.length();
+        if (a < 0 || b < 0) return false;
+        int lo = Math.max(0, Math.min(Math.min(a, b), n));
+        int hi = Math.max(0, Math.min(Math.max(a, b), n));
+        if (lo == hi) {
+            java.text.BreakIterator chars = java.text.BreakIterator.getCharacterInstance();
+            chars.setText(text.toString());
+            if (forward) {
+                if (hi >= n) return true;
+                int next = chars.following(hi);
+                hi = next == java.text.BreakIterator.DONE ? n : next;
+            } else {
+                if (lo <= 0) return true;
+                int prev = chars.preceding(lo);
+                lo = prev == java.text.BreakIterator.DONE ? 0 : prev;
+            }
+        }
+        BaseInputConnection.removeComposingSpans(text);
+        text.delete(lo, hi);
+        Selection.setSelection(text, lo);
+        return true;
     }
 
     private static Field field;

@@ -3,6 +3,11 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.7.8 - 2026-12-26
+
+### Behoben
+- Android: Wird die Rücktaste auf der Bildschirmtastatur gedrückt gehalten, löscht sie weiter, statt nach einem Buchstaben aufzuhören.
+
 ## 0.7.7 - 2026-12-24
 
 ### Neu

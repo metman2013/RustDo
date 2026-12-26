@@ -3,6 +3,11 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.7.8 - 2026-12-26
+
+### Correcciones
+- Android: mantener pulsada la tecla de borrar del teclado en pantalla sigue borrando, en lugar de detenerse tras una letra.
+
 ## 0.7.7 - 2026-12-24
 
 ### Novedades

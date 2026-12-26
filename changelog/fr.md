@@ -3,6 +3,11 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.7.8 - 2026-12-26
+
+### Corrections
+- Android : maintenir la touche Retour arrière du clavier à l'écran continue d'effacer, au lieu de s'arrêter après une lettre.
+
 ## 0.7.7 - 2026-12-24
 
 ### Nouveautés
