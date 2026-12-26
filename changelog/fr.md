@@ -3,6 +3,15 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.7.9 - 2026-12-26
+
+### Améliorations
+- L'aide est plus facile à trouver : un bouton ❓ en haut du panneau latéral, à côté des Paramètres.
+- Widget Android : boutons ‹ et › plus grands.
+
+### Corrections
+- Widget Android : le titre change avec la liste quand vous faites défiler avec ‹ et ›, y compris sur les écrans d'accueil qui gardaient l'ancien.
+
 ## 0.7.8 - 2026-12-26
 
 ### Nouveautés

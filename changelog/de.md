@@ -3,6 +3,15 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.7.9 - 2026-12-26
+
+### Verbessert
+- Die Hilfe ist leichter zu finden: ein ❓-Knopf oben in der Seitenleiste, neben den Einstellungen.
+- Android-Widget: größere ‹- und ›-Knöpfe.
+
+### Behoben
+- Android-Widget: Der Titel wechselt jetzt mit der Liste, wenn du mit ‹ und › blätterst, auch auf Startbildschirmen, die den alten behielten.
+
 ## 0.7.8 - 2026-12-26
 
 ### Neu

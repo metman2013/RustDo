@@ -10,6 +10,15 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.7.9 - 2026-12-26
+
+### Improved
+- Help is easier to find: a ❓ button at the top of the sidebar, next to Settings.
+- Android widget: bigger ‹ and › buttons.
+
+### Fixed
+- Android widget: the title now changes with the list when you flip with ‹ and › on home screens that kept the old one.
+
 ## 0.7.8 - 2026-12-26
 
 ### New
