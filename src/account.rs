@@ -174,6 +174,10 @@ fn settings_data(store: &Store) -> Value {
         }
     }
     out.insert("default_list".into(), serde_json::to_value(store.default_list).unwrap_or(Value::Null));
+    // The household, so this person's other devices join it too (leaving is per device).
+    if let Some(hh) = &store.household {
+        out.insert("household".into(), serde_json::json!({ "id": hh.share.list_id, "hub": hh.share.hub, "code": hh.share.code }));
+    }
     Value::Object(out)
 }
 
@@ -450,7 +454,7 @@ pub fn apply(
                         account.known.remove(&key("task", &t.id.to_string()));
                     }
                     account.known.remove(&key("list", &item.id));
-                    store.shares.push(Share { list_id: id, hub: hub.into(), code: code.into(), rev: 0, known: HashMap::new(), last_sync: None, list_base: None, list_ready: false });
+                    store.shares.push(Share { list_id: id, hub: hub.into(), code: code.into(), rev: 0, known: HashMap::new(), last_sync: None, list_base: None, list_ready: false, household: false });
                     applied.joined += 1;
                 }
                 account.known.insert(k, local_fingerprint(store, notes.as_deref(), images.as_deref(), "share", &item.id).unwrap_or_default());
@@ -557,6 +561,15 @@ fn apply_settings(store: &mut Store, data: &Value) -> bool {
     if let Some(id) = data.get("default_list").and_then(|v| serde_json::from_value::<Uuid>(v.clone()).ok()) {
         if store.lists.iter().any(|l| l.id == id) {
             store.default_list = id;
+        }
+    }
+    if store.household.is_none() {
+        let hh = data.get("household");
+        let id = hh.and_then(|h| h.get("id")).and_then(|v| serde_json::from_value::<Uuid>(v.clone()).ok());
+        let hub = hh.and_then(|h| h.get("hub")).and_then(Value::as_str);
+        let code = hh.and_then(|h| h.get("code")).and_then(Value::as_str);
+        if let (Some(id), Some(hub), Some(code)) = (id, hub, code) {
+            store.household = Some(crate::sync::Household::new(id, hub.into(), code.into()));
         }
     }
     settings_data(store) != before
@@ -929,7 +942,7 @@ mod tests {
         let mut a = Device::new();
         let groceries = a.store.add_list("Groceries").unwrap();
         a.store.tasks.push(Task::new("Bananas", groceries, now()));
-        a.store.shares.push(Share { list_id: groceries, hub: "http://hub".into(), code: "K7QM-2XPD".into(), rev: 3, known: HashMap::new(), last_sync: None, list_base: None, list_ready: false });
+        a.store.shares.push(Share { list_id: groceries, hub: "http://hub".into(), code: "K7QM-2XPD".into(), rev: 3, known: HashMap::new(), last_sync: None, list_base: None, list_ready: false, household: false });
         let out = outgoing(&a.store, Some(&a.notes), Some(&a.images), &a.account, 1);
         assert!(out.request.changes.iter().all(|i| i.kind != "task"), "a shared list's tasks never go into the account");
         assert!(out.request.changes.iter().any(|i| i.kind == "share" && i.data["code"] == "K7QM-2XPD"));

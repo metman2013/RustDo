@@ -119,9 +119,9 @@ pub struct AccountSyncResponse {
     pub changes: Vec<Item>,
 }
 
+/// What a shared list (or shared sticky note, or household: its lists' codes) holds.
+const SHARE_KINDS: [&str; 4] = ["list", "task", "note", "share"];
 /// What an account may hold.
-/// What a shared list (or shared sticky note) holds.
-const SHARE_KINDS: [&str; 3] = ["list", "task", "note"];
 const ACCOUNT_KINDS: [&str; 6] = ["list", "task", "note", "settings", "share", "image"];
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -511,6 +511,16 @@ mod tests {
         let other = sync(&mut hub, &code, r.rev, vec![]);
         assert!(other.changes[0].deleted);
         assert_eq!(other.changes[0].data, Value::Null);
+    }
+
+    #[test]
+    fn a_household_holds_its_lists_codes() {
+        let mut hub = Hub::memory();
+        let code = hub.share(ShareRequest { list_id: "H1".into(), id: None }).unwrap().code;
+        let entry = Item { kind: "share".into(), id: "L1".into(), modified: 5, deleted: false, data: json!({ "code": "sealed" }), rev: 0 };
+        let r = sync(&mut hub, &code, 0, vec![entry]);
+        assert_eq!(r.changes.len(), 1);
+        assert_eq!(r.changes[0].kind, "share");
     }
 
     #[test]

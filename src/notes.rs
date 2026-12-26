@@ -946,7 +946,7 @@ mod tests {
         // pinned shared note stays pinned.
         let share = |note| crate::sync::NoteShare {
             note,
-            share: crate::sync::Share { list_id: uuid::Uuid::new_v4(), hub: String::new(), code: String::new(), rev: 0, known: Default::default(), last_sync: None, list_base: None, list_ready: false },
+            share: crate::sync::Share { list_id: uuid::Uuid::new_v4(), hub: String::new(), code: String::new(), rev: 0, known: Default::default(), last_sync: None, list_base: None, list_ready: false, household: false },
         };
         n.shares = vec![share(a), share(b)];
         assert_eq!(

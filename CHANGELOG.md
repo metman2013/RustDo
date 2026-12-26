@@ -10,6 +10,17 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.7.8 - 2026-12-26
+
+### New
+- Household: share several lists with the people you live with, and new lists (say, Shopping) show up for them by themselves. Start one in Settings, under Family sharing, and send them the code.
+- Help: short guides to everything in RustDo (getting started, chores, repeats, sharing, widgets, backups and more), with a search box. Open Help at the bottom of the sidebar, in Settings, or press F1.
+- Repeat: a weekly task or chore can repeat on chosen days, like laundry every Monday and Thursday. Choose Weekly, then tap the days under "On these days" (with "Every 2 weeks" too, if you like).
+- Android widget: ‹ and › next to its title flip through My Day, Important and your lists, right on the home screen.
+
+### Fixed
+- Android: holding down Backspace on the on-screen keyboard keeps deleting, instead of stopping after one letter.
+
 ## 0.7.7 - 2026-12-24
 
 ### New

@@ -49,6 +49,9 @@ pub struct Share {
     /// copy of the whole list and it would replace someone else's change.
     #[serde(skip)]
     pub list_ready: bool,
+    /// Shared with the household: everyone in it gets this list (see [`Household`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub household: bool,
 }
 
 /// What goes over the wire (the hub's `Item`).
@@ -173,6 +176,11 @@ pub fn outgoing(store: &Store, share: &Share, now_ms: i64) -> Outgoing {
 
 /// What changed in a share's content (`now`: id → (kind, data)) since its last sync.
 fn outgoing_from(now: HashMap<Uuid, (&'static str, Value)>, share: &Share, now_ms: i64) -> Outgoing {
+    outgoing_gone_as(now, share, now_ms, "task")
+}
+
+/// As [`outgoing_from`], with what disappeared sent as `gone` items.
+fn outgoing_gone_as(now: HashMap<Uuid, (&'static str, Value)>, share: &Share, now_ms: i64, gone: &str) -> Outgoing {
     let key = e2e::Secret::parse(&share.code).map(|s| s.key());
     let mut changes = Vec::new();
     let mut sent = HashMap::new();
@@ -201,7 +209,7 @@ fn outgoing_from(now: HashMap<Uuid, (&'static str, Value)>, share: &Share, now_m
         if *id == share.list_id {
             continue;
         }
-        changes.push(Item { kind: "task".into(), id: *id, modified: now_ms, deleted: true, data: Value::Null, rev: 0 });
+        changes.push(Item { kind: gone.into(), id: *id, modified: now_ms, deleted: true, data: Value::Null, rev: 0 });
         sent.insert(*id, None);
     }
     Outgoing {
@@ -341,6 +349,7 @@ pub fn join(store: &mut Store, hub: &str, code: &str, resp: &SyncResponse) -> Op
         last_sync: None,
         list_base: Some(list_data(&list)),
         list_ready: false,
+        household: false,
     };
     store.lists.push(list);
     let nothing_sent = Outgoing {
@@ -471,7 +480,7 @@ pub fn join_note(hub: &str, code: &str, resp: &SyncResponse, now: chrono::NaiveD
     if let Some(l) = list {
         known.insert(resp.list_id, fingerprint(&l.data));
     }
-    let share = Share { list_id: resp.list_id, hub: hub.to_string(), code: code.to_string(), rev: resp.rev, known, last_sync: None, list_base: None, list_ready: false };
+    let share = Share { list_id: resp.list_id, hub: hub.to_string(), code: code.to_string(), rev: resp.rev, known, last_sync: None, list_base: None, list_ready: false, household: false };
     let note_id = note.id;
     Some((note, NoteShare { note: note_id, share }))
 }
@@ -528,6 +537,131 @@ pub fn normalize_code(input: &str) -> Option<String> {
     }
     let c: String = input.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_uppercase()).collect();
     (c.len() == 8).then(|| format!("{}-{}", &c[..4], &c[4..]))
+}
+
+// ------------------------------------------------------------------------ household
+//
+// A household (0.7.8) is a group of people who share lists: say, a couple. It has a code of
+// its own, held on the hub like a shared list, with a `list` item marking it as a household
+// and a `share` item for each list shared with it (the list's own code, sealed like
+// everything else). Everyone's device joins each of those lists, so a list shared with the
+// household (new lists are, unless turned off) shows up for everyone in it. Taking a list
+// out of the household stops it syncing for everyone (each keeps their copy).
+
+/// This device's household.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Household {
+    /// The household's place on the hub (its `list_id` is the household's id).
+    pub share: Share,
+    /// New lists are shared with the household straight away.
+    #[serde(default = "yes")]
+    pub auto: bool,
+    /// Lists that stopped syncing on this device only: not joined again from the household.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left: Vec<Uuid>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Household {
+    pub fn new(id: Uuid, hub: String, code: String) -> Self {
+        let share = Share {
+            list_id: id,
+            hub,
+            code,
+            rev: 0,
+            known: HashMap::new(),
+            last_sync: None,
+            list_base: None,
+            list_ready: false,
+            household: false,
+        };
+        Self { share, auto: true, left: Vec::new() }
+    }
+}
+
+/// What marks a code as a household's.
+fn household_mark() -> Value {
+    serde_json::json!({ "name": "Household", "household": true })
+}
+
+/// What a list shared with the household looks like there.
+fn household_entry(share: &Share) -> Value {
+    serde_json::json!({ "hub": share.hub, "code": share.code })
+}
+
+fn household_current(store: &Store, hh: &Household) -> HashMap<Uuid, (&'static str, Value)> {
+    let mut out = HashMap::from([(hh.share.list_id, ("list", household_mark()))]);
+    for s in store.shares.iter().filter(|s| s.household) {
+        out.insert(s.list_id, ("share", household_entry(s)));
+    }
+    out
+}
+
+/// What this device changed in its household (lists shared with it or taken out).
+pub fn household_outgoing(store: &Store, now_ms: i64) -> Option<Outgoing> {
+    let hh = store.household.as_ref()?;
+    Some(outgoing_gone_as(household_current(store, hh), &hh.share, now_ms, "share"))
+}
+
+/// Whether a code's first answer is a household's.
+pub fn is_household(code: &str, resp: &SyncResponse) -> bool {
+    let (first, _) = opened(code, resp);
+    first.changes.iter().any(|i| i.kind == "list" && i.data.get("household").and_then(Value::as_bool) == Some(true))
+}
+
+/// Applies the household's answer: lists shared with it are marked as household lists here,
+/// and lists taken out stop syncing. Returns the lists to join (hub, code): they're joined
+/// like any shared list, and until they are the household catches up from the same point,
+/// so they come again.
+pub fn household_apply(store: &mut Store, out: &Outgoing, resp: &SyncResponse) -> Vec<(String, String)> {
+    let Some(mut hh) = store.household.take() else { return Vec::new() };
+    let (resp, unreadable) = opened(&hh.share.code, resp);
+    for (id, fp) in &out.sent {
+        match fp {
+            Some(fp) => hh.share.known.insert(*id, *fp),
+            None => hh.share.known.remove(id),
+        };
+    }
+    let local = |store: &Store, id: Uuid| store.shares.iter().find(|s| s.list_id == id && s.household).map(|s| fingerprint(&household_entry(s)));
+    let mut to_join = Vec::new();
+    for item in resp.changes.iter().filter(|i| i.kind == "share" && i.id != hh.share.list_id) {
+        let id = item.id;
+        // Changed here since: ours goes up next round.
+        if local(store, id) != hh.share.known.get(&id).copied() {
+            continue;
+        }
+        if item.deleted {
+            // Taken out of the household: it stops syncing here, and stays as a normal list.
+            store.shares.retain(|s| s.list_id != id);
+            hh.share.known.remove(&id);
+            continue;
+        }
+        let (Some(hub), Some(code)) = (item.data.get("hub").and_then(Value::as_str), item.data.get("code").and_then(Value::as_str)) else {
+            continue;
+        };
+        if hh.left.contains(&id) {
+            continue;
+        }
+        match store.shares.iter_mut().find(|s| s.list_id == id) {
+            Some(share) => {
+                share.household = true;
+                // A new code (made on another device): sync under that one from now on.
+                if share.code != code {
+                    *share = Share { hub: hub.into(), code: code.into(), rev: 0, known: HashMap::new(), last_sync: None, list_base: None, ..share.clone() };
+                }
+                hh.share.known.insert(id, fingerprint(&household_entry(share)));
+            }
+            None => to_join.push((hub.to_string(), code.to_string())),
+        }
+    }
+    if unreadable == 0 && to_join.is_empty() {
+        hh.share.rev = resp.rev;
+    }
+    store.household = Some(hh);
+    to_join
 }
 
 // ------------------------------------------------------------------- networking
@@ -720,7 +854,7 @@ mod tests {
     }
 
     fn share_for(list_id: Uuid) -> Share {
-        Share { list_id, hub: "http://hub:7979".into(), code: "AAAA-BBBB".into(), rev: 0, known: HashMap::new(), last_sync: None, list_base: None, list_ready: false }
+        Share { list_id, hub: "http://hub:7979".into(), code: "AAAA-BBBB".into(), rev: 0, known: HashMap::new(), last_sync: None, list_base: None, list_ready: false, household: false }
     }
 
     /// Alice shares "Groceries"; Bob joins (an empty list with the same id).
@@ -784,6 +918,80 @@ mod tests {
         round(&mut bob, &mut b_share, &mut hub, 5000);
         round(&mut alice, &mut a_share, &mut hub, 6000);
         assert!(!alice.is_chores(list));
+    }
+
+    /// One round of a store's household with its hub; the lists it asks to join are joined
+    /// through `lists`.
+    fn household_round(store: &mut Store, hub: &mut FakeHub, lists: &mut FakeHub, ms: i64) -> usize {
+        let out = household_outgoing(store, ms).unwrap();
+        let resp = hub.sync(&out.request);
+        let joins = household_apply(store, &out, &resp);
+        let n = joins.len();
+        for (hub_url, code) in joins {
+            let first = lists.sync(&SyncRequest { code: code.clone(), since: 0, changes: Vec::new() });
+            let mut share = join(store, &hub_url, &code, &first).unwrap();
+            share.household = true;
+            store.shares.push(share);
+        }
+        n
+    }
+
+    #[test]
+    fn lists_shared_with_the_household_show_up_for_everyone_in_it() {
+        let house = Uuid::new_v4();
+        let mut hub = FakeHub { list_id: Some(house), ..Default::default() };
+        let mut alice = Store::new();
+        let list = alice.add_list("Shopping").unwrap();
+        alice.lists.iter_mut().find(|l| l.id == list).unwrap().chores = true;
+        alice.add_task("Milk", crate::model::View::List(list), now());
+        let mut a_share = Share { household: true, ..share_for(list) };
+        let mut lists = FakeHub { list_id: Some(list), ..Default::default() };
+        round(&mut alice, &mut a_share, &mut lists, 1000);
+        alice.shares.push(a_share);
+        alice.household = Some(Household::new(house, "http://hub".into(), "HOUS-E123".into()));
+        household_round(&mut alice, &mut hub, &mut lists, 1100);
+        assert_eq!(hub.items.get(&list).map(|i| i.kind.as_str()), Some("share"));
+
+        // Bob joins the household: he gets the list (a chores list, with its tasks).
+        let mut bob = Store::new();
+        bob.household = Some(Household::new(house, "http://hub".into(), "HOUS-E123".into()));
+        assert_eq!(household_round(&mut bob, &mut hub, &mut lists, 2000), 1);
+        assert!(bob.is_chores(list));
+        assert_eq!(bob.lists.iter().find(|l| l.id == list).unwrap().name, "Shopping");
+        assert!(bob.tasks.iter().any(|t| t.title == "Milk"));
+        // Caught up: nothing more to join, nothing to send.
+        assert_eq!(household_round(&mut bob, &mut hub, &mut lists, 2100), 0);
+        assert!(household_outgoing(&bob, 2200).unwrap().request.changes.is_empty());
+        assert!(bob.shares.iter().all(|s| s.household));
+
+        // Alice takes it out of the household: it stops syncing for Bob, who keeps his copy.
+        alice.shares.retain(|s| s.list_id != list);
+        household_round(&mut alice, &mut hub, &mut lists, 3000);
+        household_round(&mut bob, &mut hub, &mut lists, 3100);
+        assert!(bob.shares.is_empty());
+        assert!(bob.tasks.iter().any(|t| t.title == "Milk"));
+    }
+
+    #[test]
+    fn a_list_left_on_one_device_isnt_joined_again() {
+        let house = Uuid::new_v4();
+        let list = Uuid::new_v4();
+        let mut hub = FakeHub { list_id: Some(house), ..Default::default() };
+        let mut lists = FakeHub { list_id: Some(list), ..Default::default() };
+        let mut alice = Store::new();
+        alice.lists.push(TaskList::new(list, "Shopping"));
+        let mut a_share = Share { household: true, ..share_for(list) };
+        round(&mut alice, &mut a_share, &mut lists, 1000);
+        alice.shares.push(a_share);
+        alice.household = Some(Household::new(house, "http://hub".into(), "HOUS-E123".into()));
+        household_round(&mut alice, &mut hub, &mut lists, 1100);
+        let mut bob = Store::new();
+        let mut hh = Household::new(house, "http://hub".into(), "HOUS-E123".into());
+        hh.left.push(list);
+        bob.household = Some(hh);
+        assert_eq!(household_round(&mut bob, &mut hub, &mut lists, 2000), 0);
+        assert!(bob.shares.is_empty());
+        assert!(household_outgoing(&bob, 2100).unwrap().request.changes.is_empty());
     }
 
     #[test]

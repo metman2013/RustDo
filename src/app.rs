@@ -12,6 +12,7 @@ use crate::model::{
 use crate::import::{self, Import};
 use crate::keep;
 use crate::changelog;
+use crate::help;
 use crate::companion;
 use crate::store_package;
 #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
@@ -361,6 +362,17 @@ pub struct TodoApp {
     note_share: Option<NoteShareDialog>,
     /// The "How family sharing works" guide is open.
     hub_guide: bool,
+    /// Help is open, with what's typed in its search box.
+    help: Option<String>,
+    /// "Start a household": the id its code is being made for.
+    household_making: Option<Uuid>,
+    /// Lists getting a code, to be shared with the household once they have it.
+    household_pending: std::collections::HashSet<Uuid>,
+    /// Codes of lists shared with the household that are being joined.
+    household_joining: std::collections::HashSet<String>,
+    household_error: Option<String>,
+    /// "Leave household" asked to confirm.
+    household_leave: bool,
     // "Sync my devices"
     account_rx: Option<Receiver<account::Done>>,
     account_last: Option<Instant>,
@@ -549,6 +561,12 @@ impl TodoApp {
             share_dialog: None,
             note_share: None,
             hub_guide: false,
+            help: None,
+            household_making: None,
+            household_pending: Default::default(),
+            household_joining: Default::default(),
+            household_error: None,
+            household_leave: false,
             account_rx: None,
             account_last: None,
             account_soon: false,
@@ -1690,6 +1708,10 @@ impl TodoApp {
             ui.label(RichText::new(format!("RustDo {}", update::CURRENT_VERSION)).strong());
             if ui.button(tr("What's new")).clicked() {
                 self.whats_new = Some(changelog::releases());
+                self.close_settings(ui);
+            }
+            if ui.button(tr("❓ Help")).clicked() {
+                self.help = Some(String::new());
                 self.close_settings(ui);
             }
         });
@@ -3062,6 +3084,9 @@ impl TodoApp {
                 self.store.settings.my_name = trimmed;
             }
         });
+        if sync::SUPPORTED {
+            self.household_menu_items(ui);
+        }
     }
 
     fn open_share_dialog(&mut self, list: Option<Uuid>) {
@@ -3124,7 +3149,7 @@ impl TodoApp {
             !s.notes.shares.is_empty()
         };
         let due = !self.sync_jobs.is_empty()
-            || ((!self.store.shares.is_empty() || note_shares)
+            || ((!self.store.shares.is_empty() || note_shares || self.store.household.is_some())
                 && since.is_none_or(|e| e >= self.sync_every() || (self.sync_soon && e >= StdDuration::from_secs(2))));
         if !due {
             return;
@@ -3135,6 +3160,9 @@ impl TodoApp {
         let mut jobs = std::mem::take(&mut self.sync_jobs);
         for share in &self.store.shares {
             jobs.push(Job::Sync { hub: share.hub.clone(), out: sync::outgoing(&self.store, share, now_ms) });
+        }
+        if let (Some(hh), Some(out)) = (&self.store.household, sync::household_outgoing(&self.store, now_ms)) {
+            jobs.push(Job::Sync { hub: hh.share.hub.clone(), out });
         }
         {
             let s = notes_ui::lock(&self.notes);
@@ -3147,6 +3175,9 @@ impl TodoApp {
 
     fn sync_done(&mut self, done: Done) {
         match done {
+            Done::Synced(out, Ok(resp)) if self.store.household.as_ref().is_some_and(|h| h.share.list_id == out.list_id) => {
+                self.household_synced(&out, &resp);
+            }
             Done::Synced(out, Ok(resp)) => {
                 let Some(idx) = self.store.shares.iter().position(|s| s.list_id == out.list_id) else {
                     self.note_synced(&out, &resp);
@@ -3179,7 +3210,26 @@ impl TodoApp {
             Done::Shared { list_id, hub, result } if self.note_share.as_ref().is_some_and(|d| d.making == Some(list_id)) => {
                 self.note_shared(list_id, hub, result);
             }
+            Done::Shared { list_id, hub, result } if self.household_making == Some(list_id) => {
+                self.household_making = None;
+                match result {
+                    Ok(code) => {
+                        self.store.household = Some(sync::Household::new(list_id, hub, code));
+                        self.household_error = None;
+                        self.dirty = true;
+                        self.last_sync_at = None;
+                    }
+                    Err(e) => self.household_error = Some(e),
+                }
+            }
             Done::Shared { list_id, hub, result } => {
+                let household = self.household_pending.remove(&list_id);
+                if household {
+                    match &result {
+                        Ok(_) => self.household_error = None,
+                        Err(e) => self.household_error = Some(e.clone()),
+                    }
+                }
                 let dialog = self.share_dialog.as_mut().filter(|d| d.list == Some(list_id));
                 match result {
                     Ok(code) => {
@@ -3209,9 +3259,17 @@ impl TodoApp {
                                 last_sync: None,
                                 list_base: None,
                                 list_ready: false,
+                                household: false,
                             });
                             self.dirty = true;
                             self.last_sync_at = None; // upload it right away
+                        }
+                        if household {
+                            if let Some(s) = self.store.shares.iter_mut().find(|s| s.list_id == list_id) {
+                                s.household = true;
+                                self.dirty = true;
+                                self.last_sync_at = None;
+                            }
                         }
                         if let Some(d) = dialog {
                             d.busy = false;
@@ -3223,6 +3281,18 @@ impl TodoApp {
                             d.error = Some(e);
                         }
                     }
+                }
+            }
+            Done::Joined { hub, code, result } if self.household_joining.contains(&code) => {
+                self.household_joining.remove(&code);
+                match result {
+                    Ok(resp) => self.joined_for_household(&hub, &code, &resp),
+                    Err(e) => log::warn!(target: "rustdo", "household: couldn't join a list: {e}"),
+                }
+            }
+            Done::Joined { hub, code, result } if result.as_ref().is_ok_and(|r| sync::is_household(&code, r)) => {
+                if let Ok(resp) = result {
+                    self.join_household(hub, code, &resp);
                 }
             }
             Done::Joined { hub, code, result } => {
@@ -3265,6 +3335,212 @@ impl TodoApp {
         }
     }
 
+    /// The household's round with the hub came back: lists shared with it are joined.
+    fn household_synced(&mut self, out: &sync::Outgoing, resp: &sync::SyncResponse) {
+        if resp.list_id != out.list_id {
+            self.sync_error = Some(tr("the hub has a different list under this code").into());
+            return;
+        }
+        let shares = self.store.shares.len();
+        let before = self.store.household.clone();
+        let joins = sync::household_apply(&mut self.store, out, resp);
+        if let Some(hh) = self.store.household.as_mut() {
+            hh.share.last_sync = Some(Local::now().naive_local());
+        }
+        for (hub, code) in joins {
+            if self.household_joining.insert(code.clone()) {
+                self.sync_jobs.push(Job::Join { hub, code });
+            }
+        }
+        let changed = shares != self.store.shares.len()
+            || before.as_ref().map(|h| (h.share.rev, &h.share.known)) != self.store.household.as_ref().map(|h| (h.share.rev, &h.share.known));
+        if changed {
+            self.dirty = true;
+        }
+        if self.selected.is_some_and(|id| self.store.task(id).is_none()) {
+            self.selected = None;
+        }
+        self.sync_error = None;
+    }
+
+    /// A list shared with the household was joined.
+    fn joined_for_household(&mut self, hub: &str, code: &str, resp: &sync::SyncResponse) {
+        match sync::join(&mut self.store, hub, code, resp) {
+            Some(mut share) => {
+                share.household = true;
+                share.last_sync = Some(Local::now().naive_local());
+                let id = share.list_id;
+                self.store.shares.push(share);
+                self.notify(trf("“{name}” is shared with your household", &[("name", &self.store.list_name(id))]));
+            }
+            // Already here (say, from "Sync my devices"): it's a household list now.
+            None => match self.store.shares.iter_mut().find(|s| s.list_id == resp.list_id) {
+                Some(s) => s.household = true,
+                None => {
+                    // The list is here but not shared: sync it under the household's code.
+                    let share = sync::Share {
+                        list_id: resp.list_id,
+                        hub: hub.into(),
+                        code: code.into(),
+                        rev: 0,
+                        known: Default::default(),
+                        last_sync: None,
+                        list_base: None,
+                        list_ready: false,
+                        household: true,
+                    };
+                    self.store.shares.push(share);
+                }
+            },
+        }
+        self.dirty = true;
+        self.last_sync_at = None;
+    }
+
+    /// A household's code was entered (or its link opened).
+    fn join_household(&mut self, hub: String, code: String, resp: &sync::SyncResponse) {
+        let error = match &self.store.household {
+            Some(hh) if hh.share.list_id == resp.list_id => Some(tr("You're already in this household.")),
+            Some(_) => Some(tr("You're already in a household. Leave it first (Settings, Family sharing).")),
+            None => None,
+        };
+        if let Some(e) = error {
+            if let Some(d) = self.share_dialog.as_mut() {
+                d.busy = false;
+                d.error = Some(e.into());
+            }
+            return;
+        }
+        self.store.household = Some(sync::Household::new(resp.list_id, hub, code));
+        self.dirty = true;
+        self.last_sync_at = None;
+        self.share_dialog = None;
+        platform::clear_link();
+        self.notify(tr("You joined the household. Its lists are on their way."));
+    }
+
+    /// Shares a list with the household (getting it a code first, if it has none).
+    fn household_add(&mut self, list: Uuid) {
+        let Some(hh) = self.store.household.as_mut() else { return };
+        hh.left.retain(|l| *l != list);
+        let hub = hh.share.hub.clone();
+        match self.store.shares.iter_mut().find(|s| s.list_id == list) {
+            Some(s) => {
+                s.household = true;
+                self.dirty = true;
+                self.last_sync_at = None;
+            }
+            None => {
+                if self.household_pending.insert(list) {
+                    self.sync_jobs.push(Job::Share { hub, list_id: list });
+                }
+            }
+        }
+    }
+
+    /// Takes a list out of the household: it stops syncing for everyone in it, and each
+    /// keeps their copy.
+    fn household_remove(&mut self, list: Uuid) {
+        self.household_pending.remove(&list);
+        self.store.shares.retain(|s| s.list_id != list);
+        self.dirty = true;
+        self.last_sync_at = None;
+    }
+
+    /// A new list: shared with the household straight away, if that's turned on.
+    fn list_created(&mut self, list: Uuid) {
+        if self.store.household.as_ref().is_some_and(|h| h.auto) {
+            self.household_add(list);
+        }
+    }
+
+    fn household_menu_items(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(6.0);
+        ui.label(RichText::new(tr("🏠 Household")).strong());
+        let small = |ui: &mut egui::Ui, text: &str| {
+            ui.add(egui::Label::new(RichText::new(text).weak().small()).wrap());
+        };
+        let Some(hh) = self.store.household.clone() else {
+            small(ui, tr("Share lists with the people you live with. Everyone in a household sees the lists shared with it, and new lists show up for them by themselves."));
+            ui.horizontal_wrapped(|ui| {
+                let busy = self.household_making.is_some();
+                if ui.add_enabled(!busy, egui::Button::new(tr("Start a household"))).clicked() {
+                    let id = Uuid::new_v4();
+                    self.household_making = Some(id);
+                    self.household_error = None;
+                    let hub = self.store.settings.hub.clone().filter(|h| !sync::is_service(h)).unwrap_or_else(sync::service);
+                    self.sync_jobs.push(Job::Share { hub, list_id: id });
+                }
+                if busy {
+                    ui.spinner();
+                }
+            });
+            small(ui, tr("Someone sent you a household code or link? Use Join a shared list."));
+            if let Some(e) = &self.household_error {
+                ui.label(RichText::new(e).color(danger()).small());
+            }
+            return;
+        };
+        small(ui, tr("Send this code or link to the people who should join your household:"));
+        ui.add(egui::Label::new(RichText::new(&hh.share.code).monospace().strong()).selectable(true).wrap());
+        ui.horizontal_wrapped(|ui| {
+            copy_button(ui, tr("Copy code"), || hh.share.code.clone());
+            if let Some(secret) = crate::e2e::Secret::parse(&hh.share.code).filter(|_| sync::is_service(&hh.share.hub)) {
+                let link = secret.link();
+                copy_button(ui, tr("Copy link"), move || link.clone());
+            }
+        });
+        let mut auto = hh.auto;
+        if ui.checkbox(&mut auto, tr("Share new lists with the household")).changed() {
+            if let Some(h) = self.store.household.as_mut() {
+                h.auto = auto;
+            }
+            self.dirty = true;
+        }
+        ui.label(RichText::new(tr("Shared with the household:")).small());
+        let lists: Vec<(Uuid, String)> = self.store.lists.iter().map(|l| (l.id, l.name.clone())).collect();
+        for (id, name) in lists {
+            let on = self.household_pending.contains(&id) || self.store.shares.iter().any(|s| s.list_id == id && s.household);
+            let mut ticked = on;
+            ui.horizontal(|ui| {
+                if ui.checkbox(&mut ticked, &name).changed() {
+                    if ticked {
+                        self.household_add(id);
+                    } else {
+                        self.household_remove(id);
+                    }
+                }
+                if self.household_pending.contains(&id) {
+                    ui.spinner();
+                }
+            });
+        }
+        small(ui, tr("Unticking a list stops it syncing for everyone in the household. Each of you keeps your own copy."));
+        if let Some(e) = &self.household_error {
+            ui.label(RichText::new(e).color(danger()).small());
+        }
+        if !self.household_leave {
+            if ui.button(tr("Leave household…")).clicked() {
+                self.household_leave = true;
+            }
+        } else {
+            small(ui, tr("Leave the household on this device? Your lists stay here and keep syncing; new lists won't be shared."));
+            ui.horizontal(|ui| {
+                if ui.button(RichText::new(tr("Leave household")).color(Color32::WHITE)).clicked() {
+                    self.store.household = None;
+                    for s in &mut self.store.shares {
+                        s.household = false;
+                    }
+                    self.household_leave = false;
+                    self.dirty = true;
+                }
+                if ui.button(tr("Cancel")).clicked() {
+                    self.household_leave = false;
+                }
+            });
+        }
+    }
+
     /// A shared note's round with the hub came back.
     fn note_synced(&mut self, out: &sync::Outgoing, resp: &sync::SyncResponse) {
         let mut s = notes_ui::lock(&self.notes);
@@ -3290,7 +3566,7 @@ impl TodoApp {
                 let note = d.note;
                 let mut s = notes_ui::lock(&self.notes);
                 if s.notes.get(note).is_some() && !s.notes.shares.iter().any(|ns| ns.note == note) {
-                    let share = sync::Share { list_id, hub, code, rev: 0, known: Default::default(), last_sync: None, list_base: None, list_ready: false };
+                    let share = sync::Share { list_id, hub, code, rev: 0, known: Default::default(), last_sync: None, list_base: None, list_ready: false, household: false };
                     s.notes.shares.push(sync::NoteShare { note, share });
                     s.changed();
                 }
@@ -3718,6 +3994,14 @@ impl TodoApp {
                 if let Some(share) = existing.as_ref().filter(|_| delete_shared) {
                     self.sync_jobs.push(Job::Close { hub: share.hub.clone(), code: share.code.clone() });
                 }
+                // A household list: not joined again on this device (unless deleted for everyone,
+                // which takes it out of the household too).
+                if existing.as_ref().is_some_and(|s| s.household) && !delete_shared {
+                    if let Some(hh) = self.store.household.as_mut() {
+                        hh.left.push(id);
+                        hh.share.known.remove(&id);
+                    }
+                }
                 self.store.shares.retain(|s| s.list_id != id);
                 self.dirty = true;
                 self.notify(if delete_shared {
@@ -4123,6 +4407,68 @@ impl TodoApp {
             if !self.backup_error_shown {
                 self.notify(trf("Daily backups will also go to {path}", &[("path", &dir.display())]));
             }
+        }
+    }
+
+    /// Help: short topics on how RustDo works, with a search box.
+    fn help_dialog(&mut self, ctx: &egui::Context) {
+        let Some(query) = self.help.as_mut() else { return };
+        let mut close = false;
+        let mut guide = false;
+        let max_h = (ctx.screen_rect().height() - self.insets[1] - self.insets[3] - 190.0).clamp(160.0, 520.0);
+        dialog_window(ctx, tr("Help"), self.insets).show(ctx, |ui| {
+            ui.set_max_width(dialog_width(ui, 520.0));
+            ui.add(egui::TextEdit::singleline(query).hint_text(tr("🔍 Search help")).desired_width(f32::INFINITY));
+            ui.add_space(4.0);
+            let searching = !query.trim().is_empty();
+            let topics: Vec<help::Topic> = help::topics().into_iter().filter(|t| t.matches(query)).collect();
+            egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
+                if topics.is_empty() {
+                    ui.label(RichText::new(tr("Nothing in Help matches that. Try another word.")).weak());
+                }
+                for t in &topics {
+                    // Searching opens the topics it found.
+                    egui::CollapsingHeader::new(RichText::new(&t.title).strong())
+                        .id_salt(("help", searching, &t.title))
+                        .default_open(searching)
+                        .show(ui, |ui| {
+                            for b in &t.blocks {
+                                match b {
+                                    help::Block::Text(text) => {
+                                        ui.add(egui::Label::new(text.as_str()).wrap());
+                                        ui.add_space(2.0);
+                                    }
+                                    help::Block::Item(text) => {
+                                        ui.horizontal_top(|ui| {
+                                            ui.label("•");
+                                            ui.add(egui::Label::new(text.as_str()).wrap());
+                                        });
+                                    }
+                                    help::Block::SharingGuide => {
+                                        ui.add_space(4.0);
+                                        if ui.button(tr("How syncing and sharing work")).clicked() {
+                                            guide = true;
+                                        }
+                                    }
+                                }
+                            }
+                            ui.add_space(4.0);
+                        });
+                }
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if ui.button(tr("Close")).clicked() {
+                    close = true;
+                }
+                ui.hyperlink_to(tr("Ask on Discord"), update::DISCORD);
+            });
+        });
+        if guide {
+            self.help = None;
+            self.hub_guide = true;
+        } else if close {
+            self.help = None;
         }
     }
 
@@ -4835,6 +5181,9 @@ impl TodoApp {
             self.hub_guide = false;
             return;
         }
+        if self.help.take().is_some() {
+            return;
+        }
         if self.share_dialog.as_ref().is_some_and(|d| !d.busy) {
             self.share_dialog = None;
             return;
@@ -4878,14 +5227,18 @@ impl TodoApp {
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        let (new, find, esc, del) = ctx.input_mut(|i| {
+        let (new, find, esc, del, help) = ctx.input_mut(|i| {
             (
                 i.consume_key(Modifiers::COMMAND, Key::N),
                 i.consume_key(Modifiers::COMMAND, Key::F),
                 i.key_pressed(Key::Escape),
                 i.key_pressed(Key::Delete),
+                i.consume_key(Modifiers::NONE, Key::F1),
             )
         });
+        if help {
+            self.help = Some(String::new());
+        }
         if new {
             self.search.clear();
             if self.view == View::Completed {
@@ -5102,6 +5455,11 @@ impl TodoApp {
                                         self.open_share_dialog(Some(id));
                                         ui.close_menu();
                                     }
+                                    let in_household = self.household_pending.contains(&id) || self.store.shares.iter().any(|s| s.list_id == id && s.household);
+                                    if self.store.household.is_some() && !in_household && ui.button(tr("🏠  Share with household")).clicked() {
+                                        self.household_add(id);
+                                        ui.close_menu();
+                                    }
                                 }
                                 if ui.button(tr("🖼  Background…")).clicked() {
                                     self.bg_dialog = Some(id);
@@ -5181,6 +5539,7 @@ impl TodoApp {
                 keep_above_keyboard(&r);
                 if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                     if let Some(id) = self.store.add_list(&self.new_list) {
+                        self.list_created(id);
                         self.new_list.clear();
                         self.view = View::List(id);
                         self.notes_page = false;
@@ -5228,7 +5587,7 @@ impl TodoApp {
                 // Footer: version, What's new and Privacy, then the Discord and GitHub Issues
                 // buttons. Wide screens pin it to the bottom of the sidebar (laid out from the
                 // bottom up, so the order is reversed there); on a phone it ends the page.
-                let footer = |ui: &mut egui::Ui, whats_new: &mut Option<Vec<changelog::Release>>, up: bool| {
+                let footer = |ui: &mut egui::Ui, whats_new: &mut Option<Vec<changelog::Release>>, help: &mut Option<String>, up: bool| {
                     if up {
                         issues_button(ui);
                         ui.add_space(4.0);
@@ -5243,6 +5602,13 @@ impl TodoApp {
                         {
                             *whats_new = Some(changelog::releases());
                         }
+                        if ui.add(egui::Label::new(RichText::new(tr("Help")).small().color(accent())).sense(Sense::click()))
+                            .on_hover_cursor(CursorIcon::PointingHand)
+                            .on_hover_text(tr("How RustDo works (F1)"))
+                            .clicked()
+                        {
+                            *help = Some(String::new());
+                        }
                         ui.hyperlink_to(RichText::new(tr("Privacy")).small(), update::PRIVACY)
                             .on_hover_text(tr("What RustDo keeps, what sharing and sync send, and how to delete it"));
                     });
@@ -5256,12 +5622,12 @@ impl TodoApp {
                 if flow {
                     ui.add_space(8.0);
                     ui.separator();
-                    footer(ui, &mut self.whats_new, false);
+                    footer(ui, &mut self.whats_new, &mut self.help, false);
                     ui.add_space(8.0);
                 } else {
                     ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                         ui.add_space(4.0);
-                        footer(ui, &mut self.whats_new, true);
+                        footer(ui, &mut self.whats_new, &mut self.help, true);
                         ui.separator();
                     });
                 }
@@ -5308,6 +5674,7 @@ impl TodoApp {
         let now = Local::now().naive_local();
         let (name, items) = note.as_list();
         let Some(list) = self.store.add_list(&name) else { return };
+        self.list_created(list);
         // New tasks go to the top: add the last one first, so the list reads like the note.
         for item in items.into_iter().rev() {
             if let Some(task) = self.store.add_task(&item.text, View::List(list), now) {
@@ -6283,7 +6650,7 @@ impl TodoApp {
                             let mut options: Vec<(Recurrence, u32)> = Recurrence::ALL.iter().map(|r| (*r, 1)).collect();
                             options.insert(4, (Recurrence::Weekly, 2));
                             egui::ComboBox::from_id_salt("repeat")
-                                .selected_text(choice.0.label_every(choice.1))
+                                .selected_text(task.repeat_label())
                                 .show_ui(ui, |ui| {
                                     for (r, every) in options {
                                         ui.selectable_value(&mut choice, (r, every), r.label_every(every));
@@ -6292,6 +6659,9 @@ impl TodoApp {
                             if choice != (task.recurrence, task.repeat_every.max(1)) {
                                 task.recurrence = choice.0;
                                 task.repeat_every = if choice.0.has_interval() { choice.1 } else { 1 };
+                                if choice.0 != Recurrence::Weekly {
+                                    task.repeat_days = 0;
+                                }
                                 // A repeating task needs a date to repeat from.
                                 if choice.0 != Recurrence::Never && task.planned_date().is_none() {
                                     task.due = Some(today);
@@ -6316,6 +6686,32 @@ impl TodoApp {
                                     Recurrence::Monthly => if one { tr("month") } else { tr("months") },
                                     _ => if one { tr("year") } else { tr("years") },
                                 });
+                            });
+                        }
+                        // Weekly: on which days (laundry on Mondays and Thursdays). None picked:
+                        // the same day each week, as before.
+                        if task.recurrence == Recurrence::Weekly {
+                            ui.horizontal(|ui| {
+                                ui.add_space(28.0);
+                                ui.label(tr("On these days"));
+                            });
+                            ui.horizontal(|ui| {
+                                ui.add_space(24.0);
+                                ui.spacing_mut().item_spacing.x = 2.0;
+                                for day in 0..7u8 {
+                                    let on = task.repeat_days & (1 << day) != 0;
+                                    let r = ui.selectable_label(on, crate::i18n::weekday_short(day as usize));
+                                    if r.on_hover_text(tr("Repeat on this day")).clicked() {
+                                        task.repeat_days ^= 1 << day;
+                                        // Due next on the first chosen day from today.
+                                        if task.repeat_days != 0 {
+                                            let on_today = task.repeat_days & (1 << today.weekday().num_days_from_monday()) != 0;
+                                            let next = if on_today { Some(today) } else { Recurrence::next_on_days(today, 1, task.repeat_days) };
+                                            task.due = next.or(task.due);
+                                        }
+                                        changed = true;
+                                    }
+                                }
                             });
                         }
                         // Chores and the like: next time counts from when it was done.
@@ -7049,6 +7445,7 @@ impl eframe::App for TodoApp {
         self.keep_help_dialog(ctx);
         self.ms_notes_help_dialog(ctx);
         self.hub_guide_dialog(ctx);
+        self.help_dialog(ctx);
         self.account_dialog(ctx);
         self.ms_import_dialog(ctx);
         self.toast_area(ctx);
@@ -7690,7 +8087,7 @@ fn task_row(
         }
     }
     if t.recurrence != Recurrence::Never {
-        let label = if t.repeat_every > 1 && t.recurrence.has_interval() { format!("🔁 {}", t.recurrence.label_every(t.repeat_every)) } else { "🔁".into() };
+        let label = if (t.repeat_every > 1 && t.recurrence.has_interval()) || !t.repeat_weekdays().is_empty() { format!("🔁 {}", t.repeat_label()) } else { "🔁".into() };
         meta.push((label, weak));
     }
     if !t.notes.trim().is_empty() {

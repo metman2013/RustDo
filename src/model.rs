@@ -51,6 +51,22 @@ impl Recurrence {
         }
     }
 
+    /// Weekly on chosen days (`days`: bit 0 = Monday … bit 6 = Sunday), every `every` weeks:
+    /// the next chosen day strictly after `from`, in `from`'s week or a week `every` weeks on.
+    pub fn next_on_days(from: NaiveDate, every: u32, days: u8) -> Option<NaiveDate> {
+        let days = days & 0x7f;
+        if days == 0 {
+            return Self::Weekly.next_after_every(from, every);
+        }
+        let every = every.max(1) as i64;
+        let monday = |d: NaiveDate| d - Duration::days(d.weekday().num_days_from_monday() as i64);
+        let week0 = monday(from);
+        (1..=7 * every + 7).map(|i| from + Duration::days(i)).find(|d| {
+            let on = days & (1 << d.weekday().num_days_from_monday()) != 0;
+            on && ((monday(*d) - week0).num_days() / 7) % every == 0
+        })
+    }
+
     /// Whether "every N" applies (not to Doesn't repeat or Weekdays).
     pub fn has_interval(self) -> bool {
         matches!(self, Self::Daily | Self::Weekly | Self::Monthly | Self::Yearly)
@@ -404,6 +420,10 @@ pub struct Task {
     /// plain weekly, monthly, …) instead of failing on a new kind of repeat.
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub repeat_every: u32,
+    /// Weekly on these days only (bit 0 = Monday … bit 6 = Sunday; 0 = the same day each
+    /// time). Older versions keep it as it is and repeat it plain weekly.
+    #[serde(default, skip_serializing_if = "no_days")]
+    pub repeat_days: u8,
     /// Place in "My order" (smaller first; 0 = not placed yet, shown first, newest first).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub position: i64,
@@ -430,6 +450,10 @@ pub struct Task {
     /// list) doesn't drop them.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+fn no_days(d: &u8) -> bool {
+    *d == 0
 }
 
 fn is_zero(n: &i64) -> bool {
@@ -463,6 +487,7 @@ impl Task {
             completed_at: None,
             source_id: None,
             repeat_every: 1,
+            repeat_days: 0,
             position: 0,
             assignee: None,
             also: Vec::new(),
@@ -477,6 +502,37 @@ impl Task {
     /// Chores: everyone it's for (first `assignee`, then `also`), each name once.
     pub fn assignees(&self) -> Vec<&str> {
         names_of(&self.assignee, &self.also)
+    }
+
+    /// The next date it repeats on after `from` (its kind, every N, and weekly days).
+    pub fn next_repeat(&self, from: NaiveDate) -> Option<NaiveDate> {
+        if self.recurrence == Recurrence::Weekly && self.repeat_days & 0x7f != 0 {
+            Recurrence::next_on_days(from, self.repeat_every, self.repeat_days)
+        } else {
+            self.recurrence.next_after_every(from, self.repeat_every)
+        }
+    }
+
+    /// The days a weekly task repeats on, if chosen (Monday first, as indexes 0–6).
+    pub fn repeat_weekdays(&self) -> Vec<usize> {
+        if self.recurrence != Recurrence::Weekly {
+            return Vec::new();
+        }
+        (0..7).filter(|i| self.repeat_days & (1 << i) != 0).collect()
+    }
+
+    /// "Weekly", "Every 2 weeks", "Weekly on Mon, Thu", "Every 2 weeks on Sat".
+    pub fn repeat_label(&self) -> String {
+        let days = self.repeat_weekdays();
+        if days.is_empty() {
+            return self.recurrence.label_every(self.repeat_every);
+        }
+        let names = days.iter().map(|d| crate::i18n::weekday_short(*d)).collect::<Vec<_>>().join(", ");
+        if self.repeat_every <= 1 {
+            trf("Weekly on {days}", &[("days", &names)])
+        } else {
+            trf("Every {n} weeks on {days}", &[("n", &self.repeat_every), ("days", &names)])
+        }
     }
 
     /// Chores: everyone credited with doing it.
@@ -606,6 +662,9 @@ pub struct Store {
     /// "Sync my devices": this device's link to the person's account on their hub.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<crate::account::Account>,
+    /// The household this device is in: lists shared with it show up for everyone in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub household: Option<crate::sync::Household>,
 }
 
 impl Default for Store {
@@ -714,6 +773,7 @@ impl Store {
             settings: Settings { clock_24h: crate::i18n::prefers_24h(), ..Settings::default() },
             shares: Vec::new(),
             account: None,
+            household: None,
         }
     }
 
@@ -1008,7 +1068,7 @@ impl Store {
 
         let planned = task.planned_date();
         let base = if task.repeat_from_done { now.date() } else { planned.unwrap_or(now.date()) };
-        let next_date = task.recurrence.next_after_every(base, task.repeat_every)?;
+        let next_date = task.next_repeat(base)?;
         let shift = next_date - base;
 
         let mut next = task.clone();
@@ -1465,6 +1525,41 @@ mod tests {
         let mut all = store.task(next3).unwrap().assignees();
         all.sort();
         assert_eq!(all, vec!["Alex", "Jo", "Sam"]);
+    }
+
+    #[test]
+    fn weekly_on_chosen_days() {
+        // Mon & Thu: Mon → Thu → next Mon.
+        let mon_thu = 0b000_1001;
+        assert_eq!(Recurrence::next_on_days(d(2026, 12, 21), 1, mon_thu), Some(d(2026, 12, 24)));
+        assert_eq!(Recurrence::next_on_days(d(2026, 12, 24), 1, mon_thu), Some(d(2026, 12, 28)));
+        // Done on a Wednesday (counting from when it's done): the Thursday.
+        assert_eq!(Recurrence::next_on_days(d(2026, 12, 23), 1, mon_thu), Some(d(2026, 12, 24)));
+        // Every 2 weeks on Mon & Thu: Thu → the Monday after next.
+        assert_eq!(Recurrence::next_on_days(d(2026, 12, 24), 2, mon_thu), Some(d(2027, 1, 4)));
+        assert_eq!(Recurrence::next_on_days(d(2026, 12, 21), 2, mon_thu), Some(d(2026, 12, 24)));
+        // Sunday only (the last bit), and no days: plain weekly.
+        assert_eq!(Recurrence::next_on_days(d(2026, 12, 27), 1, 1 << 6), Some(d(2027, 1, 3)));
+        assert_eq!(Recurrence::next_on_days(d(2026, 12, 23), 1, 0), Some(d(2026, 12, 30)));
+
+        // Completing one makes the next on the next chosen day, and it's saved and read back.
+        let mut s = Store::new();
+        let list = s.default_list;
+        let id = s.add_task("Laundry", View::List(list), at(d(2026, 12, 21), 9, 0)).unwrap();
+        let t = s.task_mut(id).unwrap();
+        t.recurrence = Recurrence::Weekly;
+        t.repeat_days = mon_thu;
+        t.due = Some(d(2026, 12, 21));
+        assert_eq!(t.repeat_label(), "Weekly on Mon, Thu");
+        let next = s.set_done(id, true, at(d(2026, 12, 21), 10, 0)).unwrap();
+        let n = s.task(next).unwrap();
+        assert_eq!((n.due, n.repeat_days), (Some(d(2026, 12, 24)), mon_thu));
+        let json = serde_json::to_value(n).unwrap();
+        assert_eq!(json["repeat_days"], 9);
+        assert_eq!(serde_json::from_value::<Task>(json).unwrap().repeat_days, mon_thu);
+        let mut plain = n.clone();
+        plain.repeat_days = 0;
+        assert!(serde_json::to_value(&plain).unwrap().get("repeat_days").is_none(), "not written when unused");
     }
 
     #[test]

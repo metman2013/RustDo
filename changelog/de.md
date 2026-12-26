@@ -3,6 +3,17 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.7.8 - 2026-12-26
+
+### Neu
+- Haushalt: Teile mehrere Listen mit den Menschen, mit denen du zusammenlebst, und neue Listen (etwa Einkaufen) erscheinen bei ihnen von selbst. Gründe ihn in den Einstellungen unter „Mit Familie teilen“ und schicke ihnen den Code.
+- Hilfe: kurze Anleitungen zu allem in RustDo (Erste Schritte, Haushaltslisten, Wiederholungen, Teilen, Widgets, Sicherungen und mehr), mit Suchfeld. Öffne Hilfe unten in der Seitenleiste, in den Einstellungen oder mit F1.
+- Wiederholen: Eine wöchentliche Aufgabe kann an bestimmten Tagen wiederkehren, etwa Wäsche jeden Montag und Donnerstag. Wähle Wöchentlich und tippe die Tage unter „An diesen Tagen“ an (auch mit „Alle 2 Wochen“).
+- Android-Widget: ‹ und › neben dem Titel blättern direkt auf dem Startbildschirm durch Mein Tag, Wichtig und deine Listen.
+
+### Behoben
+- Android: Wird die Rücktaste auf der Bildschirmtastatur gedrückt gehalten, löscht sie weiter, statt nach einem Buchstaben aufzuhören.
+
 ## 0.7.7 - 2026-12-24
 
 ### Neu

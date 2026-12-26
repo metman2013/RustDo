@@ -15,10 +15,13 @@ import org.json.JSONObject;
 
 /**
  * The home-screen (and, where Android allows it, lock-screen) widget: My Day, Important or
- * one list, with a tick for each task. Tapping the title opens RustDo; "+" opens it to add.
+ * one list, with a tick for each task. ‹ and › flip through them; tapping the title opens
+ * RustDo there; "+" opens it to add.
  */
 public class TasksWidget extends AppWidgetProvider {
     static final String ACTION_TICK = "io.github.metman2013.rustdo.TICK";
+    /** ‹ or ›: show the previous (-1) or next (+1) of My Day, Important and the lists. */
+    static final String ACTION_SWITCH = "io.github.metman2013.rustdo.SWITCH";
     static final String MY_DAY = "myday";
     static final String IMPORTANT = "important";
 
@@ -49,6 +52,40 @@ public class TasksWidget extends AppWidgetProvider {
         return c.getString(R.string.app_name);
     }
 
+    /** What the arrows go through: My Day, Important, then each list in RustDo's order. */
+    static java.util.List<String> views(JSONObject store) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        out.add(MY_DAY);
+        out.add(IMPORTANT);
+        JSONArray lists = store == null ? null : store.optJSONArray("lists");
+        if (lists != null) {
+            for (int i = 0; i < lists.length(); i++) {
+                JSONObject l = lists.optJSONObject(i);
+                if (l != null && !l.optString("id").isEmpty()) out.add("list:" + l.optString("id"));
+            }
+        }
+        return out;
+    }
+
+    /** Moves a widget `step` places along (wrapping round) and redraws it. */
+    static void step(Context c, int widgetId, int step) {
+        java.util.List<String> all = views(TaskStore.load(c));
+        int at = Math.max(0, all.indexOf(view(c, widgetId)));
+        int n = all.size();
+        setView(c, widgetId, all.get(((at + step) % n + n) % n));
+        AppWidgetManager m = AppWidgetManager.getInstance(c);
+        update(c, m, widgetId);
+        m.notifyAppWidgetViewDataChanged(new int[] {widgetId}, R.id.widget_list);
+    }
+
+    private static PendingIntent switchIntent(Context c, int widgetId, int step) {
+        Intent i = new Intent(c, TasksWidget.class).setAction(ACTION_SWITCH)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                .putExtra("step", step);
+        // Its own request code per widget and arrow, so each keeps its own extras.
+        return PendingIntent.getBroadcast(c, widgetId * 4 + (step < 0 ? 1 : 2), i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
     /** Sets just the heading, from the same moment the rows were read (see the factory). */
     static void updateTitle(Context c, int widgetId, String view, JSONObject store) {
         RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.widget);
@@ -77,6 +114,8 @@ public class TasksWidget extends AppWidgetProvider {
         PendingIntent openPi = PendingIntent.getActivity(c, widgetId, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         rv.setOnClickPendingIntent(R.id.widget_title, openPi);
         rv.setOnClickPendingIntent(R.id.widget_add, openPi);
+        rv.setOnClickPendingIntent(R.id.widget_prev, switchIntent(c, widgetId, -1));
+        rv.setOnClickPendingIntent(R.id.widget_next, switchIntent(c, widgetId, 1));
 
         Intent svc = new Intent(c, TasksWidgetService.class).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId);
         svc.setData(Uri.parse(svc.toUri(Intent.URI_INTENT_SCHEME)));
@@ -105,6 +144,20 @@ public class TasksWidget extends AppWidgetProvider {
 
     @Override
     public void onReceive(Context c, Intent intent) {
+        if (ACTION_SWITCH.equals(intent.getAction())) {
+            int widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID);
+            int by = intent.getIntExtra("step", 1);
+            if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return;
+            PendingResult result = goAsync();
+            new Thread(() -> {
+                try {
+                    step(c, widgetId, by);
+                } finally {
+                    result.finish();
+                }
+            }).start();
+            return;
+        }
         if (ACTION_TICK.equals(intent.getAction())) {
             String id = intent.getStringExtra("task");
             if (id == null) return;

@@ -80,6 +80,14 @@ test("devices sync through it like through a hub", async () => {
   assert.equal(ahead.body.changes.length, 4);
 });
 
+test("a household holds its lists' codes", async () => {
+  const id = newId();
+  await post("/api/share", { list_id: randomUUID(), id });
+  const entry = { kind: "share", id: randomUUID(), modified: 5, deleted: false, data: sealed("code"), rev: 0 };
+  const r = await post("/api/sync", { code: id, since: 0, changes: [entry] });
+  assert.deepEqual(r.body.changes.map((i) => i.kind), ["share"]);
+});
+
 test("unknown and old codes aren't found", async () => {
   assert.equal((await post("/api/sync", { code: newId(), since: 0, changes: [] })).status, 404);
   assert.equal((await post("/api/sync", { code: "K7QM-2XPD", since: 0, changes: [] })).status, 404);
