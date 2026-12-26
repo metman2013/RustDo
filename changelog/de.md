@@ -6,6 +6,7 @@
 ## 0.7.8 - 2026-12-26
 
 ### Neu
+- Hilfe: kurze Anleitungen zu allem in RustDo (Erste Schritte, Haushaltslisten, Wiederholungen, Teilen, Widgets, Sicherungen und mehr), mit Suchfeld. Öffne Hilfe unten in der Seitenleiste, in den Einstellungen oder mit F1.
 - Wiederholen: Eine wöchentliche Aufgabe kann an bestimmten Tagen wiederkehren, etwa Wäsche jeden Montag und Donnerstag. Wähle Wöchentlich und tippe die Tage unter „An diesen Tagen“ an (auch mit „Alle 2 Wochen“).
 - Android-Widget: ‹ und › neben dem Titel blättern direkt auf dem Startbildschirm durch Mein Tag, Wichtig und deine Listen.
 

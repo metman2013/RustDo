@@ -13,6 +13,7 @@ Each release needs its entry in all three (a test checks the current version).
 ## 0.7.8 - 2026-12-26
 
 ### New
+- Help: short guides to everything in RustDo (getting started, chores, repeats, sharing, widgets, backups and more), with a search box. Open Help at the bottom of the sidebar, in Settings, or press F1.
 - Repeat: a weekly task or chore can repeat on chosen days, like laundry every Monday and Thursday. Choose Weekly, then tap the days under "On these days" (with "Every 2 weeks" too, if you like).
 - Android widget: ‹ and › next to its title flip through My Day, Important and your lists, right on the home screen.
 

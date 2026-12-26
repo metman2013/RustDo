@@ -12,6 +12,7 @@ use crate::model::{
 use crate::import::{self, Import};
 use crate::keep;
 use crate::changelog;
+use crate::help;
 use crate::companion;
 use crate::store_package;
 #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
@@ -361,6 +362,8 @@ pub struct TodoApp {
     note_share: Option<NoteShareDialog>,
     /// The "How family sharing works" guide is open.
     hub_guide: bool,
+    /// Help is open, with what's typed in its search box.
+    help: Option<String>,
     // "Sync my devices"
     account_rx: Option<Receiver<account::Done>>,
     account_last: Option<Instant>,
@@ -549,6 +552,7 @@ impl TodoApp {
             share_dialog: None,
             note_share: None,
             hub_guide: false,
+            help: None,
             account_rx: None,
             account_last: None,
             account_soon: false,
@@ -1690,6 +1694,10 @@ impl TodoApp {
             ui.label(RichText::new(format!("RustDo {}", update::CURRENT_VERSION)).strong());
             if ui.button(tr("What's new")).clicked() {
                 self.whats_new = Some(changelog::releases());
+                self.close_settings(ui);
+            }
+            if ui.button(tr("❓ Help")).clicked() {
+                self.help = Some(String::new());
                 self.close_settings(ui);
             }
         });
@@ -4126,6 +4134,68 @@ impl TodoApp {
         }
     }
 
+    /// Help: short topics on how RustDo works, with a search box.
+    fn help_dialog(&mut self, ctx: &egui::Context) {
+        let Some(query) = self.help.as_mut() else { return };
+        let mut close = false;
+        let mut guide = false;
+        let max_h = (ctx.screen_rect().height() - self.insets[1] - self.insets[3] - 190.0).clamp(160.0, 520.0);
+        dialog_window(ctx, tr("Help"), self.insets).show(ctx, |ui| {
+            ui.set_max_width(dialog_width(ui, 520.0));
+            ui.add(egui::TextEdit::singleline(query).hint_text(tr("🔍 Search help")).desired_width(f32::INFINITY));
+            ui.add_space(4.0);
+            let searching = !query.trim().is_empty();
+            let topics: Vec<help::Topic> = help::topics().into_iter().filter(|t| t.matches(query)).collect();
+            egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
+                if topics.is_empty() {
+                    ui.label(RichText::new(tr("Nothing in Help matches that. Try another word.")).weak());
+                }
+                for t in &topics {
+                    // Searching opens the topics it found.
+                    egui::CollapsingHeader::new(RichText::new(&t.title).strong())
+                        .id_salt(("help", searching, &t.title))
+                        .default_open(searching)
+                        .show(ui, |ui| {
+                            for b in &t.blocks {
+                                match b {
+                                    help::Block::Text(text) => {
+                                        ui.add(egui::Label::new(text.as_str()).wrap());
+                                        ui.add_space(2.0);
+                                    }
+                                    help::Block::Item(text) => {
+                                        ui.horizontal_top(|ui| {
+                                            ui.label("•");
+                                            ui.add(egui::Label::new(text.as_str()).wrap());
+                                        });
+                                    }
+                                    help::Block::SharingGuide => {
+                                        ui.add_space(4.0);
+                                        if ui.button(tr("How syncing and sharing work")).clicked() {
+                                            guide = true;
+                                        }
+                                    }
+                                }
+                            }
+                            ui.add_space(4.0);
+                        });
+                }
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if ui.button(tr("Close")).clicked() {
+                    close = true;
+                }
+                ui.hyperlink_to(tr("Ask on Discord"), update::DISCORD);
+            });
+        });
+        if guide {
+            self.help = None;
+            self.hub_guide = true;
+        } else if close {
+            self.help = None;
+        }
+    }
+
     /// "What's new": the changelog for the releases since the user last looked.
     /// "How family sharing works": setting up a RustDo Hub and sharing a list, in the app.
     fn hub_guide_dialog(&mut self, ctx: &egui::Context) {
@@ -4835,6 +4905,9 @@ impl TodoApp {
             self.hub_guide = false;
             return;
         }
+        if self.help.take().is_some() {
+            return;
+        }
         if self.share_dialog.as_ref().is_some_and(|d| !d.busy) {
             self.share_dialog = None;
             return;
@@ -4878,14 +4951,18 @@ impl TodoApp {
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        let (new, find, esc, del) = ctx.input_mut(|i| {
+        let (new, find, esc, del, help) = ctx.input_mut(|i| {
             (
                 i.consume_key(Modifiers::COMMAND, Key::N),
                 i.consume_key(Modifiers::COMMAND, Key::F),
                 i.key_pressed(Key::Escape),
                 i.key_pressed(Key::Delete),
+                i.consume_key(Modifiers::NONE, Key::F1),
             )
         });
+        if help {
+            self.help = Some(String::new());
+        }
         if new {
             self.search.clear();
             if self.view == View::Completed {
@@ -5228,7 +5305,7 @@ impl TodoApp {
                 // Footer: version, What's new and Privacy, then the Discord and GitHub Issues
                 // buttons. Wide screens pin it to the bottom of the sidebar (laid out from the
                 // bottom up, so the order is reversed there); on a phone it ends the page.
-                let footer = |ui: &mut egui::Ui, whats_new: &mut Option<Vec<changelog::Release>>, up: bool| {
+                let footer = |ui: &mut egui::Ui, whats_new: &mut Option<Vec<changelog::Release>>, help: &mut Option<String>, up: bool| {
                     if up {
                         issues_button(ui);
                         ui.add_space(4.0);
@@ -5243,6 +5320,13 @@ impl TodoApp {
                         {
                             *whats_new = Some(changelog::releases());
                         }
+                        if ui.add(egui::Label::new(RichText::new(tr("Help")).small().color(accent())).sense(Sense::click()))
+                            .on_hover_cursor(CursorIcon::PointingHand)
+                            .on_hover_text(tr("How RustDo works (F1)"))
+                            .clicked()
+                        {
+                            *help = Some(String::new());
+                        }
                         ui.hyperlink_to(RichText::new(tr("Privacy")).small(), update::PRIVACY)
                             .on_hover_text(tr("What RustDo keeps, what sharing and sync send, and how to delete it"));
                     });
@@ -5256,12 +5340,12 @@ impl TodoApp {
                 if flow {
                     ui.add_space(8.0);
                     ui.separator();
-                    footer(ui, &mut self.whats_new, false);
+                    footer(ui, &mut self.whats_new, &mut self.help, false);
                     ui.add_space(8.0);
                 } else {
                     ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                         ui.add_space(4.0);
-                        footer(ui, &mut self.whats_new, true);
+                        footer(ui, &mut self.whats_new, &mut self.help, true);
                         ui.separator();
                     });
                 }
@@ -7078,6 +7162,7 @@ impl eframe::App for TodoApp {
         self.keep_help_dialog(ctx);
         self.ms_notes_help_dialog(ctx);
         self.hub_guide_dialog(ctx);
+        self.help_dialog(ctx);
         self.account_dialog(ctx);
         self.ms_import_dialog(ctx);
         self.toast_area(ctx);
