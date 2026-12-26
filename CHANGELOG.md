@@ -14,6 +14,7 @@ Each release needs its entry in all three (a test checks the current version).
 
 ### New
 - Repeat: a weekly task or chore can repeat on chosen days, like laundry every Monday and Thursday. Choose Weekly, then tap the days under "On these days" (with "Every 2 weeks" too, if you like).
+- Android widget: ‹ and › next to its title flip through My Day, Important and your lists, right on the home screen.
 
 ### Fixed
 - Android: holding down Backspace on the on-screen keyboard keeps deleting, instead of stopping after one letter.

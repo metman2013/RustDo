@@ -7,6 +7,7 @@ traducidas. Las versiones que falten aquí aparecen en inglés.
 
 ### Novedades
 - Repetir: una tarea semanal puede repetirse en los días que elijas, como la colada cada lunes y jueves. Elige Semanal y toca los días en «Estos días» (también con «Cada 2 semanas»).
+- Widget de Android: ‹ y › junto al título pasan por Mi día, Importante y tus listas, desde la pantalla de inicio.
 
 ### Correcciones
 - Android: mantener pulsada la tecla de borrar del teclado en pantalla sigue borrando, en lugar de detenerse tras una letra.

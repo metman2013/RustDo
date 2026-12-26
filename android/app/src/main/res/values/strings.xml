@@ -18,4 +18,6 @@
     <string name="update_tap_text">Android needs your OK to install the new version.</string>
     <string name="update_done_title">RustDo updated to %1$s</string>
     <string name="update_done_text">Tap to open it.</string>
+    <string name="widget_prev">Previous list</string>
+    <string name="widget_next">Next list</string>
 </resources>

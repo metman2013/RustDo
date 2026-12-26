@@ -17,4 +17,6 @@
     <string name="update_tap_text">Android braucht dein OK, um die neue Version zu installieren.</string>
     <string name="update_done_title">RustDo auf %1$s aktualisiert</string>
     <string name="update_done_text">Tippe, um es zu öffnen.</string>
+    <string name="widget_prev">Vorherige Liste</string>
+    <string name="widget_next">Nächste Liste</string>
 </resources>
