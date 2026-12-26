@@ -662,6 +662,9 @@ pub struct Store {
     /// "Sync my devices": this device's link to the person's account on their hub.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<crate::account::Account>,
+    /// The household this device is in: lists shared with it show up for everyone in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub household: Option<crate::sync::Household>,
 }
 
 impl Default for Store {
@@ -770,6 +773,7 @@ impl Store {
             settings: Settings { clock_24h: crate::i18n::prefers_24h(), ..Settings::default() },
             shares: Vec::new(),
             account: None,
+            household: None,
         }
     }
 

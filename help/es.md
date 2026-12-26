@@ -33,6 +33,7 @@ Convierte cualquier lista en tareas de casa: haz clic derecho (mantén pulsado e
 
 ## Compartir y sincronizar
 - Compartir una lista: haz clic derecho en la lista (mantén pulsado en el móvil) y elige Compartir lista. Envía el código o el enlace a las personas con las que compartes. Abren el enlace, o eligen «Unirse a una lista compartida» en Configuración, en Compartir en familia.
+- Hogar: comparte varias listas con las personas con las que vives, y las listas nuevas les aparecen solas. En Configuración, en Compartir en familia, elige «Crear un hogar» y envíales el código. Se unen con «Unirse a una lista compartida». Marca las listas que quieras compartir, o elige «Compartir con el hogar» en el menú de una lista.
 - Una lista compartida muestra 👥 y se actualiza para todos en unos 30 segundos. Mi día y los recordatorios siguen siendo tuyos.
 - Sincronizar mis dispositivos: mantiene iguales todas tus listas, tareas y notas en el móvil, el ordenador y la app web. Actívalo en Configuración, en Sincronizar mis dispositivos.
 - Todo se cifra en tus dispositivos antes de enviarse. También puedes usar tu propio RustDo Hub en casa.

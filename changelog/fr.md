@@ -6,6 +6,7 @@ traduites. Les versions absentes ici s'affichent en anglais.
 ## 0.7.8 - 2026-12-26
 
 ### Nouveautés
+- Foyer : partagez plusieurs listes avec les personnes qui vivent avec vous, et les nouvelles listes (les courses, par exemple) apparaissent toutes seules chez elles. Créez-le dans les Paramètres, sous Partage familial, et envoyez-leur le code.
 - Aide : de courts guides sur tout RustDo (premiers pas, tâches ménagères, répétitions, partage, widgets, sauvegardes et plus), avec une recherche. Ouvrez Aide en bas du panneau latéral, dans les Paramètres, ou avec F1.
 - Répétition : une tâche hebdomadaire peut se répéter certains jours, comme la lessive chaque lundi et jeudi. Choisissez Chaque semaine, puis touchez les jours sous « Ces jours-là » (aussi avec « Toutes les 2 semaines »).
 - Widget Android : ‹ et › à côté du titre font défiler Ma journée, Important et vos listes, directement sur l'écran d'accueil.

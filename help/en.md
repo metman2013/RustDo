@@ -33,6 +33,7 @@ Turn any list into a chores list: right-click it (long-press on a phone) and cho
 
 ## Sharing and syncing
 - Share a list: right-click the list (long-press on a phone) and choose Share list. Send the code or link to the people you're sharing with. They open the link, or choose "Join a shared list" in Settings, under Family sharing.
+- Household: share several lists with the people you live with, and new lists show up for them by themselves. In Settings, under Family sharing, choose "Start a household" and send them the code. They join it with "Join a shared list". Tick the lists to share, or choose "Share with household" in a list's menu.
 - A shared list shows 👥 and updates for everyone within about 30 seconds. My Day and reminders stay your own.
 - Sync my devices: keeps all your lists, tasks and sticky notes the same on your phone, computer and the web app. Turn it on in Settings, under Sync my devices.
 - Everything is encrypted on your devices before it's sent. You can also run your own RustDo Hub at home instead.

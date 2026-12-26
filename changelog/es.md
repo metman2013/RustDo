@@ -6,6 +6,7 @@ traducidas. Las versiones que falten aquí aparecen en inglés.
 ## 0.7.8 - 2026-12-26
 
 ### Novedades
+- Hogar: comparte varias listas con las personas con las que vives, y las listas nuevas (como la de la compra) les aparecen solas. Créalo en Configuración, en Compartir en familia, y envíales el código.
 - Ayuda: guías breves de todo RustDo (primeros pasos, tareas de casa, repeticiones, compartir, widgets, copias de seguridad y más), con buscador. Abre Ayuda al final del panel lateral, en Configuración o con F1.
 - Repetir: una tarea semanal puede repetirse en los días que elijas, como la colada cada lunes y jueves. Elige Semanal y toca los días en «Estos días» (también con «Cada 2 semanas»).
 - Widget de Android: ‹ y › junto al título pasan por Mi día, Importante y tus listas, desde la pantalla de inicio.
