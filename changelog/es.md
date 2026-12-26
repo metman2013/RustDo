@@ -5,6 +5,9 @@ traducidas. Las versiones que falten aquí aparecen en inglés.
 
 ## 0.7.8 - 2026-12-26
 
+### Novedades
+- Repetir: una tarea semanal puede repetirse en los días que elijas, como la colada cada lunes y jueves. Elige Semanal y toca los días en «Estos días» (también con «Cada 2 semanas»).
+
 ### Correcciones
 - Android: mantener pulsada la tecla de borrar del teclado en pantalla sigue borrando, en lugar de detenerse tras una letra.
 

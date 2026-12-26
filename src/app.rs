@@ -6283,7 +6283,7 @@ impl TodoApp {
                             let mut options: Vec<(Recurrence, u32)> = Recurrence::ALL.iter().map(|r| (*r, 1)).collect();
                             options.insert(4, (Recurrence::Weekly, 2));
                             egui::ComboBox::from_id_salt("repeat")
-                                .selected_text(choice.0.label_every(choice.1))
+                                .selected_text(task.repeat_label())
                                 .show_ui(ui, |ui| {
                                     for (r, every) in options {
                                         ui.selectable_value(&mut choice, (r, every), r.label_every(every));
@@ -6292,6 +6292,9 @@ impl TodoApp {
                             if choice != (task.recurrence, task.repeat_every.max(1)) {
                                 task.recurrence = choice.0;
                                 task.repeat_every = if choice.0.has_interval() { choice.1 } else { 1 };
+                                if choice.0 != Recurrence::Weekly {
+                                    task.repeat_days = 0;
+                                }
                                 // A repeating task needs a date to repeat from.
                                 if choice.0 != Recurrence::Never && task.planned_date().is_none() {
                                     task.due = Some(today);
@@ -6316,6 +6319,32 @@ impl TodoApp {
                                     Recurrence::Monthly => if one { tr("month") } else { tr("months") },
                                     _ => if one { tr("year") } else { tr("years") },
                                 });
+                            });
+                        }
+                        // Weekly: on which days (laundry on Mondays and Thursdays). None picked:
+                        // the same day each week, as before.
+                        if task.recurrence == Recurrence::Weekly {
+                            ui.horizontal(|ui| {
+                                ui.add_space(28.0);
+                                ui.label(tr("On these days"));
+                            });
+                            ui.horizontal(|ui| {
+                                ui.add_space(24.0);
+                                ui.spacing_mut().item_spacing.x = 2.0;
+                                for day in 0..7u8 {
+                                    let on = task.repeat_days & (1 << day) != 0;
+                                    let r = ui.selectable_label(on, crate::i18n::weekday_short(day as usize));
+                                    if r.on_hover_text(tr("Repeat on this day")).clicked() {
+                                        task.repeat_days ^= 1 << day;
+                                        // Due next on the first chosen day from today.
+                                        if task.repeat_days != 0 {
+                                            let on_today = task.repeat_days & (1 << today.weekday().num_days_from_monday()) != 0;
+                                            let next = if on_today { Some(today) } else { Recurrence::next_on_days(today, 1, task.repeat_days) };
+                                            task.due = next.or(task.due);
+                                        }
+                                        changed = true;
+                                    }
+                                }
                             });
                         }
                         // Chores and the like: next time counts from when it was done.
@@ -7690,7 +7719,7 @@ fn task_row(
         }
     }
     if t.recurrence != Recurrence::Never {
-        let label = if t.repeat_every > 1 && t.recurrence.has_interval() { format!("🔁 {}", t.recurrence.label_every(t.repeat_every)) } else { "🔁".into() };
+        let label = if (t.repeat_every > 1 && t.recurrence.has_interval()) || !t.repeat_weekdays().is_empty() { format!("🔁 {}", t.repeat_label()) } else { "🔁".into() };
         meta.push((label, weak));
     }
     if !t.notes.trim().is_empty() {

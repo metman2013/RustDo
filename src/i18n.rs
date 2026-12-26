@@ -231,6 +231,16 @@ pub fn weekday(date: chrono::NaiveDate) -> String {
     }
 }
 
+/// A short day name, Monday = 0: "Mon" / "Mo." / "Lun" / "Lun.".
+pub fn weekday_short(day: usize) -> String {
+    const EN: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    let day = day % 7;
+    match date_words(current()) {
+        Some(w) => capitalized(w.weekdays_short[day]),
+        None => EN[day].to_string(),
+    }
+}
+
 /// "Mon, Dec 1" / "Mo., 1. Dez." / "Lun, 1 dic" / "Lun. 1 déc." (optionally with the year).
 pub fn date_short(date: chrono::NaiveDate, with_year: bool) -> String {
     date_short_in(date, with_year, current())

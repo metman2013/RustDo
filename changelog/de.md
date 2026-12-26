@@ -5,6 +5,9 @@
 
 ## 0.7.8 - 2026-12-26
 
+### Neu
+- Wiederholen: Eine wöchentliche Aufgabe kann an bestimmten Tagen wiederkehren, etwa Wäsche jeden Montag und Donnerstag. Wähle Wöchentlich und tippe die Tage unter „An diesen Tagen“ an (auch mit „Alle 2 Wochen“).
+
 ### Behoben
 - Android: Wird die Rücktaste auf der Bildschirmtastatur gedrückt gehalten, löscht sie weiter, statt nach einem Buchstaben aufzuhören.
 

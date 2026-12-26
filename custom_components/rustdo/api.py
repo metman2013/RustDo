@@ -372,9 +372,18 @@ def _add_months(d: date, months: int) -> date:
     return date(y, m, min(d.day, calendar.monthrange(y, m)[1]))
 
 
-def next_date(recurrence: str, start: date, every: int = 1) -> date | None:
-    """RustDo's Recurrence::next_after_every."""
+def next_date(recurrence: str, start: date, every: int = 1, days: int = 0) -> date | None:
+    """RustDo's Task::next_repeat (`days`: weekly on these days, bit 0 = Monday)."""
     n = max(every or 1, 1)
+    days = (days or 0) & 0x7F
+    if recurrence == "Weekly" and days:
+        week0 = start - timedelta(days=start.weekday())
+        for i in range(1, 7 * n + 8):
+            d = start + timedelta(days=i)
+            weeks = ((d - timedelta(days=d.weekday())) - week0).days // 7
+            if days & (1 << d.weekday()) and weeks % n == 0:
+                return d
+        return None
     if recurrence == "Daily":
         return start + timedelta(days=n)
     if recurrence == "Weekly":
@@ -436,7 +445,7 @@ def _next_occurrence(data: dict[str, Any], people: list[str] | None = None) -> t
         base = date.today()
     else:
         base = date.fromisoformat(planned) if planned else date.today()
-    nxt = next_date(recurrence, base, int(data.get("repeat_every") or 1))
+    nxt = next_date(recurrence, base, int(data.get("repeat_every") or 1), int(data.get("repeat_days") or 0))
     if nxt is None:
         return None
     shift = nxt - base

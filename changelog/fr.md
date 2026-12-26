@@ -5,6 +5,9 @@ traduites. Les versions absentes ici s'affichent en anglais.
 
 ## 0.7.8 - 2026-12-26
 
+### Nouveautés
+- Répétition : une tâche hebdomadaire peut se répéter certains jours, comme la lessive chaque lundi et jeudi. Choisissez Chaque semaine, puis touchez les jours sous « Ces jours-là » (aussi avec « Toutes les 2 semaines »).
+
 ### Corrections
 - Android : maintenir la touche Retour arrière du clavier à l'écran continue d'effacer, au lieu de s'arrêter après une lettre.
 

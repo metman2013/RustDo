@@ -156,8 +156,24 @@ final class TaskStore {
 
     /** RustDo's Recurrence::next_after_every; null when it doesn't repeat. */
     static Calendar nextDate(String recurrence, Calendar from, int every) {
+        return nextDate(recurrence, from, every, 0);
+    }
+
+    /** As Task::next_repeat: `days` = weekly on these days (bit 0 = Monday … bit 6 = Sunday). */
+    static Calendar nextDate(String recurrence, Calendar from, int every, int days) {
         int n = Math.max(every, 1);
         Calendar d = (Calendar) from.clone();
+        days &= 0x7f;
+        if (recurrence.equals("Weekly") && days != 0) {
+            Calendar week0 = monday(from);
+            for (int i = 1; i <= 7 * n + 7; i++) {
+                d.add(Calendar.DAY_OF_MONTH, 1);
+                int wd = (d.get(Calendar.DAY_OF_WEEK) + 5) % 7; // Monday = 0
+                long weeks = Math.round((monday(d).getTimeInMillis() - week0.getTimeInMillis()) / (7 * 86400000.0));
+                if ((days & (1 << wd)) != 0 && weeks % n == 0) return d;
+            }
+            return null;
+        }
         switch (recurrence) {
             case "Daily": d.add(Calendar.DAY_OF_MONTH, n); return d;
             case "Weekly": d.add(Calendar.DAY_OF_MONTH, 7 * n); return d;
@@ -169,6 +185,17 @@ final class TaskStore {
                 return d;
             default: return null;
         }
+    }
+
+    /** The Monday of `c`'s week, at midnight. */
+    private static Calendar monday(Calendar c) {
+        Calendar m = (Calendar) c.clone();
+        m.set(Calendar.HOUR_OF_DAY, 0);
+        m.set(Calendar.MINUTE, 0);
+        m.set(Calendar.SECOND, 0);
+        m.set(Calendar.MILLISECOND, 0);
+        m.add(Calendar.DAY_OF_MONTH, -((m.get(Calendar.DAY_OF_WEEK) + 5) % 7));
+        return m;
     }
 
     private static Calendar parseDate(String s) {
@@ -195,7 +222,7 @@ final class TaskStore {
         String reminder = t.isNull("reminder") ? null : t.optString("reminder", null);
         Calendar base = parseDate(due != null ? due : reminder);
         if (base == null) base = parseDate(today());
-        Calendar next = nextDate(recurrence, base, t.optInt("repeat_every", 1));
+        Calendar next = nextDate(recurrence, base, t.optInt("repeat_every", 1), t.optInt("repeat_days", 0));
         if (next == null) return null;
         long shiftDays = Math.round((next.getTimeInMillis() - base.getTimeInMillis()) / 86_400_000.0);
 
