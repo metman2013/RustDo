@@ -10,6 +10,11 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.7.8 - 2026-12-26
+
+### Fixed
+- Android: holding down Backspace on the on-screen keyboard keeps deleting, instead of stopping after one letter.
+
 ## 0.7.7 - 2026-12-24
 
 ### New
