@@ -6,6 +6,7 @@ use crate::mstodo;
 use crate::showlist;
 use crate::i18n::{self, plural, tr, trf};
 use crate::model::{
+    ChoreDay,
     ago, format_time, from_12h, relative_date, sort_tasks, to_12h, PlannedBucket, Recurrence, SortMode, Step, Store, Task,
     ThemeChoice, View,
 };
@@ -5946,6 +5947,13 @@ impl TodoApp {
                 }
                 if add_clicked || (r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) {
                     if let Some(id) = self.store.add_task(&self.new_task, self.view, now) {
+                        // A chores list showing one day: the new chore is for that day.
+                        if matches!(self.view, View::List(list) if self.store.is_chores(list)) {
+                            let due = self.store.settings.chore_day.due_for_new(today);
+                            if let Some(t) = self.store.task_mut(id) {
+                                t.due = due;
+                            }
+                        }
                         self.new_task.clear();
                         // Its "Add a subtask" box opens right under it (the previous new
                         // task's box closes if nothing was added to it).
@@ -5972,6 +5980,12 @@ impl TodoApp {
                 View::List(list) if store.is_chores(list) => self.chores_filter.clone(),
                 _ => None,
             };
+            // ...and just one day's.
+            let chore_day = match view {
+                View::List(list) if store.is_chores(list) => store.settings.chore_day,
+                _ => ChoreDay::Any,
+            };
+            let mut show_all_days = false;
             let is_for = |name: Option<&str>| match (&chores_for, name) {
                 (None, _) => true,
                 (Some(_), None) => true,
@@ -6078,6 +6092,9 @@ impl TodoApp {
                     .iter()
                     .filter(|t| !t.done && store.view_contains(view, t, today) && (is_for_task(t) || has_part(t)))
                     .collect();
+                let on_all_days = open.len();
+                open.retain(|t| chore_day.shows(t, today));
+                let other_days = on_all_days - open.len();
                 let mut done: Vec<&Task> = store
                     .tasks
                     .iter()
@@ -6088,7 +6105,9 @@ impl TodoApp {
                     })
                     .collect();
 
-                if open.is_empty() && done.is_empty() {
+                if open.is_empty() && other_days > 0 {
+                    empty_state(ui, "✔", tr("No chores to do for this day."));
+                } else if open.is_empty() && done.is_empty() {
                     let (icon, msg) = match view {
                         View::MyDay if touch => ("☀", tr("Focus on your day. Add a task, or long-press any task and choose “Add to My Day”.")),
                         View::MyDay => ("☀", tr("Focus on your day. Add a task, or right-click any task and choose “Add to My Day”.")),
@@ -6158,6 +6177,17 @@ impl TodoApp {
                     }
                 }
 
+                // Nothing goes missing: how many the chosen day leaves out.
+                if other_days > 0 {
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(plural(other_days, "{n} more chore not shown", "{n} more chores not shown")).weak());
+                        if ui.button(tr("Show all")).clicked() {
+                            show_all_days = true;
+                        }
+                    });
+                }
+
                 if !done.is_empty() {
                     done.sort_by_key(|t| std::cmp::Reverse(t.completed_at));
                     ui.add_space(6.0);
@@ -6175,6 +6205,10 @@ impl TodoApp {
             });
             self.list_scroll_y = scroll.state.offset.y;
             self.list_rect = Some(scroll.inner_rect);
+            if show_all_days {
+                self.store.settings.chore_day = ChoreDay::Any;
+                self.dirty = true;
+            }
         });
         for a in actions {
             self.apply(a, now);
@@ -6698,24 +6732,16 @@ impl TodoApp {
                                 ui.add_space(28.0);
                                 ui.label(tr("On these days"));
                             });
-                            ui.horizontal(|ui| {
-                                ui.add_space(24.0);
-                                ui.spacing_mut().item_spacing.x = 2.0;
-                                for day in 0..7u8 {
-                                    let on = task.repeat_days & (1 << day) != 0;
-                                    let r = ui.selectable_label(on, crate::i18n::weekday_short(day as usize));
-                                    if r.on_hover_text(tr("Repeat on this day")).clicked() {
-                                        task.repeat_days ^= 1 << day;
-                                        // Due next on the first chosen day from today.
-                                        if task.repeat_days != 0 {
-                                            let on_today = task.repeat_days & (1 << today.weekday().num_days_from_monday()) != 0;
-                                            let next = if on_today { Some(today) } else { Recurrence::next_on_days(today, 1, task.repeat_days) };
-                                            task.due = next.or(task.due);
-                                        }
-                                        changed = true;
-                                    }
+                            if let Some(day) = weekday_buttons(ui, task.repeat_days) {
+                                task.repeat_days ^= 1 << day;
+                                // Due next on the first chosen day from today.
+                                if task.repeat_days != 0 {
+                                    let on_today = task.repeat_days & (1 << today.weekday().num_days_from_monday()) != 0;
+                                    let next = if on_today { Some(today) } else { Recurrence::next_on_days(today, 1, task.repeat_days) };
+                                    task.due = next.or(task.due);
                                 }
-                            });
+                                changed = true;
+                            }
                         }
                         // Chores and the like: next time counts from when it was done.
                         if task.recurrence != Recurrence::Never {
@@ -7067,7 +7093,7 @@ impl TodoApp {
         self.name_prompt = Some((name, list));
     }
 
-    /// Above a chores list: whose chores to show, and who did how many this week.
+    /// Above a chores list: whose chores to show and for which day, and who did how many this week.
     fn chores_bar(&mut self, ui: &mut egui::Ui, list: Uuid, now: NaiveDateTime) {
         let me = self.store.settings.my_name.trim().to_string();
         let people = self.store.people(list);
@@ -7098,6 +7124,25 @@ impl TodoApp {
         });
         if let Some(p) = pick {
             self.chores_filter = p;
+        }
+        let today = now.date();
+        let mut day = self.store.settings.chore_day;
+        ui.horizontal(|ui| {
+            ui.label("📅");
+            egui::ComboBox::from_id_salt("chore_day")
+                .selected_text(day.label(today))
+                .height(480.0)
+                .show_ui(ui, |ui| {
+                    for choice in ChoreDay::choices(today) {
+                        ui.selectable_value(&mut day, choice, choice.label(today));
+                    }
+                })
+                .response
+                .on_hover_text(tr("Show just one day's chores (only on this device)"));
+        });
+        if day != self.store.settings.chore_day {
+            self.store.settings.chore_day = day;
+            self.dirty = true;
         }
         if !tally.is_empty() {
             let parts: Vec<String> = tally
@@ -7469,6 +7514,38 @@ impl eframe::App for TodoApp {
 const TOUCH_ID: &str = "rustdo_touch_mode";
 
 /// Whether the finger-friendly layout is on (readable from any drawing function).
+/// Monday to Sunday as seven equal buttons across the width there is (on two lines when the
+/// text is too big for that, so none runs off a phone's screen). Returns the one pressed.
+fn weekday_buttons(ui: &mut egui::Ui, chosen: u8) -> Option<u8> {
+    const GAP: f32 = 4.0;
+    let names: Vec<String> = (0..7).map(crate::i18n::weekday_short).collect();
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let widest = names
+        .iter()
+        .map(|n| ui.painter().layout_no_wrap(n.clone(), font.clone(), Color32::WHITE).size().x)
+        .fold(0.0, f32::max);
+    let room = ui.available_width();
+    let cell = |columns: f32| ((room - GAP * (columns - 1.0)) / columns).floor();
+    let columns = if cell(7.0) >= widest + 4.0 { 7 } else { 4 };
+    let size = Vec2::new(cell(columns as f32).min(widest + 24.0), ui.spacing().interact_size.y);
+    let mut pressed = None;
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::splat(GAP);
+        ui.spacing_mut().button_padding.x = 0.0;
+        for row in (0..7u8).collect::<Vec<_>>().chunks(columns) {
+            ui.horizontal(|ui| {
+                for &day in row {
+                    let button = egui::Button::new(names[day as usize].as_str()).selected(chosen & (1 << day) != 0).min_size(size);
+                    if ui.add(button).on_hover_text(tr("Repeat on this day")).clicked() {
+                        pressed = Some(day);
+                    }
+                }
+            });
+        }
+    });
+    pressed
+}
+
 fn is_touch_ctx(ctx: &egui::Context) -> bool {
     ctx.data(|d| d.get_temp::<bool>(Id::new(TOUCH_ID))).unwrap_or(false)
 }

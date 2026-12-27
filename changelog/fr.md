@@ -3,6 +3,14 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.7.11 - 2026-12-27
+
+### Nouveautés
+- Tâches ménagères : affichez seulement les tâches d'un jour, pour qu'une longue liste pèse moins. Choisissez Aujourd'hui, Demain, un jour de la semaine, les 7 prochains jours ou Sans date à côté de 📅. C'est pour cet appareil uniquement : les autres gardent leur propre vue.
+
+### Corrections
+- Répétition certains jours : les sept jours tiennent sur l'écran d'un téléphone (samedi et dimanche étaient coupés).
+
 ## 0.7.10 - 2026-12-27
 
 ### Corrections

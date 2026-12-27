@@ -30,6 +30,7 @@ Convierte cualquier lista en tareas de casa: haz clic derecho (mantén pulsado e
 - 🔄 Turnarse: cuando se hace una tarea que se repite, la siguiente pasa a la siguiente persona. Cada subtarea con una persona también avanza. Desmarca Turnarse en una subtarea para que se quede con la misma persona.
 - Mérito: marcar como hecha la tarea de otra persona cuenta para ella («Hecha por Kim»). Una tarea compartida cuenta para todas las personas asignadas.
 - Los botones bajo el nombre de la lista muestran las tareas de todos, solo las tuyas o las de una persona. «Hechas esta semana» cuenta las de cada persona.
+- ¿Demasiado de golpe? Junto a 📅, elige Hoy, Mañana, un día de la semana, los próximos 7 días o Sin fecha para ver solo esas tareas. Hoy incluye las vencidas. Solo cambia lo que muestra este dispositivo.
 
 ## Compartir y sincronizar
 - Compartir una lista: haz clic derecho en la lista (mantén pulsado en el móvil) y elige Compartir lista. Envía el código o el enlace a las personas con las que compartes. Abren el enlace, o eligen «Unirse a una lista compartida» en Configuración, en Compartir en familia.

@@ -10,6 +10,14 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.7.11 - 2026-12-27
+
+### New
+- Chores lists: show just one day's chores, so a long list doesn't feel like so much. Pick Today, Tomorrow, a weekday, the next 7 days or No date next to 📅. It's only for this device: others keep their own view.
+
+### Fixed
+- Repeat on chosen days: all seven days fit on a phone's screen (Saturday and Sunday were cut off).
+
 ## 0.7.10 - 2026-12-27
 
 ### Fixed
