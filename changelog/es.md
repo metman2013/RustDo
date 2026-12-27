@@ -3,6 +3,14 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.7.11 - 2026-12-27
+
+### Novedades
+- Tareas de casa: muestra solo las tareas de un día, para que una lista larga no agobie. Elige Hoy, Mañana, un día de la semana, los próximos 7 días o Sin fecha junto a 📅. Es solo para este dispositivo: los demás conservan su propia vista.
+
+### Correcciones
+- Repetir en días concretos: los siete días caben en la pantalla del móvil (el sábado y el domingo quedaban cortados).
+
 ## 0.7.10 - 2026-12-27
 
 ### Correcciones

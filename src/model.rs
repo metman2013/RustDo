@@ -253,6 +253,81 @@ pub struct Settings {
     /// Your name in chores lists ("who does it", "done by").
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub my_name: String,
+    /// Chores lists: only the chores for this day are shown. This device's own choice (not
+    /// synced), so one person can keep to today while another sees everything.
+    #[serde(default, skip_serializing_if = "ChoreDay::is_any")]
+    pub chore_day: ChoreDay,
+}
+
+/// Which day's chores a chores list shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ChoreDay {
+    #[default]
+    Any,
+    /// Due today or overdue, or in My Day.
+    Today,
+    Tomorrow,
+    /// The next such day from today (0 = Monday).
+    Weekday(u8),
+    /// The next seven days, and overdue.
+    Week,
+    NoDate,
+}
+
+impl ChoreDay {
+    pub fn is_any(&self) -> bool {
+        *self == Self::Any
+    }
+
+    /// What there is to pick from: the days of the coming week by name.
+    pub fn choices(today: NaiveDate) -> Vec<Self> {
+        let mut out = vec![Self::Any, Self::Today, Self::Tomorrow, Self::Week, Self::NoDate];
+        out.extend((2..7).map(|n| Self::Weekday((today + Duration::days(n)).weekday().num_days_from_monday() as u8)));
+        out
+    }
+
+    /// The day meant, if it's a single one.
+    fn date(self, today: NaiveDate) -> Option<NaiveDate> {
+        match self {
+            Self::Today => Some(today),
+            Self::Tomorrow => Some(today + Duration::days(1)),
+            Self::Weekday(day) => {
+                let ahead = (7 + (day % 7) as i64 - today.weekday().num_days_from_monday() as i64) % 7;
+                Some(today + Duration::days(ahead))
+            }
+            Self::Any | Self::Week | Self::NoDate => None,
+        }
+    }
+
+    pub fn label(self, today: NaiveDate) -> String {
+        match self {
+            Self::Any => tr("Any day").into(),
+            Self::Today => tr("Today").into(),
+            Self::Tomorrow => tr("Tomorrow").into(),
+            Self::Weekday(_) => self.date(today).map(crate::i18n::weekday).unwrap_or_default(),
+            Self::Week => tr("Next 7 days").into(),
+            Self::NoDate => tr("No date").into(),
+        }
+    }
+
+    pub fn shows(self, task: &Task, today: NaiveDate) -> bool {
+        let date = task.planned_date();
+        match self {
+            Self::Any => true,
+            Self::NoDate => date.is_none(),
+            Self::Week => task.in_my_day(today) || date.is_some_and(|d| d < today + Duration::days(7)),
+            _ => {
+                let Some(day) = self.date(today) else { return true };
+                // Overdue chores are today's to do.
+                date == Some(day) || (day == today && (task.in_my_day(today) || date.is_some_and(|d| d < today)))
+            }
+        }
+    }
+
+    /// The due date a chore added here gets, so that it shows.
+    pub fn due_for_new(self, today: NaiveDate) -> Option<NaiveDate> {
+        if self == Self::Week { Some(today) } else { self.date(today) }
+    }
 }
 
 impl Default for Settings {
@@ -285,6 +360,7 @@ impl Default for Settings {
             list_backgrounds: std::collections::BTreeMap::new(),
             hub: None,
             my_name: String::new(),
+            chore_day: ChoreDay::Any,
         }
     }
 }
@@ -1476,6 +1552,35 @@ mod tests {
         assert_eq!(PlannedBucket::of(d(2026, 12, 25), today), PlannedBucket::Later);
         assert_eq!(relative_date(d(2026, 11, 21), today), "Saturday");
         assert_eq!(relative_date(d(2026, 12, 25), today), "Fri, Dec 25");
+    }
+
+    #[test]
+    fn chores_by_day() {
+        let today = d(2026, 11, 19); // Thursday
+        let (mut store, list, now) = chores_store();
+        let mut task = |due: Option<NaiveDate>| {
+            let id = store.add_task("Chore", View::List(list), now).unwrap();
+            store.task_mut(id).unwrap().due = due;
+            store.task(id).unwrap().clone()
+        };
+        let (late, now_due, next, sat, far, none) =
+            (task(Some(d(2026, 11, 17))), task(Some(today)), task(Some(d(2026, 11, 20))), task(Some(d(2026, 11, 21))), task(Some(d(2026, 11, 26))), task(None));
+        let all = [&late, &now_due, &next, &sat, &far, &none];
+        let shown = |day: ChoreDay| all.map(|t| day.shows(t, today));
+        assert_eq!(shown(ChoreDay::Any), [true; 6]);
+        assert_eq!(shown(ChoreDay::Today), [true, true, false, false, false, false]);
+        assert_eq!(shown(ChoreDay::Tomorrow), [false, false, true, false, false, false]);
+        assert_eq!(shown(ChoreDay::Weekday(5)), [false, false, false, true, false, false]);
+        // Picked earlier, and now it's that day: the same as Today.
+        assert_eq!(shown(ChoreDay::Weekday(3)), shown(ChoreDay::Today));
+        assert_eq!(shown(ChoreDay::Week), [true, true, true, true, false, false]);
+        assert_eq!(shown(ChoreDay::NoDate), [false, false, false, false, false, true]);
+        assert_eq!(ChoreDay::choices(today).len(), 10);
+        // A chore added while looking at a day shows there.
+        for day in ChoreDay::choices(today) {
+            let t = Task { due: day.due_for_new(today), ..none.clone() };
+            assert!(day.shows(&t, today), "{day:?}");
+        }
     }
 
     /// A chores list with Alex (this device) and Sam.

@@ -3,6 +3,14 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.7.11 - 2026-12-27
+
+### Neu
+- Haushaltslisten: Zeige nur die Aufgaben eines Tages, damit eine lange Liste nicht so viel wirkt. Wähle neben 📅 Heute, Morgen, einen Wochentag, die nächsten 7 Tage oder Ohne Datum. Das gilt nur für dieses Gerät: Andere behalten ihre eigene Ansicht.
+
+### Behoben
+- Wiederholen an bestimmten Tagen: Alle sieben Tage passen auf den Handybildschirm (Samstag und Sonntag waren abgeschnitten).
+
 ## 0.7.10 - 2026-12-27
 
 ### Behoben
