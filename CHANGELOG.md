@@ -10,6 +10,11 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.7.10 - 2026-12-27
+
+### Fixed
+- Android widget: on Android 16 (Pixel phones), the title now changes with the list when you flip with ‹ and ›, and after choosing what the widget shows.
+
 ## 0.7.9 - 2026-12-26
 
 ### Improved

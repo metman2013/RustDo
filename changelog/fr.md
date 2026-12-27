@@ -3,6 +3,11 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.7.10 - 2026-12-27
+
+### Corrections
+- Widget Android : sous Android 16 (téléphones Pixel), le titre change avec la liste quand vous faites défiler avec ‹ et ›, et après avoir choisi ce qu'affiche le widget.
+
 ## 0.7.9 - 2026-12-26
 
 ### Améliorations

@@ -3,6 +3,11 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.7.10 - 2026-12-27
+
+### Behoben
+- Android-Widget: Unter Android 16 (Pixel-Handys) wechselt der Titel jetzt mit der Liste, wenn du mit ‹ und › blätterst und nachdem du gewählt hast, was das Widget zeigt.
+
 ## 0.7.9 - 2026-12-26
 
 ### Verbessert

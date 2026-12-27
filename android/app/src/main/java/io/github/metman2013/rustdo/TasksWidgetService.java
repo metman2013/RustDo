@@ -23,7 +23,7 @@ public class TasksWidgetService extends RemoteViewsService {
         return new Factory(getApplicationContext(), intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0));
     }
 
-    private static final class Row {
+    static final class Row {
         final String id;
         final String title;
         final String due;
@@ -55,53 +55,12 @@ public class TasksWidgetService extends RemoteViewsService {
 
         @Override
         public void onDataSetChanged() {
-            List<Row> out = new ArrayList<>();
-            List<JSONObject> tasks = new ArrayList<>();
             JSONObject store = TaskStore.load(c);
-            JSONArray all = store == null ? null : store.optJSONArray("tasks");
             String view = TasksWidget.view(c, widgetId);
-            String today = TaskStore.today();
-            if (all != null) {
-                for (int i = 0; i < all.length(); i++) {
-                    JSONObject t = all.optJSONObject(i);
-                    if (t == null) continue;
-                    Boolean pending = TaskStore.pendingDone(t.optString("id"));
-                    boolean done = pending != null ? pending : t.optBoolean("done");
-                    if (done) continue;
-                    boolean in;
-                    if (TasksWidget.MY_DAY.equals(view)) {
-                        in = today.equals(t.optString("my_day"));
-                    } else if (TasksWidget.IMPORTANT.equals(view)) {
-                        in = t.optBoolean("important");
-                    } else {
-                        in = view.equals("list:" + t.optString("list_id"));
-                    }
-                    if (in) tasks.add(t);
-                }
-            }
-            tasks.sort((a, b) -> b.optString("created").compareTo(a.optString("created")));
-            for (JSONObject t : tasks) {
-                String due = t.isNull("due") ? null : t.optString("due", null);
-                out.add(new Row(t.optString("id"), t.optString("title"), due == null ? null : dueText(due, today), due != null && due.compareTo(today) < 0));
-            }
-            rows = out;
+            rows = TasksWidgetService.rows(c, view, store);
             // The heading always matches the rows: some home screens keep a stale title from
             // when the widget was placed, before its list was chosen.
             TasksWidget.updateTitle(c, widgetId, view, store);
-        }
-
-        /** "Today", "Tomorrow", or a short date. */
-        private String dueText(String due, String today) {
-            if (due.equals(today)) return c.getString(R.string.today);
-            Calendar t = Calendar.getInstance();
-            t.add(Calendar.DAY_OF_MONTH, 1);
-            if (due.equals(new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(t.getTime()))) return c.getString(R.string.tomorrow);
-            try {
-                Date d = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).parse(due);
-                return android.text.format.DateFormat.getMediumDateFormat(c).format(d);
-            } catch (java.text.ParseException e) {
-                return due;
-            }
         }
 
         @Override
@@ -111,20 +70,8 @@ public class TasksWidgetService extends RemoteViewsService {
 
         @Override
         public RemoteViews getViewAt(int position) {
-            RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.widget_row);
-            if (position >= rows.size()) return rv;
-            Row r = rows.get(position);
-            rv.setTextViewText(R.id.row_title, r.title);
-            if (r.due != null) {
-                rv.setTextViewText(R.id.row_due, r.due);
-                rv.setTextColor(R.id.row_due, r.overdue ? 0xFFDC2626 : c.getColor(R.color.widget_weak));
-                rv.setViewVisibility(R.id.row_due, android.view.View.VISIBLE);
-            } else {
-                rv.setViewVisibility(R.id.row_due, android.view.View.GONE);
-            }
-            rv.setContentDescription(R.id.row_tick, c.getString(R.string.mark_done) + ": " + r.title);
-            rv.setOnClickFillInIntent(R.id.row_tick, new Intent().putExtra("task", r.id));
-            return rv;
+            if (position >= rows.size()) return new RemoteViews(c.getPackageName(), R.layout.widget_row);
+            return rowView(c, rows.get(position));
         }
 
         @Override
@@ -146,5 +93,67 @@ public class TasksWidgetService extends RemoteViewsService {
         public boolean hasStableIds() {
             return true;
         }
+    }
+
+    /** The open tasks of a view, newest first. */
+    static List<Row> rows(Context c, String view, JSONObject store) {
+        List<Row> out = new ArrayList<>();
+        List<JSONObject> tasks = new ArrayList<>();
+        JSONArray all = store == null ? null : store.optJSONArray("tasks");
+        String today = TaskStore.today();
+        if (all != null) {
+            for (int i = 0; i < all.length(); i++) {
+                JSONObject t = all.optJSONObject(i);
+                if (t == null) continue;
+                Boolean pending = TaskStore.pendingDone(t.optString("id"));
+                boolean done = pending != null ? pending : t.optBoolean("done");
+                if (done) continue;
+                boolean in;
+                if (TasksWidget.MY_DAY.equals(view)) {
+                    in = today.equals(t.optString("my_day"));
+                } else if (TasksWidget.IMPORTANT.equals(view)) {
+                    in = t.optBoolean("important");
+                } else {
+                    in = view.equals("list:" + t.optString("list_id"));
+                }
+                if (in) tasks.add(t);
+            }
+        }
+        tasks.sort((a, b) -> b.optString("created").compareTo(a.optString("created")));
+        for (JSONObject t : tasks) {
+            String due = t.isNull("due") ? null : t.optString("due", null);
+            out.add(new Row(t.optString("id"), t.optString("title"), due == null ? null : dueText(c, due, today), due != null && due.compareTo(today) < 0));
+        }
+        return out;
+    }
+
+    /** "Today", "Tomorrow", or a short date. */
+    private static String dueText(Context c, String due, String today) {
+        if (due.equals(today)) return c.getString(R.string.today);
+        Calendar t = Calendar.getInstance();
+        t.add(Calendar.DAY_OF_MONTH, 1);
+        if (due.equals(new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(t.getTime()))) return c.getString(R.string.tomorrow);
+        try {
+            Date d = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).parse(due);
+            return android.text.format.DateFormat.getMediumDateFormat(c).format(d);
+        } catch (java.text.ParseException e) {
+            return due;
+        }
+    }
+
+    /** One task's row: its title, due date and tick. */
+    static RemoteViews rowView(Context c, Row r) {
+        RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.widget_row);
+        rv.setTextViewText(R.id.row_title, r.title);
+        if (r.due != null) {
+            rv.setTextViewText(R.id.row_due, r.due);
+            rv.setTextColor(R.id.row_due, r.overdue ? 0xFFDC2626 : c.getColor(R.color.widget_weak));
+            rv.setViewVisibility(R.id.row_due, android.view.View.VISIBLE);
+        } else {
+            rv.setViewVisibility(R.id.row_due, android.view.View.GONE);
+        }
+        rv.setContentDescription(R.id.row_tick, c.getString(R.string.mark_done) + ": " + r.title);
+        rv.setOnClickFillInIntent(R.id.row_tick, new Intent().putExtra("task", r.id));
+        return rv;
     }
 }
