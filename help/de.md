@@ -34,7 +34,7 @@ Mache jede Liste zur Haushaltsliste: Rechtsklick (auf dem Handy lange drücken) 
 
 ## Teilen und Synchronisieren
 - Liste teilen: Rechtsklick auf die Liste (auf dem Handy lange drücken) und „Liste teilen“. Schicke den Code oder Link an die Personen, mit denen du teilst. Sie öffnen den Link oder wählen in den Einstellungen unter „Mit Familie teilen“ „Geteilter Liste beitreten“.
-- Haushalt: Teile mehrere Listen mit den Menschen, mit denen du zusammenlebst, und neue Listen erscheinen bei ihnen von selbst. Wähle in den Einstellungen unter „Mit Familie teilen“ „Haushalt gründen“ und schicke ihnen den Code. Sie treten mit „Geteilter Liste beitreten“ bei. Hake die Listen zum Teilen an oder wähle „Mit Haushalt teilen“ im Menü einer Liste.
+- Haushalt: Teile mehrere Listen mit den Menschen, mit denen du zusammenlebst, und neue Listen erscheinen bei ihnen von selbst. Wähle in den Einstellungen unter „Mit Familie teilen“ „Haushalt gründen“ und schicke ihnen den Code. Sie wählen an derselben Stelle „Haushalt beitreten…“. Liegt er auf deinem eigenen RustDo Hub, brauchen sie auch dessen Adresse, die unter dem Code steht. Hake die Listen zum Teilen an oder wähle „Mit Haushalt teilen“ im Menü einer Liste.
 - Eine geteilte Liste zeigt 👥 und ist bei allen in etwa 30 Sekunden aktuell. Mein Tag und Erinnerungen bleiben deine eigenen.
 - Meine Geräte synchronisieren: Hält alle Listen, Aufgaben und Haftnotizen auf Handy, Computer und Web-App gleich. Schalte es in den Einstellungen unter „Meine Geräte synchronisieren“ ein.
 - Alles wird auf deinen Geräten verschlüsselt, bevor es gesendet wird. Du kannst stattdessen auch einen eigenen RustDo Hub zu Hause betreiben.

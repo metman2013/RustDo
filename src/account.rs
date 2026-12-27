@@ -563,12 +563,18 @@ fn apply_settings(store: &mut Store, data: &Value) -> bool {
             store.default_list = id;
         }
     }
-    if store.household.is_none() {
+    {
         let hh = data.get("household");
         let id = hh.and_then(|h| h.get("id")).and_then(|v| serde_json::from_value::<Uuid>(v.clone()).ok());
         let hub = hh.and_then(|h| h.get("hub")).and_then(Value::as_str);
         let code = hh.and_then(|h| h.get("code")).and_then(Value::as_str);
-        if let (Some(id), Some(hub), Some(code)) = (id, hub, code) {
+        // Also when it's another one: this person moved it (or changed households) on another
+        // device. The lists are marked again from the new household, with their codes there.
+        let other = |id: Uuid| store.household.as_ref().is_none_or(|h| h.share.list_id != id);
+        if let (Some(id), Some(hub), Some(code)) = (id.filter(|id| other(*id)), hub, code) {
+            for s in &mut store.shares {
+                s.household = false;
+            }
             store.household = Some(crate::sync::Household::new(id, hub.into(), code.into()));
         }
     }

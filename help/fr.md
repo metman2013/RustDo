@@ -34,7 +34,7 @@ Transformez n'importe quelle liste en tâches ménagères : clic droit (appui lo
 
 ## Partage et synchronisation
 - Partager une liste : clic droit sur la liste (appui long sur un téléphone), puis Partager la liste. Envoyez le code ou le lien aux personnes concernées. Elles ouvrent le lien, ou choisissent « Rejoindre une liste partagée » dans les Paramètres, sous Partage familial.
-- Foyer : partagez plusieurs listes avec les personnes qui vivent avec vous, et les nouvelles listes apparaissent toutes seules chez elles. Dans les Paramètres, sous Partage familial, choisissez « Créer un foyer » et envoyez-leur le code. Elles le rejoignent avec « Rejoindre une liste partagée ». Cochez les listes à partager, ou choisissez « Partager avec le foyer » dans le menu d'une liste.
+- Foyer : partagez plusieurs listes avec les personnes qui vivent avec vous, et les nouvelles listes apparaissent toutes seules chez elles. Dans les Paramètres, sous Partage familial, choisissez « Créer un foyer » et envoyez-leur le code. Elles choisissent « Rejoindre un foyer… » au même endroit. S'il est sur votre propre RustDo Hub, il leur faut aussi son adresse, affichée sous le code. Cochez les listes à partager, ou choisissez « Partager avec le foyer » dans le menu d'une liste.
 - Une liste partagée affiche 👥 et se met à jour pour tous en 30 secondes environ. Ma journée et les rappels restent les vôtres.
 - Synchroniser mes appareils : garde vos listes, tâches et pense-bêtes identiques sur téléphone, ordinateur et application web. Activez-le dans les Paramètres, sous Synchroniser mes appareils.
 - Tout est chiffré sur vos appareils avant l'envoi. Vous pouvez aussi utiliser votre propre RustDo Hub à la maison.

@@ -10,6 +10,17 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.7.12 - 2026-12-27
+
+### Improved
+- Household: a "Join a household…" button, and the steps for the other person under your code. For a household on your own RustDo Hub, the hub's address is shown too, as they need both.
+- Household: move it from your own RustDo Hub to RustDo sharing with one button; its lists come along. Then a link is all the others need, and it works away from home.
+- Starting a household asks where to keep it, if you use your own RustDo Hub.
+
+### Fixed
+- Household on a RustDo Hub older than 0.7.8: the lists never reached the others, and nothing said so. RustDo now tells you to update the hub, and the lists follow by themselves.
+- Moving a list to a new code no longer brings back old versions of its tasks from the other devices.
+
 ## 0.7.11 - 2026-12-27
 
 ### New
