@@ -207,6 +207,8 @@ struct ShareDialog {
     /// "Stop syncing on this device", asking to confirm: whether to also delete the list
     /// from RustDo sharing (or the hub), for everyone.
     confirm_stop: Option<bool>,
+    /// Opened with "Join a household…" (a household's code works either way).
+    household: bool,
 }
 
 /// "Share note": sharing one sticky note through RustDo sharing.
@@ -372,6 +374,12 @@ pub struct TodoApp {
     /// Codes of lists shared with the household that are being joined.
     household_joining: std::collections::HashSet<String>,
     household_error: Option<String>,
+    /// The household's hub is too old for households (it drops the lists shared with it).
+    household_old_hub: bool,
+    /// The household was asked for in full since RustDo started.
+    household_checked: bool,
+    /// "Start a household" on your own hub instead of RustDo sharing (`None`: not picked yet).
+    household_own_hub: Option<bool>,
     /// "Leave household" asked to confirm.
     household_leave: bool,
     // "Sync my devices"
@@ -567,6 +575,9 @@ impl TodoApp {
             household_pending: Default::default(),
             household_joining: Default::default(),
             household_error: None,
+            household_old_hub: false,
+            household_checked: false,
+            household_own_hub: None,
             household_leave: false,
             account_rx: None,
             account_last: None,
@@ -3112,6 +3123,7 @@ impl TodoApp {
             confirm_new_code: false,
             renew: None,
             confirm_stop: None,
+            household: false,
         });
     }
 
@@ -3161,6 +3173,11 @@ impl TodoApp {
         let mut jobs = std::mem::take(&mut self.sync_jobs);
         for share in &self.store.shares {
             jobs.push(Job::Sync { hub: share.hub.clone(), out: sync::outgoing(&self.store, share, now_ms) });
+        }
+        // Once each start, everything in the household again: finds lists the hub never kept.
+        if let Some(hh) = self.store.household.as_mut().filter(|_| !self.household_checked) {
+            hh.share.rev = 0;
+            self.household_checked = true;
         }
         if let (Some(hh), Some(out)) = (&self.store.household, sync::household_outgoing(&self.store, now_ms)) {
             jobs.push(Job::Sync { hub: hh.share.hub.clone(), out });
@@ -3215,7 +3232,26 @@ impl TodoApp {
                 self.household_making = None;
                 match result {
                     Ok(code) => {
-                        self.store.household = Some(sync::Household::new(list_id, hub, code));
+                        let mut new = sync::Household::new(list_id, hub, code);
+                        let on_service = sync::is_service(&new.share.hub);
+                        // Moved from your own hub: its lists come along.
+                        let lists: Vec<Uuid> = match self.store.household.take() {
+                            Some(old) => {
+                                new.auto = old.auto;
+                                new.left = old.left;
+                                self.store.shares.iter().filter(|s| s.household).map(|s| s.list_id).collect()
+                            }
+                            None => Vec::new(),
+                        };
+                        self.store.household = Some(new);
+                        self.household_old_hub = false;
+                        for id in lists {
+                            self.household_add(id);
+                        }
+                        // From now on that's where things are shared from here.
+                        if on_service {
+                            self.store.settings.hub = None;
+                        }
                         self.household_error = None;
                         self.dirty = true;
                         self.last_sync_at = None;
@@ -3248,6 +3284,10 @@ impl TodoApp {
                         });
                         if let Some((old_hub, old_code)) = renew {
                             self.sync_jobs.push(Job::Close { hub: old_hub, code: old_code });
+                        }
+                        // Moving to where the household is: the old code is replaced.
+                        if household {
+                            self.store.shares.retain(|s| s.list_id != list_id);
                         }
                         let dialog = self.share_dialog.as_mut().filter(|d| d.list == Some(list_id));
                         if self.store.lists.iter().any(|l| l.id == list_id) && !self.store.shares.iter().any(|s| s.list_id == list_id) {
@@ -3344,6 +3384,9 @@ impl TodoApp {
         }
         let shares = self.store.shares.len();
         let before = self.store.household.clone();
+        if out.request.changes.iter().any(|c| c.kind == "share") {
+            self.household_old_hub = !sync::household_refused(out, resp).is_empty();
+        }
         let joins = sync::household_apply(&mut self.store, out, resp);
         if let Some(hh) = self.store.household.as_mut() {
             hh.share.last_sync = Some(Local::now().naive_local());
@@ -3425,7 +3468,16 @@ impl TodoApp {
         let Some(hh) = self.store.household.as_mut() else { return };
         hh.left.retain(|l| *l != list);
         let hub = hh.share.hub.clone();
+        let on_service = sync::is_service(&hub);
         match self.store.shares.iter_mut().find(|s| s.list_id == list) {
+            // On a hub at home, in a household on RustDo sharing: it gets a code there, as the
+            // others may not reach the hub. Until then it keeps syncing as it did.
+            Some(s) if on_service && !sync::is_service(&s.hub) => {
+                s.household = false;
+                if self.household_pending.insert(list) {
+                    self.sync_jobs.push(Job::Share { hub, list_id: list });
+                }
+            }
             Some(s) => {
                 s.household = true;
                 self.dirty = true;
@@ -3462,21 +3514,36 @@ impl TodoApp {
             ui.add(egui::Label::new(RichText::new(text).weak().small()).wrap());
         };
         let Some(hh) = self.store.household.clone() else {
+            let own_hub = self.store.settings.hub.clone().filter(|h| !sync::is_service(h));
             small(ui, tr("Share lists with the people you live with. Everyone in a household sees the lists shared with it, and new lists show up for them by themselves."));
+            // Someone with their own hub: say where the household goes (their hub, unless they
+            // pick RustDo sharing).
+            let mut use_own = own_hub.is_some() && self.household_own_hub.unwrap_or(true);
+            if let Some(hub) = &own_hub {
+                ui.radio_value(&mut use_own, false, tr("RustDo sharing: free, encrypted, works anywhere"));
+                ui.radio_value(&mut use_own, true, format!("{} ({hub})", tr("My own RustDo Hub")));
+                self.household_own_hub = Some(use_own);
+            }
             ui.horizontal_wrapped(|ui| {
                 let busy = self.household_making.is_some();
                 if ui.add_enabled(!busy, egui::Button::new(tr("Start a household"))).clicked() {
                     let id = Uuid::new_v4();
                     self.household_making = Some(id);
                     self.household_error = None;
-                    let hub = self.store.settings.hub.clone().filter(|h| !sync::is_service(h)).unwrap_or_else(sync::service);
+                    let hub = own_hub.clone().filter(|_| use_own).unwrap_or_else(sync::service);
                     self.sync_jobs.push(Job::Share { hub, list_id: id });
+                }
+                if ui.add_enabled(!busy, egui::Button::new(tr("Join a household…"))).clicked() {
+                    self.open_share_dialog(None);
+                    if let Some(d) = self.share_dialog.as_mut() {
+                        d.household = true;
+                    }
+                    self.close_settings(ui);
                 }
                 if busy {
                     ui.spinner();
                 }
             });
-            small(ui, tr("Someone sent you a household code or link? Use Join a shared list."));
             if let Some(e) = &self.household_error {
                 ui.label(RichText::new(e).color(danger()).small());
             }
@@ -3491,6 +3558,39 @@ impl TodoApp {
                 copy_button(ui, tr("Copy link"), move || link.clone());
             }
         });
+        if sync::is_service(&hh.share.hub) {
+            small(ui, tr("On their phone: Settings, Sync & sharing, Join a household…"));
+        } else {
+            // The code alone isn't enough: they need the hub's address too.
+            small(ui, tr("On their phone: Settings, Sync & sharing, Join a household…, then “My own RustDo Hub” with this address and the code:"));
+            ui.horizontal_wrapped(|ui| {
+                ui.add(egui::Label::new(RichText::new(&hh.share.hub).monospace()).selectable(true).wrap());
+                copy_button(ui, tr("Copy address"), || hh.share.hub.clone());
+            });
+            small(ui, tr("Easier: move the household and its lists to RustDo sharing. Then a link is all they need, and it works away from home. Anything else using these lists' old codes (like Home Assistant) has to join again."));
+            ui.horizontal(|ui| {
+                let busy = self.household_making.is_some();
+                if ui.add_enabled(!busy, egui::Button::new(tr("Move to RustDo sharing"))).clicked() {
+                    let id = Uuid::new_v4();
+                    self.household_making = Some(id);
+                    self.household_error = None;
+                    self.sync_jobs.push(Job::Share { hub: sync::service(), list_id: id });
+                }
+                if busy {
+                    ui.spinner();
+                }
+            });
+        }
+        if self.household_old_hub {
+            ui.add(
+                egui::Label::new(
+                    RichText::new(tr("Your RustDo Hub is too old for households, so the others don't get these lists yet. Update it to 0.7.8 or newer; the lists follow by themselves."))
+                        .color(danger())
+                        .small(),
+                )
+                .wrap(),
+            );
+        }
         let mut auto = hh.auto;
         if ui.checkbox(&mut auto, tr("Share new lists with the household")).changed() {
             if let Some(h) = self.store.household.as_mut() {
@@ -3731,6 +3831,7 @@ impl TodoApp {
         let list = dialog.list;
         let existing = list.and_then(|id| self.store.shares.iter().find(|s| s.list_id == id)).cloned();
         let title = match (list, &existing) {
+            (None, _) if dialog.household => tr("Join a household"),
             (None, _) => tr("Join a shared list"),
             (Some(_), Some(_)) => tr("Shared list"),
             (Some(_), None) => tr("Share list"),

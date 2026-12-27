@@ -612,12 +612,25 @@ pub fn is_household(code: &str, resp: &SyncResponse) -> bool {
     first.changes.iter().any(|i| i.kind == "list" && i.data.get("household").and_then(Value::as_bool) == Some(true))
 }
 
+/// The lists shared with the household that the hub didn't take (it always answers with what
+/// it was just sent): it's from before 0.7.8 and doesn't know households.
+pub fn household_refused(out: &Outgoing, resp: &SyncResponse) -> Vec<Uuid> {
+    out.request
+        .changes
+        .iter()
+        .filter(|c| c.kind == "share" && !resp.changes.iter().any(|r| r.kind == "share" && r.id == c.id))
+        .map(|c| c.id)
+        .collect()
+}
+
 /// Applies the household's answer: lists shared with it are marked as household lists here,
 /// and lists taken out stop syncing. Returns the lists to join (hub, code): they're joined
 /// like any shared list, and until they are the household catches up from the same point,
 /// so they come again.
 pub fn household_apply(store: &mut Store, out: &Outgoing, resp: &SyncResponse) -> Vec<(String, String)> {
     let Some(mut hh) = store.household.take() else { return Vec::new() };
+    let arrived: std::collections::HashSet<Uuid> = resp.changes.iter().filter(|i| i.kind == "share").map(|i| i.id).collect();
+    let refused = household_refused(out, resp);
     let (resp, unreadable) = opened(&hh.share.code, resp);
     for (id, fp) in &out.sent {
         match fp {
@@ -625,6 +638,10 @@ pub fn household_apply(store: &mut Store, out: &Outgoing, resp: &SyncResponse) -
             None => hh.share.known.remove(id),
         };
     }
+    // Not on the hub after all: a hub from before 0.7.8 drops these entries without a word.
+    // Forgotten here, so they're sent again (and arrive once the hub is updated).
+    let house = hh.share.list_id;
+    hh.share.known.retain(|id, _| *id == house || !(refused.contains(id) || (out.request.since == 0 && !arrived.contains(id))));
     let local = |store: &Store, id: Uuid| store.shares.iter().find(|s| s.list_id == id && s.household).map(|s| fingerprint(&household_entry(s)));
     let mut to_join = Vec::new();
     for item in resp.changes.iter().filter(|i| i.kind == "share" && i.id != hh.share.list_id) {
@@ -648,9 +665,11 @@ pub fn household_apply(store: &mut Store, out: &Outgoing, resp: &SyncResponse) -
         match store.shares.iter_mut().find(|s| s.list_id == id) {
             Some(share) => {
                 share.household = true;
-                // A new code (made on another device): sync under that one from now on.
+                // A new code (made on another device, or the household moved): sync under that
+                // one from now on. What was last synced is kept, so only what changed here goes
+                // up, not old copies of what others changed since.
                 if share.code != code {
-                    *share = Share { hub: hub.into(), code: code.into(), rev: 0, known: HashMap::new(), last_sync: None, list_base: None, ..share.clone() };
+                    *share = Share { hub: hub.into(), code: code.into(), rev: 0, last_sync: None, list_ready: false, ..share.clone() };
                 }
                 hh.share.known.insert(id, fingerprint(&household_entry(share)));
             }
@@ -970,6 +989,72 @@ mod tests {
         household_round(&mut bob, &mut hub, &mut lists, 3100);
         assert!(bob.shares.is_empty());
         assert!(bob.tasks.iter().any(|t| t.title == "Milk"));
+    }
+
+    #[test]
+    fn a_moved_list_keeps_what_others_changed() {
+        let house = Uuid::new_v4();
+        let (mut alice, _, mut bob, mut b_share, mut old, list) = setup();
+        round(&mut bob, &mut b_share, &mut old, 1500);
+        let milk = alice.tasks[0].id;
+        assert!(bob.task(milk).is_some());
+        // Alice moves it to a new code, then changes it; Bob still has the old copy.
+        let mut new = FakeHub { list_id: Some(list), ..Default::default() };
+        let mut a_share = Share { code: "CCCC-DDDD".into(), household: true, ..share_for(list) };
+        alice.task_mut(milk).unwrap().title = "Oat milk".into();
+        round(&mut alice, &mut a_share, &mut new, 2000);
+        alice.shares.push(a_share);
+        alice.household = Some(Household::new(house, "http://hub".into(), "HOUS-E123".into()));
+        let mut hub = FakeHub { list_id: Some(house), ..Default::default() };
+        household_round(&mut alice, &mut hub, &mut new, 2100);
+        // Bob already has the list, so it isn't joined again: it changes over to the new code.
+        bob.shares.push(b_share);
+        bob.household = Some(Household::new(house, "http://hub".into(), "HOUS-E123".into()));
+        assert_eq!(household_round(&mut bob, &mut hub, &mut new, 3000), 0);
+        let mut b_share = bob.shares.remove(0);
+        assert_eq!((b_share.code.as_str(), b_share.household), ("CCCC-DDDD", true));
+        round(&mut bob, &mut b_share, &mut new, 3100);
+        assert_eq!(bob.task(milk).unwrap().title, "Oat milk");
+        assert_eq!(bob.lists.iter().filter(|l| l.id == list).count(), 1);
+    }
+
+    #[test]
+    fn a_household_on_an_old_hub_recovers_once_its_updated() {
+        let house = Uuid::new_v4();
+        let mut hub = FakeHub { list_id: Some(house), ..Default::default() };
+        let mut alice = Store::new();
+        let list = alice.add_list("Shopping").unwrap();
+        alice.shares.push(Share { household: true, ..share_for(list) });
+        alice.household = Some(Household::new(house, "http://hub".into(), "HOUS-E123".into()));
+        // An old hub keeps the household's own item and drops the lists.
+        let old = |hub: &mut FakeHub, out: &Outgoing| {
+            let mut req = out.request.clone();
+            req.changes.retain(|c| c.kind != "share");
+            hub.sync(&req)
+        };
+        for ms in [1000, 2000] {
+            let out = household_outgoing(&alice, ms).unwrap();
+            let resp = old(&mut hub, &out);
+            assert_eq!(household_refused(&out, &resp), [list], "sent again each round");
+            household_apply(&mut alice, &out, &resp);
+            assert_eq!(alice.shares.len(), 1, "it keeps syncing here");
+        }
+        // 0.7.11 and before took it as sent: found out when everything is asked for again.
+        let entry = fingerprint(&household_entry(&alice.shares[0]));
+        let hh = alice.household.as_mut().unwrap();
+        hh.share.known.insert(list, entry);
+        hh.share.rev = 0;
+        let out = household_outgoing(&alice, 3000).unwrap();
+        assert!(out.request.changes.is_empty());
+        let resp = old(&mut hub, &out);
+        household_apply(&mut alice, &out, &resp);
+        // The hub is updated: the list gets there.
+        let out = household_outgoing(&alice, 4000).unwrap();
+        let resp = hub.sync(&out.request);
+        assert!(household_refused(&out, &resp).is_empty());
+        household_apply(&mut alice, &out, &resp);
+        assert!(hub.items.contains_key(&list));
+        assert!(household_outgoing(&alice, 5000).unwrap().request.changes.is_empty());
     }
 
     #[test]

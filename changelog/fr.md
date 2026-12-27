@@ -3,6 +3,17 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.7.12 - 2026-12-27
+
+### Améliorations
+- Foyer : un bouton « Rejoindre un foyer… » et, sous votre code, les étapes pour l'autre personne. Pour un foyer sur votre propre RustDo Hub, son adresse est aussi affichée, car il faut les deux.
+- Foyer : passez-le de votre propre RustDo Hub au Partage RustDo avec un bouton ; ses listes suivent. Un lien suffit alors aux autres, et cela marche aussi hors de la maison.
+- À la création d'un foyer, vous choisissez où le garder si vous utilisez votre propre RustDo Hub.
+
+### Corrections
+- Foyer sur un RustDo Hub antérieur à 0.7.8 : les listes n'arrivaient jamais chez les autres, sans rien signaler. RustDo vous dit maintenant de mettre le hub à jour, et les listes suivent toutes seules.
+- Quand une liste passe à un nouveau code, les autres appareils ne ramènent plus d'anciennes versions de ses tâches.
+
 ## 0.7.11 - 2026-12-27
 
 ### Nouveautés

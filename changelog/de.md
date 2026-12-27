@@ -3,6 +3,17 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.7.12 - 2026-12-27
+
+### Verbessert
+- Haushalt: ein Knopf „Haushalt beitreten…“ und unter deinem Code die Schritte für die andere Person. Bei einem Haushalt auf deinem eigenen RustDo Hub wird auch dessen Adresse gezeigt, denn sie braucht beides.
+- Haushalt: Mit einem Knopf ziehst du ihn von deinem eigenen RustDo Hub zu RustDo-Teilen um; seine Listen kommen mit. Dann genügt den anderen ein Link, und es funktioniert auch unterwegs.
+- Beim Gründen eines Haushalts wählst du, wo er liegt, wenn du einen eigenen RustDo Hub nutzt.
+
+### Behoben
+- Haushalt auf einem RustDo Hub vor 0.7.8: Die Listen kamen nie bei den anderen an, ohne Hinweis. RustDo sagt dir jetzt, dass du den Hub aktualisieren sollst, und die Listen folgen von selbst.
+- Zieht eine Liste auf einen neuen Code um, bringen die anderen Geräte keine alten Fassungen ihrer Aufgaben mehr zurück.
+
 ## 0.7.11 - 2026-12-27
 
 ### Neu

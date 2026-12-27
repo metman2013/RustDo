@@ -3,6 +3,17 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.7.12 - 2026-12-27
+
+### Mejoras
+- Hogar: un botón «Unirse a un hogar…» y, bajo tu código, los pasos para la otra persona. Si el hogar está en tu propio RustDo Hub, también se muestra su dirección, porque necesita ambas cosas.
+- Hogar: pásalo de tu propio RustDo Hub a Compartir de RustDo con un botón; sus listas van con él. Así a los demás les basta un enlace, y funciona fuera de casa.
+- Al crear un hogar eliges dónde guardarlo, si usas tu propio RustDo Hub.
+
+### Correcciones
+- Hogar en un RustDo Hub anterior a 0.7.8: las listas nunca llegaban a los demás, sin ningún aviso. Ahora RustDo te dice que actualices el hub, y las listas llegan solas.
+- Al pasar una lista a un código nuevo, los otros dispositivos ya no recuperan versiones antiguas de sus tareas.
+
 ## 0.7.11 - 2026-12-27
 
 ### Novedades
