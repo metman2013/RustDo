@@ -77,11 +77,28 @@ public class TasksWidget extends AppWidgetProvider {
         setView(c, widgetId, next);
         AppWidgetManager m = AppWidgetManager.getInstance(c);
         update(c, m, widgetId);
-        m.notifyAppWidgetViewDataChanged(new int[] {widgetId}, R.id.widget_list);
-        // The heading on its own as well, last: some home screens keep the old one from the
-        // full redraw above (as they did when a widget was first placed).
-        updateTitle(c, widgetId, next, store);
+        if (!builtRows()) {
+            m.notifyAppWidgetViewDataChanged(new int[] {widgetId}, R.id.widget_list);
+            // The heading on its own as well, last: some home screens keep the old one from
+            // the full redraw above (as they did when a widget was first placed).
+            updateTitle(c, widgetId, next, store);
+        }
     }
+
+    /**
+     * Whether the rows go with the widget itself (Android 12's RemoteCollectionItems), in one
+     * update with the title, instead of from TasksWidgetService. Google's Android 16 doesn't
+     * redraw a widget properly when it's updated and then told its rows changed (the title
+     * stayed put on a Pixel); built rows avoid that. Samsung's home screen keeps the service,
+     * which works there.
+     */
+    static boolean builtRows() {
+        return android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+                && !"samsung".equalsIgnoreCase(android.os.Build.MANUFACTURER);
+    }
+
+    /** At most this many rows when they're built with the widget (one update carries them all). */
+    private static final int MAX_ROWS = 100;
 
     private static PendingIntent switchIntent(Context c, int widgetId, int step) {
         Intent i = new Intent(c, TasksWidget.class).setAction(ACTION_SWITCH)
@@ -108,13 +125,14 @@ public class TasksWidget extends AppWidgetProvider {
         int[] ids = m.getAppWidgetIds(new ComponentName(c, TasksWidget.class));
         if (ids.length == 0) return;
         for (int id : ids) update(c, m, id);
-        m.notifyAppWidgetViewDataChanged(ids, R.id.widget_list);
+        if (!builtRows()) m.notifyAppWidgetViewDataChanged(ids, R.id.widget_list);
     }
 
     static void update(Context c, AppWidgetManager m, int widgetId) {
         String view = view(c, widgetId);
         RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.widget);
-        String title = title(c, view, TaskStore.load(c));
+        JSONObject store = TaskStore.load(c);
+        String title = title(c, view, store);
         rv.setTextViewText(R.id.widget_title, title);
         rv.setContentDescription(R.id.widget_title, title);
 
@@ -129,9 +147,21 @@ public class TasksWidget extends AppWidgetProvider {
         rv.setOnClickPendingIntent(R.id.widget_prev, switchIntent(c, widgetId, -1));
         rv.setOnClickPendingIntent(R.id.widget_next, switchIntent(c, widgetId, 1));
 
-        Intent svc = new Intent(c, TasksWidgetService.class).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId);
-        svc.setData(Uri.parse(svc.toUri(Intent.URI_INTENT_SCHEME)));
-        rv.setRemoteAdapter(R.id.widget_list, svc);
+        if (builtRows()) {
+            RemoteViews.RemoteCollectionItems.Builder items = new RemoteViews.RemoteCollectionItems.Builder()
+                    .setHasStableIds(true)
+                    .setViewTypeCount(1);
+            int n = 0;
+            for (TasksWidgetService.Row r : TasksWidgetService.rows(c, view, store)) {
+                if (n++ >= MAX_ROWS) break;
+                items.addItem(r.id.hashCode(), TasksWidgetService.rowView(c, r));
+            }
+            rv.setRemoteAdapter(R.id.widget_list, items.build());
+        } else {
+            Intent svc = new Intent(c, TasksWidgetService.class).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId);
+            svc.setData(Uri.parse(svc.toUri(Intent.URI_INTENT_SCHEME)));
+            rv.setRemoteAdapter(R.id.widget_list, svc);
+        }
         rv.setEmptyView(R.id.widget_list, R.id.widget_empty);
 
         // Rows fill in the task id; the template says what to do with it.
@@ -144,7 +174,7 @@ public class TasksWidget extends AppWidgetProvider {
     @Override
     public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
         for (int id : ids) update(c, m, id);
-        m.notifyAppWidgetViewDataChanged(ids, R.id.widget_list);
+        if (!builtRows()) m.notifyAppWidgetViewDataChanged(ids, R.id.widget_list);
     }
 
     @Override
