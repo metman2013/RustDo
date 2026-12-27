@@ -5308,6 +5308,9 @@ impl TodoApp {
                             ThemeChoice::Dark => ("🌙", ThemeChoice::System, tr("Theme: dark")),
                         };
                         self.settings_button(ui, narrow);
+                        if ui.add(egui::Button::new("❓").selected(self.help.is_some())).tip(tr("How RustDo works (F1)")).clicked() {
+                            self.help = if self.help.is_some() { None } else { Some(String::new()) };
+                        }
                         if ui.button(icon).tip(tip).clicked() {
                             self.store.settings.theme = next;
                             apply_theme(ui.ctx(), next);

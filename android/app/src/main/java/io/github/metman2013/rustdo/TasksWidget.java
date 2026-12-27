@@ -69,13 +69,18 @@ public class TasksWidget extends AppWidgetProvider {
 
     /** Moves a widget `step` places along (wrapping round) and redraws it. */
     static void step(Context c, int widgetId, int step) {
-        java.util.List<String> all = views(TaskStore.load(c));
+        JSONObject store = TaskStore.load(c);
+        java.util.List<String> all = views(store);
         int at = Math.max(0, all.indexOf(view(c, widgetId)));
         int n = all.size();
-        setView(c, widgetId, all.get(((at + step) % n + n) % n));
+        String next = all.get(((at + step) % n + n) % n);
+        setView(c, widgetId, next);
         AppWidgetManager m = AppWidgetManager.getInstance(c);
         update(c, m, widgetId);
         m.notifyAppWidgetViewDataChanged(new int[] {widgetId}, R.id.widget_list);
+        // The heading on its own as well, last: some home screens keep the old one from the
+        // full redraw above (as they did when a widget was first placed).
+        updateTitle(c, widgetId, next, store);
     }
 
     private static PendingIntent switchIntent(Context c, int widgetId, int step) {
@@ -88,8 +93,13 @@ public class TasksWidget extends AppWidgetProvider {
 
     /** Sets just the heading, from the same moment the rows were read (see the factory). */
     static void updateTitle(Context c, int widgetId, String view, JSONObject store) {
+        // Only if it's still what the widget shows (a redraw for an earlier view can finish
+        // after the arrows moved on).
+        if (!view.equals(view(c, widgetId))) return;
         RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.widget);
-        rv.setTextViewText(R.id.widget_title, title(c, view, store));
+        String title = title(c, view, store);
+        rv.setTextViewText(R.id.widget_title, title);
+        rv.setContentDescription(R.id.widget_title, title);
         AppWidgetManager.getInstance(c).partiallyUpdateAppWidget(widgetId, rv);
     }
 
@@ -104,7 +114,9 @@ public class TasksWidget extends AppWidgetProvider {
     static void update(Context c, AppWidgetManager m, int widgetId) {
         String view = view(c, widgetId);
         RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.widget);
-        rv.setTextViewText(R.id.widget_title, title(c, view, TaskStore.load(c)));
+        String title = title(c, view, TaskStore.load(c));
+        rv.setTextViewText(R.id.widget_title, title);
+        rv.setContentDescription(R.id.widget_title, title);
 
         // Opens RustDo on what this widget shows (rustdo://open/myday, /important or
         // /list/<id>, read by the Rust app
