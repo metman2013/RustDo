@@ -13,7 +13,10 @@ Each release needs its entry in all three (a test checks the current version).
 ## 0.7.13 - 2026-12-27
 
 ### New
-- Chores lists: hide repeating chores until they're close to due. Next to 🔁, choose how many days before (only for this device); a chore's details can set its own. The Android widget follows it too.
+- Chores lists: hide repeating chores until they're close to due. Tap 📅 and, under 🔁, choose how many days before (only for this device); a chore's details can set its own. The Android widget follows it too.
+
+### Improved
+- Chores lists: the day filter is one small 📅 button beside the people, so more chores fit on a phone's screen.
 
 ## 0.7.12 - 2026-12-27
 

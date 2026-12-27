@@ -6,7 +6,10 @@ traducidas. Las versiones que falten aquí aparecen en inglés.
 ## 0.7.13 - 2026-12-27
 
 ### Novedades
-- Tareas de casa: oculta las tareas repetidas hasta que estén cerca de vencer. Junto a 🔁, elige cuántos días antes (solo para este dispositivo); cada tarea puede tener el suyo en sus detalles. El widget de Android también lo sigue.
+- Tareas de casa: oculta las tareas repetidas hasta que estén cerca de vencer. Toca 📅 y, en 🔁, elige cuántos días antes (solo para este dispositivo); cada tarea puede tener el suyo en sus detalles. El widget de Android también lo sigue.
+
+### Mejoras
+- Tareas de casa: el filtro por día es un pequeño botón 📅 junto a las personas, así caben más tareas en la pantalla del móvil.
 
 ## 0.7.12 - 2026-12-27
 

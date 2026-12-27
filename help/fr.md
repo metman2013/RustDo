@@ -30,8 +30,8 @@ Transformez n'importe quelle liste en tâches ménagères : clic droit (appui lo
 - 🔄 Chacun son tour : quand une tâche répétée est faite, la suivante passe à la personne suivante. Chaque sous-tâche avec une personne avance aussi. Décochez Chacun son tour sur une sous-tâche pour la garder avec la même personne.
 - Attribution : cocher la tâche de quelqu'un d'autre compte pour cette personne (« Faite par Kim »). Une tâche partagée compte pour chacun.
 - Les boutons sous le nom de la liste montrent les tâches de tout le monde, les vôtres ou celles d'une personne. « Faites cette semaine » compte celles de chacun.
-- Trop d'un coup ? À côté de 📅, choisissez Aujourd'hui, Demain, un jour de la semaine, les 7 prochains jours ou Sans date pour ne voir que ces tâches. Aujourd'hui inclut celles en retard. Cela ne change que l'affichage sur cet appareil.
-- Les tâches répétées peuvent rester masquées jusqu'à ce qu'elles approchent : à côté de 🔁, choisissez combien de jours avant l'échéance elles apparaissent (sur cet appareil uniquement). S'il faut plus de marge pour l'une d'elles, réglez « Montrer dans la liste » dans ses détails ; cela vaut pour tous. Une ligne sous la liste indique combien attendent.
+- Trop d'un coup ? Touchez 📅 et choisissez Aujourd'hui, Demain, un jour de la semaine, les 7 prochains jours ou Sans date pour ne voir que ces tâches. Aujourd'hui inclut celles en retard. Cela ne change que l'affichage sur cet appareil.
+- Les tâches répétées peuvent rester masquées jusqu'à ce qu'elles approchent : touchez 📅 et, sous 🔁, choisissez combien de jours avant l'échéance elles apparaissent (sur cet appareil uniquement). S'il faut plus de marge pour l'une d'elles, réglez « Montrer dans la liste » dans ses détails ; cela vaut pour tous. Une ligne sous la liste indique combien attendent.
 
 ## Partage et synchronisation
 - Partager une liste : clic droit sur la liste (appui long sur un téléphone), puis Partager la liste. Envoyez le code ou le lien aux personnes concernées. Elles ouvrent le lien, ou choisissent « Rejoindre une liste partagée » dans les Paramètres, sous Partage familial.

@@ -7261,6 +7261,9 @@ impl TodoApp {
         // Monday 00:00 of this week.
         let monday = now.date() - Duration::days(now.date().weekday().num_days_from_monday() as i64);
         let tally = self.store.tally(list, monday.and_hms_opt(0, 0, 0).unwrap_or(now));
+        let today = now.date();
+        let mut day = self.store.settings.chore_day;
+        let mut ahead = self.store.settings.chores_ahead;
         let mut pick: Option<Option<String>> = None;
         ui.horizontal_wrapped(|ui| {
             if ui.selectable_label(self.chores_filter.is_none(), tr("Everyone")).clicked() {
@@ -7278,41 +7281,36 @@ impl TodoApp {
             if me.is_empty() && ui.small_button(tr("👤 Set your name…")).clicked() {
                 self.name_prompt = Some((String::new(), None));
             }
+            // Which day, and when repeating chores show up: in one small menu, as this bar is
+            // above the list on a phone too. Lit up while it leaves chores out.
+            let text = if day.is_any() { "📅 ⏷".to_string() } else { format!("📅 {}", day.label(today)) };
+            let mut text = RichText::new(text);
+            if !day.is_any() || ahead.is_some() {
+                text = text.color(accent()).strong();
+            }
+            ui.menu_button(text, |ui| {
+                ui.set_max_width(300.0_f32.min(ui.ctx().screen_rect().width() - 40.0));
+                ui.label(RichText::new(tr("📅 Which day")).strong()).on_hover_text(tr("Show just one day's chores (only on this device)"));
+                ui.horizontal_wrapped(|ui| {
+                    for choice in ChoreDay::choices(today) {
+                        ui.selectable_value(&mut day, choice, choice.label(today));
+                    }
+                });
+                ui.separator();
+                ui.label(RichText::new(tr("🔁 Show repeating chores")).strong())
+                    .on_hover_text(tr("Hides repeating chores until they're close to due (only on this device). A chore's details can say otherwise."));
+                ui.horizontal_wrapped(|ui| {
+                    for choice in std::iter::once(None).chain(SHOW_BEFORE.map(Some)) {
+                        ui.selectable_value(&mut ahead, choice, show_before_label(choice));
+                    }
+                });
+            })
+            .response
+            .on_hover_text(tr("Which chores to show"));
         });
         if let Some(p) = pick {
             self.chores_filter = p;
         }
-        let today = now.date();
-        let mut day = self.store.settings.chore_day;
-        ui.horizontal(|ui| {
-            ui.label("📅");
-            egui::ComboBox::from_id_salt("chore_day")
-                .selected_text(day.label(today))
-                .height(480.0)
-                .show_ui(ui, |ui| {
-                    for choice in ChoreDay::choices(today) {
-                        ui.selectable_value(&mut day, choice, choice.label(today));
-                    }
-                })
-                .response
-                .on_hover_text(tr("Show just one day's chores (only on this device)"));
-        });
-        // Repeating chores: only when they're close.
-        let mut ahead = self.store.settings.chores_ahead;
-        ui.horizontal(|ui| {
-            ui.label("🔁");
-            ui.label(tr("Show repeating chores"));
-            egui::ComboBox::from_id_salt("chores_ahead")
-                .selected_text(show_before_label(ahead))
-                .height(480.0)
-                .show_ui(ui, |ui| {
-                    for choice in std::iter::once(None).chain(SHOW_BEFORE.map(Some)) {
-                        ui.selectable_value(&mut ahead, choice, show_before_label(choice));
-                    }
-                })
-                .response
-                .on_hover_text(tr("Hides repeating chores until they're close to due (only on this device). A chore's details can say otherwise."));
-        });
         if ahead != self.store.settings.chores_ahead {
             self.store.settings.chores_ahead = ahead;
             self.show_upcoming = None;

@@ -6,7 +6,10 @@ traduites. Les versions absentes ici s'affichent en anglais.
 ## 0.7.13 - 2026-12-27
 
 ### Nouveautés
-- Tâches ménagères : masquez les tâches répétées jusqu'à l'approche de leur échéance. À côté de 🔁, choisissez combien de jours avant (sur cet appareil uniquement) ; chaque tâche peut avoir le sien dans ses détails. Le widget Android en tient compte aussi.
+- Tâches ménagères : masquez les tâches répétées jusqu'à l'approche de leur échéance. Touchez 📅 et, sous 🔁, choisissez combien de jours avant (sur cet appareil uniquement) ; chaque tâche peut avoir le sien dans ses détails. Le widget Android en tient compte aussi.
+
+### Améliorations
+- Tâches ménagères : le filtre par jour est un petit bouton 📅 à côté des personnes, pour que plus de tâches tiennent sur l'écran d'un téléphone.
 
 ## 0.7.12 - 2026-12-27
 
