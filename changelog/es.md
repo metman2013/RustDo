@@ -11,6 +11,9 @@ traducidas. Las versiones que falten aquí aparecen en inglés.
 ### Mejoras
 - Tareas de casa: el filtro por día es un pequeño botón 📅 junto a las personas, así caben más tareas en la pantalla del móvil.
 
+### Correcciones
+- Widget de Android: al marcar una tarea repetida con RustDo cerrado, ahora se respetan «Turnarse» y «Contar desde que se hace» y se anota quién la hizo, como en la app.
+
 ## 0.7.12 - 2026-12-27
 
 ### Mejoras

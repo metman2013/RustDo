@@ -18,6 +18,9 @@ Each release needs its entry in all three (a test checks the current version).
 ### Improved
 - Chores lists: the day filter is one small 📅 button beside the people, so more chores fit on a phone's screen.
 
+### Fixed
+- Android widget: ticking off a repeating chore while RustDo is closed follows "Take turns" and "Count from when it's done", and gives the credit, as in the app.
+
 ## 0.7.12 - 2026-12-27
 
 ### Improved

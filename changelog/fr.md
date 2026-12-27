@@ -11,6 +11,9 @@ traduites. Les versions absentes ici s'affichent en anglais.
 ### Améliorations
 - Tâches ménagères : le filtre par jour est un petit bouton 📅 à côté des personnes, pour que plus de tâches tiennent sur l'écran d'un téléphone.
 
+### Corrections
+- Widget Android : cocher une tâche répétée quand RustDo est fermé respecte maintenant « Chacun son tour » et « Compter à partir de sa réalisation » et note qui l'a faite, comme dans l'appli.
+
 ## 0.7.12 - 2026-12-27
 
 ### Améliorations

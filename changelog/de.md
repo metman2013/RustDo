@@ -11,6 +11,9 @@
 ### Verbessert
 - Haushaltslisten: Der Tagesfilter ist ein kleiner 📅-Knopf neben den Personen, so passen mehr Aufgaben auf den Handybildschirm.
 
+### Behoben
+- Android-Widget: Hakst du eine wiederkehrende Aufgabe ab, während RustDo geschlossen ist, gelten jetzt „Abwechseln“ und „Ab Erledigung zählen“ wie in der App, und sie wird gutgeschrieben.
+
 ## 0.7.12 - 2026-12-27
 
 ### Verbessert
