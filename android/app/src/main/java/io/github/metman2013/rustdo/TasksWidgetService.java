@@ -114,7 +114,7 @@ public class TasksWidgetService extends RemoteViewsService {
                 } else if (TasksWidget.IMPORTANT.equals(view)) {
                     in = t.optBoolean("important");
                 } else {
-                    in = view.equals("list:" + t.optString("list_id"));
+                    in = view.equals("list:" + t.optString("list_id")) && !TaskStore.isUpcoming(store, t, today);
                 }
                 if (in) tasks.add(t);
             }

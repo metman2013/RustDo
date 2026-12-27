@@ -12,9 +12,12 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -104,27 +107,146 @@ final class TaskStore {
             }
             JSONObject store = load(c);
             if (store == null) return;
-            JSONArray tasks = store.getJSONArray("tasks");
-            for (int i = 0; i < tasks.length(); i++) {
-                JSONObject t = tasks.getJSONObject(i);
-                if (!taskId.equals(t.optString("id"))) continue;
-                if (t.optBoolean("done") == done) return;
-                t.put("done", done);
-                t.put("completed_at", done ? now() : JSONObject.NULL);
-                if (done) {
-                    JSONObject next = nextOccurrence(t);
-                    if (next != null) {
-                        // The completed one stops repeating, as in RustDo (Store::set_done).
-                        t.put("recurrence", "Never");
-                        insert(tasks, i, next);
-                    }
-                }
-                save(c, store);
-                return;
-            }
+            if (tick(store, taskId, done)) save(c, store);
         } catch (IOException | JSONException e) {
             android.util.Log.w("RustDo", "widget: couldn't tick off a task", e);
         }
+    }
+
+    /**
+     * Store::set_done: ticks a task off or back on in `store`; a repeating one gets its next
+     * one, and a chore its credit. Whether anything changed.
+     */
+    static boolean tick(JSONObject store, String taskId, boolean done) throws JSONException {
+        JSONArray tasks = store.getJSONArray("tasks");
+        for (int i = 0; i < tasks.length(); i++) {
+            JSONObject t = tasks.getJSONObject(i);
+            if (!taskId.equals(t.optString("id"))) continue;
+            if (t.optBoolean("done") == done) return false;
+            boolean chores = isChores(store, t.optString("list_id"));
+            String me = myName(store);
+            // Who's in the list, before this one's credit is noted.
+            List<String> people = done && chores && t.optBoolean("take_turns") ? people(store, t.optString("list_id")) : null;
+            t.put("done", done);
+            t.put("completed_at", done ? now() : JSONObject.NULL);
+            List<String> who = names(t, "assignee", "also_assigned");
+            if (chores) {
+                // The credit goes to whoever it's for, else to you.
+                List<String> credit = new ArrayList<>();
+                if (done && !who.isEmpty()) credit = who;
+                else if (done && !me.isEmpty()) credit.add(me);
+                setNames(t, "done_by", "done_by_also", credit);
+            }
+            if (!done) return true;
+            JSONObject next = nextOccurrence(t);
+            if (next == null) return true;
+            if (people != null) {
+                // Anyone's: whoever's after you.
+                String after = who.isEmpty() ? nextInTurn(people, me) : null;
+                List<String> turn = after != null ? Collections.singletonList(after) : nextPeople(people, who);
+                if (turn != null) setNames(next, "assignee", "also_assigned", turn);
+                JSONArray steps = next.optJSONArray("steps");
+                for (int k = 0; steps != null && k < steps.length(); k++) {
+                    JSONObject s = steps.optJSONObject(k);
+                    if (s == null || s.optBoolean("keeps_person")) continue;
+                    List<String> moved = nextPeople(people, names(s, "assignee", "also_assigned"));
+                    if (moved != null) setNames(s, "assignee", "also_assigned", moved);
+                }
+            }
+            // The completed one stops repeating.
+            t.put("recurrence", "Never");
+            insert(tasks, i, next);
+            return true;
+        }
+        return false;
+    }
+
+    // ------------------------------------------------------------------ chores
+
+    private static boolean isChores(JSONObject store, String list) {
+        JSONArray lists = store.optJSONArray("lists");
+        for (int i = 0; lists != null && i < lists.length(); i++) {
+            JSONObject l = lists.optJSONObject(i);
+            if (l != null && l.optBoolean("chores") && l.optString("id").equals(list)) return true;
+        }
+        return false;
+    }
+
+    private static String myName(JSONObject store) {
+        JSONObject settings = store.optJSONObject("settings");
+        return settings == null || settings.isNull("my_name") ? "" : settings.optString("my_name").trim();
+    }
+
+    private static int indexOf(List<String> names, String name) {
+        for (int i = 0; i < names.size(); i++) if (names.get(i).equalsIgnoreCase(name.trim())) return i;
+        return -1;
+    }
+
+    private static void addName(List<String> names, String name) {
+        name = name.trim();
+        if (!name.isEmpty() && indexOf(names, name) < 0) names.add(name);
+    }
+
+    /** The people in `first` and then `also`, each once (names_of). */
+    private static List<String> names(JSONObject o, String first, String also) {
+        List<String> out = new ArrayList<>();
+        if (!o.isNull(first)) addName(out, o.optString(first));
+        JSONArray more = o.optJSONArray(also);
+        for (int i = 0; more != null && i < more.length(); i++) addName(out, more.optString(i));
+        return out;
+    }
+
+    private static void setNames(JSONObject o, String first, String also, List<String> names) throws JSONException {
+        o.remove(first);
+        o.remove(also);
+        if (!names.isEmpty()) o.put(first, names.get(0));
+        if (names.size() > 1) o.put(also, new JSONArray(names.subList(1, names.size())));
+    }
+
+    /** Store::people: everyone in a chores list, and you, in alphabetical order. */
+    private static List<String> people(JSONObject store, String list) {
+        List<String> out = new ArrayList<>();
+        JSONArray tasks = store.optJSONArray("tasks");
+        for (int i = 0; tasks != null && i < tasks.length(); i++) {
+            JSONObject t = tasks.optJSONObject(i);
+            if (t == null || !list.equals(t.optString("list_id"))) continue;
+            if (!t.isNull("assignee")) addName(out, t.optString("assignee"));
+            if (!t.isNull("done_by")) addName(out, t.optString("done_by"));
+            for (String n : names(t, "", "also_assigned")) addName(out, n);
+            for (String n : names(t, "", "done_by_also")) addName(out, n);
+            JSONArray steps = t.optJSONArray("steps");
+            for (int k = 0; steps != null && k < steps.length(); k++) {
+                JSONObject s = steps.optJSONObject(k);
+                if (s == null) continue;
+                if (!s.isNull("assignee")) addName(out, s.optString("assignee"));
+                if (!s.isNull("done_by")) addName(out, s.optString("done_by"));
+                for (String n : names(s, "", "also_assigned")) addName(out, n);
+                for (String n : names(s, "", "done_by_also")) addName(out, n);
+            }
+        }
+        addName(out, myName(store));
+        out.sort((a, b) -> a.toLowerCase(Locale.ROOT).compareTo(b.toLowerCase(Locale.ROOT)));
+        return out;
+    }
+
+    /** next_in_turn: the person after `current` (nobody: the first); null with fewer than two. */
+    private static String nextInTurn(List<String> people, String current) {
+        if (people.size() < 2) return null;
+        return people.get((indexOf(people, current) + 1) % people.size());
+    }
+
+    /** next_people_for: who's on it next time; null when it stays as it is. */
+    private static List<String> nextPeople(List<String> people, List<String> current) {
+        List<String> out = new ArrayList<>();
+        boolean same = true;
+        for (String c : current) {
+            String n = nextInTurn(people, c);
+            if (n == null || indexOf(out, n) >= 0) return null;
+            out.add(n);
+            same &= indexOf(current, n) >= 0;
+        }
+        // The same people (only the order changed): nothing moves on.
+        return out.isEmpty() || (same && current.size() > 1) ? null : out;
     }
 
     /** A reminder was shown as a notification: don't show it again. */
@@ -214,6 +336,21 @@ final class TaskStore {
         return String.format(Locale.ROOT, "%04d-%02d-%02d", c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH));
     }
 
+    /** Task::is_upcoming: a repeating chore its chores list leaves out until it's close to due. */
+    static boolean isUpcoming(JSONObject store, JSONObject t, String today) {
+        if (t.optString("recurrence", "Never").equals("Never") || today.equals(t.optString("my_day"))) return false;
+        JSONObject settings = store.optJSONObject("settings");
+        int days = t.has("show_before") ? t.optInt("show_before", -1) : settings == null ? -1 : settings.optInt("chores_ahead", -1);
+        if (days < 0) return false;
+        if (!isChores(store, t.optString("list_id"))) return false;
+        Calendar reminder = t.isNull("reminder") ? null : parseDate(t.optString("reminder"));
+        Calendar due = t.isNull("due") ? reminder : parseDate(t.optString("due"));
+        Calendar now = parseDate(today);
+        if (due == null || now == null) return false;
+        if (reminder != null && !reminder.after(now)) return false;
+        return due.after(now) && Math.round((due.getTimeInMillis() - now.getTimeInMillis()) / 86_400_000.0) > days;
+    }
+
     /** The next one of a repeating task that was just completed (Store::set_done). */
     static JSONObject nextOccurrence(JSONObject t) throws JSONException {
         String recurrence = t.optString("recurrence", "Never");
@@ -221,7 +358,9 @@ final class TaskStore {
         String due = t.isNull("due") ? null : t.optString("due", null);
         String reminder = t.isNull("reminder") ? null : t.optString("reminder", null);
         Calendar base = parseDate(due != null ? due : reminder);
-        if (base == null) base = parseDate(today());
+        // "Count from when it's done": from today, not from its due date.
+        boolean fromDone = t.optBoolean("repeat_from_done");
+        if (base == null || fromDone) base = parseDate(today());
         Calendar next = nextDate(recurrence, base, t.optInt("repeat_every", 1), t.optInt("repeat_days", 0));
         if (next == null) return null;
         long shiftDays = Math.round((next.getTimeInMillis() - base.getTimeInMillis()) / 86_400_000.0);
@@ -233,11 +372,14 @@ final class TaskStore {
         n.put("created", now());
         n.put("my_day", JSONObject.NULL);
         n.put("reminder_fired", false);
-        if (due != null) n.put("due", formatDate(next));
+        n.remove("done_by");
+        n.remove("done_by_also");
+        if (due != null || fromDone) n.put("due", formatDate(next));
         if (reminder != null && reminder.length() >= 10) {
             Calendar r = parseDate(reminder);
             if (r != null) {
-                r.add(Calendar.DAY_OF_MONTH, (int) shiftDays);
+                if (fromDone) r = next;
+                else r.add(Calendar.DAY_OF_MONTH, (int) shiftDays);
                 n.put("reminder", formatDate(r) + reminder.substring(10));
             }
         }
@@ -248,6 +390,9 @@ final class TaskStore {
                 if (s != null) {
                     s.put("id", UUID.randomUUID().toString());
                     s.put("done", false);
+                    s.remove("done_by");
+                    s.remove("done_by_also");
+                    s.remove("done_at");
                 }
             }
         }

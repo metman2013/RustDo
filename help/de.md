@@ -30,7 +30,8 @@ Mache jede Liste zur Haushaltsliste: Rechtsklick (auf dem Handy lange drücken) 
 - 🔄 Abwechseln: Ist eine wiederkehrende Aufgabe erledigt, geht die nächste an die nächste Person. Jede Unteraufgabe mit einer Person rückt mit. Wähle bei einer Unteraufgabe Abwechseln ab, damit sie bei derselben Person bleibt.
 - Anrechnung: Hakst du die Aufgabe einer anderen Person ab, zählt sie für diese Person („Erledigt von Kim“). Eine gemeinsame Aufgabe zählt für alle darauf.
 - Die Knöpfe unter dem Listennamen zeigen die Aufgaben aller, nur deine oder die einer Person. „Diese Woche erledigt“ zählt die Aufgaben jeder Person.
-- Zu viel auf einmal? Wähle neben 📅 Heute, Morgen, einen Wochentag, die nächsten 7 Tage oder Ohne Datum, um nur diese Aufgaben zu sehen. Heute enthält auch überfällige. Das ändert nur die Ansicht auf diesem Gerät.
+- Zu viel auf einmal? Tippe auf 📅 und wähle Heute, Morgen, einen Wochentag, die nächsten 7 Tage oder Ohne Datum, um nur diese Aufgaben zu sehen. Heute enthält auch überfällige. Das ändert nur die Ansicht auf diesem Gerät.
+- Wiederkehrende Aufgaben können ausgeblendet bleiben, bis sie bald fällig sind: Tippe auf 📅 und wähle unter 🔁, wie viele Tage vorher sie erscheinen (nur auf diesem Gerät). Braucht eine Aufgabe mehr Vorlauf, stelle in ihren Details „In der Liste zeigen“ ein; das gilt für alle. Eine Zeile unter der Liste sagt, wie viele noch warten.
 
 ## Teilen und Synchronisieren
 - Liste teilen: Rechtsklick auf die Liste (auf dem Handy lange drücken) und „Liste teilen“. Schicke den Code oder Link an die Personen, mit denen du teilst. Sie öffnen den Link oder wählen in den Einstellungen unter „Mit Familie teilen“ „Geteilter Liste beitreten“.

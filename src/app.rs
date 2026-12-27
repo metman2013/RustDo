@@ -6,7 +6,7 @@ use crate::mstodo;
 use crate::showlist;
 use crate::i18n::{self, plural, tr, trf};
 use crate::model::{
-    ChoreDay,
+    show_before_label, ChoreDay, ALWAYS_SHOWN, SHOW_BEFORE,
     ago, format_time, from_12h, relative_date, sort_tasks, to_12h, PlannedBucket, Recurrence, SortMode, Step, Store, Task,
     ThemeChoice, View,
 };
@@ -345,6 +345,8 @@ pub struct TodoApp {
     name_prompt: Option<(String, Option<Uuid>)>,
     /// Chores lists: whose chores are shown (`None` = everyone's).
     chores_filter: Option<String>,
+    /// The chores list showing its repeating chores that aren't due for a while, too.
+    show_upcoming: Option<Uuid>,
     alerts: Vec<Uuid>,
     /// How many reminders the reminders box showed last frame (a new one re-opens it).
     alerts_shown: usize,
@@ -554,6 +556,7 @@ impl TodoApp {
             confirm_delete_list: None,
             name_prompt: None,
             chores_filter: None,
+            show_upcoming: None,
             alerts: Vec::new(),
             alerts_shown: 0,
             alerts_open: true,
@@ -6087,6 +6090,13 @@ impl TodoApp {
                 _ => ChoreDay::Any,
             };
             let mut show_all_days = false;
+            // Repeating chores wait until they're close, unless a certain day was asked for.
+            if self.show_upcoming.is_some_and(|l| view != View::List(l)) {
+                self.show_upcoming = None;
+            }
+            let wait = chore_day.is_any();
+            let all_shown = self.show_upcoming.is_some();
+            let mut show_upcoming = None;
             let is_for = |name: Option<&str>| match (&chores_for, name) {
                 (None, _) => true,
                 (Some(_), None) => true,
@@ -6196,6 +6206,11 @@ impl TodoApp {
                 let on_all_days = open.len();
                 open.retain(|t| chore_day.shows(t, today));
                 let other_days = on_all_days - open.len();
+                // The one whose details are open stays, so it doesn't vanish while it's changed.
+                let upcoming = open.iter().filter(|t| wait && store.is_upcoming(view, t, today)).count();
+                if !all_shown {
+                    open.retain(|t| !wait || selected == Some(t.id) || !store.is_upcoming(view, t, today));
+                }
                 let mut done: Vec<&Task> = store
                     .tasks
                     .iter()
@@ -6208,6 +6223,8 @@ impl TodoApp {
 
                 if open.is_empty() && other_days > 0 {
                     empty_state(ui, "✔", tr("No chores to do for this day."));
+                } else if open.is_empty() && upcoming > 0 {
+                    empty_state(ui, "✔", tr("No chores to do right now."));
                 } else if open.is_empty() && done.is_empty() {
                     let (icon, msg) = match view {
                         View::MyDay if touch => ("☀", tr("Focus on your day. Add a task, or long-press any task and choose “Add to My Day”.")),
@@ -6289,6 +6306,16 @@ impl TodoApp {
                     });
                 }
 
+                if upcoming > 0 {
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(plural(upcoming, "{n} repeating chore isn't due soon", "{n} repeating chores aren't due soon")).weak());
+                        if ui.button(if all_shown { tr("Hide") } else { tr("Show") }).clicked() {
+                            show_upcoming = Some(!all_shown);
+                        }
+                    });
+                }
+
                 if !done.is_empty() {
                     done.sort_by_key(|t| std::cmp::Reverse(t.completed_at));
                     ui.add_space(6.0);
@@ -6306,7 +6333,13 @@ impl TodoApp {
             });
             self.list_scroll_y = scroll.state.offset.y;
             self.list_rect = Some(scroll.inner_rect);
+            if let (Some(on), View::List(list)) = (show_upcoming, view) {
+                self.show_upcoming = on.then_some(list);
+            }
             if show_all_days {
+                if let View::List(list) = view {
+                    self.show_upcoming = Some(list);
+                }
                 self.store.settings.chore_day = ChoreDay::Any;
                 self.dirty = true;
             }
@@ -6853,6 +6886,29 @@ impl TodoApp {
                                     .on_hover_text(tr("Done late? The next time is due that long after you did it, not after the old due date."))
                                     .changed();
                             });
+                            // Chores: when it shows up in the list again.
+                            if chores {
+                                ui.horizontal(|ui| {
+                                    ui.add_space(28.0);
+                                    ui.label(tr("Show in the list"));
+                                    let name = |c: Option<u32>| if c.is_none() { tr("Like the others").to_string() } else { show_before_label(c) };
+                                    let mut choice = task.show_before;
+                                    egui::ComboBox::from_id_salt("show_before")
+                                        .selected_text(name(choice))
+                                        .height(480.0)
+                                        .show_ui(ui, |ui| {
+                                            for c in [None, Some(ALWAYS_SHOWN)].into_iter().chain(SHOW_BEFORE.map(Some)) {
+                                                ui.selectable_value(&mut choice, c, name(c));
+                                            }
+                                        })
+                                        .response
+                                        .on_hover_text(tr("How long before it's due this chore shows up, for everyone in the list"));
+                                    if choice != task.show_before {
+                                        task.show_before = choice;
+                                        changed = true;
+                                    }
+                                });
+                            }
                         }
                     });
 
@@ -7205,6 +7261,9 @@ impl TodoApp {
         // Monday 00:00 of this week.
         let monday = now.date() - Duration::days(now.date().weekday().num_days_from_monday() as i64);
         let tally = self.store.tally(list, monday.and_hms_opt(0, 0, 0).unwrap_or(now));
+        let today = now.date();
+        let mut day = self.store.settings.chore_day;
+        let mut ahead = self.store.settings.chores_ahead;
         let mut pick: Option<Option<String>> = None;
         ui.horizontal_wrapped(|ui| {
             if ui.selectable_label(self.chores_filter.is_none(), tr("Everyone")).clicked() {
@@ -7222,25 +7281,41 @@ impl TodoApp {
             if me.is_empty() && ui.small_button(tr("👤 Set your name…")).clicked() {
                 self.name_prompt = Some((String::new(), None));
             }
+            // Which day, and when repeating chores show up: in one small menu, as this bar is
+            // above the list on a phone too. Lit up while it leaves chores out.
+            let text = if day.is_any() { "📅 ⏷".to_string() } else { format!("📅 {}", day.label(today)) };
+            let mut text = RichText::new(text);
+            if !day.is_any() || ahead.is_some() {
+                text = text.color(accent()).strong();
+            }
+            ui.menu_button(text, |ui| {
+                ui.set_max_width(300.0_f32.min(ui.ctx().screen_rect().width() - 40.0));
+                ui.label(RichText::new(tr("📅 Which day")).strong()).on_hover_text(tr("Show just one day's chores (only on this device)"));
+                ui.horizontal_wrapped(|ui| {
+                    for choice in ChoreDay::choices(today) {
+                        ui.selectable_value(&mut day, choice, choice.label(today));
+                    }
+                });
+                ui.separator();
+                ui.label(RichText::new(tr("🔁 Show repeating chores")).strong())
+                    .on_hover_text(tr("Hides repeating chores until they're close to due (only on this device). A chore's details can say otherwise."));
+                ui.horizontal_wrapped(|ui| {
+                    for choice in std::iter::once(None).chain(SHOW_BEFORE.map(Some)) {
+                        ui.selectable_value(&mut ahead, choice, show_before_label(choice));
+                    }
+                });
+            })
+            .response
+            .on_hover_text(tr("Which chores to show"));
         });
         if let Some(p) = pick {
             self.chores_filter = p;
         }
-        let today = now.date();
-        let mut day = self.store.settings.chore_day;
-        ui.horizontal(|ui| {
-            ui.label("📅");
-            egui::ComboBox::from_id_salt("chore_day")
-                .selected_text(day.label(today))
-                .height(480.0)
-                .show_ui(ui, |ui| {
-                    for choice in ChoreDay::choices(today) {
-                        ui.selectable_value(&mut day, choice, choice.label(today));
-                    }
-                })
-                .response
-                .on_hover_text(tr("Show just one day's chores (only on this device)"));
-        });
+        if ahead != self.store.settings.chores_ahead {
+            self.store.settings.chores_ahead = ahead;
+            self.show_upcoming = None;
+            self.dirty = true;
+        }
         if day != self.store.settings.chore_day {
             self.store.settings.chore_day = day;
             self.dirty = true;
