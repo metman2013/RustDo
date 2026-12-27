@@ -10,6 +10,11 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.7.13 - 2026-12-27
+
+### New
+- Chores lists: hide repeating chores until they're close to due. Next to 🔁, choose how many days before (only for this device); a chore's details can set its own. The Android widget follows it too.
+
 ## 0.7.12 - 2026-12-27
 
 ### Improved

@@ -3,6 +3,11 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.7.13 - 2026-12-27
+
+### Neu
+- Haushaltslisten: Blende wiederkehrende Aufgaben aus, bis sie bald fällig sind. Wähle neben 🔁, wie viele Tage vorher (nur für dieses Gerät); in den Details einer Aufgabe lässt es sich eigens festlegen. Das Android-Widget richtet sich auch danach.
+
 ## 0.7.12 - 2026-12-27
 
 ### Verbessert

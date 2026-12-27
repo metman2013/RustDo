@@ -257,6 +257,24 @@ pub struct Settings {
     /// synced), so one person can keep to today while another sees everything.
     #[serde(default, skip_serializing_if = "ChoreDay::is_any")]
     pub chore_day: ChoreDay,
+    /// Chores lists: a repeating chore shows up this many days before it's due (`None`:
+    /// always). A chore's own `show_before` goes first. This device's own choice too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chores_ahead: Option<u32>,
+}
+
+/// `Task::show_before` for a chore that always shows, whatever the setting.
+pub const ALWAYS_SHOWN: u32 = 36500;
+
+/// How long before its due date a repeating chore shows up, to pick from.
+pub const SHOW_BEFORE: [u32; 8] = [0, 1, 2, 3, 5, 7, 14, 30];
+
+pub fn show_before_label(days: Option<u32>) -> String {
+    match days {
+        None | Some(ALWAYS_SHOWN..) => tr("Always").into(),
+        Some(0) => tr("On the day").into(),
+        Some(n) => crate::i18n::plural(n as usize, "{n} day before", "{n} days before"),
+    }
 }
 
 /// Which day's chores a chores list shows.
@@ -361,6 +379,7 @@ impl Default for Settings {
             hub: None,
             my_name: String::new(),
             chore_day: ChoreDay::Any,
+            chores_ahead: None,
         }
     }
 }
@@ -522,6 +541,10 @@ pub struct Task {
     /// Repeats count from the day it was done, not from its due date.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub repeat_from_done: bool,
+    /// Chores: a repeating one shows up this many days before it's due (`ALWAYS_SHOWN`:
+    /// always; `None`: as set for chores lists on each device).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_before: Option<u32>,
     /// Fields from a newer RustDo, kept as they are so saving here (or syncing a shared
     /// list) doesn't drop them.
     #[serde(flatten)]
@@ -571,6 +594,7 @@ impl Task {
             done_also: Vec::new(),
             take_turns: false,
             repeat_from_done: false,
+            show_before: None,
             extra: serde_json::Map::new(),
         }
     }
@@ -637,6 +661,15 @@ impl Task {
 
     pub fn is_overdue(&self, today: NaiveDate) -> bool {
         !self.done && self.due.is_some_and(|d| d < today)
+    }
+
+    /// A repeating chore that isn't due for a while, so a chores list leaves it out.
+    /// `ahead` is the device's setting.
+    pub fn is_upcoming(&self, ahead: Option<u32>, today: NaiveDate) -> bool {
+        let (Some(days), Some(due)) = (self.show_before.or(ahead), self.planned_date()) else { return false };
+        // A reminder before the due date brings it up as well.
+        let first = self.reminder.map_or(due, |r| r.date().min(due));
+        !self.done && self.recurrence != Recurrence::Never && !self.in_my_day(today) && first > today && (due - today).num_days() > days as i64
     }
 
     /// The date a task shows up under in the Planned view.
@@ -1214,11 +1247,16 @@ impl Store {
         }
     }
 
+    /// Left out of its chores list for now: see [`Task::is_upcoming`].
+    pub fn is_upcoming(&self, view: View, task: &Task, today: NaiveDate) -> bool {
+        matches!(view, View::List(list) if self.is_chores(list)) && task.is_upcoming(self.settings.chores_ahead, today)
+    }
+
     /// Number of open tasks shown next to a view in the sidebar.
     pub fn open_count(&self, view: View, today: NaiveDate) -> usize {
         self.tasks
             .iter()
-            .filter(|t| !t.done && self.view_contains(view, t, today))
+            .filter(|t| !t.done && self.view_contains(view, t, today) && !self.is_upcoming(view, t, today))
             .count()
     }
 
@@ -1552,6 +1590,50 @@ mod tests {
         assert_eq!(PlannedBucket::of(d(2026, 12, 25), today), PlannedBucket::Later);
         assert_eq!(relative_date(d(2026, 11, 21), today), "Saturday");
         assert_eq!(relative_date(d(2026, 12, 25), today), "Fri, Dec 25");
+    }
+
+    #[test]
+    fn repeating_chores_show_up_when_theyre_close() {
+        let today = d(2026, 11, 19);
+        let (mut store, list, now) = chores_store();
+        let id = store.add_task("Filter", View::List(list), now).unwrap();
+        let before = store.open_count(View::List(list), today);
+        {
+            let t = store.task_mut(id).unwrap();
+            t.due = Some(d(2026, 11, 26));
+            t.recurrence = Recurrence::Monthly;
+        }
+        let up = |s: &Store, day: NaiveDate| s.is_upcoming(View::List(list), s.task(id).unwrap(), day);
+        assert!(!up(&store, today), "off unless asked for");
+        store.settings.chores_ahead = Some(3);
+        assert!(up(&store, today) && up(&store, d(2026, 11, 22)));
+        assert_eq!(store.open_count(View::List(list), today), before - 1);
+        assert_eq!(store.open_count(View::All, today), store.tasks.iter().filter(|t| !t.done).count(), "only in the chores list");
+        assert!(!up(&store, d(2026, 11, 23)) && !up(&store, d(2026, 11, 26)) && !up(&store, d(2026, 12, 1)), "close, due, overdue");
+        // Its own choice goes first, either way.
+        store.task_mut(id).unwrap().show_before = Some(7);
+        assert!(!up(&store, today));
+        store.task_mut(id).unwrap().show_before = Some(ALWAYS_SHOWN);
+        assert!(!up(&store, d(2026, 1, 1)));
+        store.settings.chores_ahead = None;
+        store.task_mut(id).unwrap().show_before = Some(0);
+        assert!(up(&store, d(2026, 11, 25)) && !up(&store, d(2026, 11, 26)));
+        // In My Day, or with a reminder that's come: it shows.
+        store.task_mut(id).unwrap().my_day = Some(today);
+        assert!(!up(&store, today));
+        store.task_mut(id).unwrap().my_day = None;
+        store.task_mut(id).unwrap().reminder = today.and_hms_opt(9, 0, 0);
+        assert!(!up(&store, today));
+        store.task_mut(id).unwrap().reminder = None;
+        // Ticked off: the next one keeps the choice, and waits.
+        store.set_done(id, true, now);
+        let next = store.tasks.iter().find(|t| t.title == "Filter" && !t.done).unwrap();
+        assert_eq!((next.due, next.show_before), (Some(d(2026, 12, 26)), Some(0)));
+        assert!(next.is_upcoming(None, today));
+        // One-off chores always show.
+        store.task_mut(id).unwrap().done = false;
+        store.task_mut(id).unwrap().recurrence = Recurrence::Never;
+        assert!(!up(&store, today));
     }
 
     #[test]

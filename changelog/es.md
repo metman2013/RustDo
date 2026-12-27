@@ -3,6 +3,11 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.7.13 - 2026-12-27
+
+### Novedades
+- Tareas de casa: oculta las tareas repetidas hasta que estén cerca de vencer. Junto a 🔁, elige cuántos días antes (solo para este dispositivo); cada tarea puede tener el suyo en sus detalles. El widget de Android también lo sigue.
+
 ## 0.7.12 - 2026-12-27
 
 ### Mejoras

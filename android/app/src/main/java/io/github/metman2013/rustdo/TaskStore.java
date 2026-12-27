@@ -214,6 +214,27 @@ final class TaskStore {
         return String.format(Locale.ROOT, "%04d-%02d-%02d", c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH));
     }
 
+    /** Task::is_upcoming: a repeating chore its chores list leaves out until it's close to due. */
+    static boolean isUpcoming(JSONObject store, JSONObject t, String today) {
+        if (t.optString("recurrence", "Never").equals("Never") || today.equals(t.optString("my_day"))) return false;
+        JSONObject settings = store.optJSONObject("settings");
+        int days = t.has("show_before") ? t.optInt("show_before", -1) : settings == null ? -1 : settings.optInt("chores_ahead", -1);
+        if (days < 0) return false;
+        JSONArray lists = store.optJSONArray("lists");
+        boolean chores = false;
+        for (int i = 0; lists != null && i < lists.length(); i++) {
+            JSONObject l = lists.optJSONObject(i);
+            chores |= l != null && l.optBoolean("chores") && l.optString("id").equals(t.optString("list_id"));
+        }
+        if (!chores) return false;
+        Calendar reminder = t.isNull("reminder") ? null : parseDate(t.optString("reminder"));
+        Calendar due = t.isNull("due") ? reminder : parseDate(t.optString("due"));
+        Calendar now = parseDate(today);
+        if (due == null || now == null) return false;
+        if (reminder != null && !reminder.after(now)) return false;
+        return due.after(now) && Math.round((due.getTimeInMillis() - now.getTimeInMillis()) / 86_400_000.0) > days;
+    }
+
     /** The next one of a repeating task that was just completed (Store::set_done). */
     static JSONObject nextOccurrence(JSONObject t) throws JSONException {
         String recurrence = t.optString("recurrence", "Never");

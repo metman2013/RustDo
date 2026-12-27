@@ -31,6 +31,7 @@ Turn any list into a chores list: right-click it (long-press on a phone) and cho
 - Credit: ticking off someone else's chore counts for them ("Done by Kim"). A shared chore counts for everyone on it.
 - The buttons under the list name show everyone's chores, just yours, or one person's. "Done this week" counts each person's chores.
 - Too much at once? Next to 📅, choose Today, Tomorrow, a weekday, the next 7 days or No date to see just those chores. Today includes overdue ones. It only changes what this device shows.
+- Repeating chores can stay hidden until they're close: next to 🔁, choose how many days before they're due they show up (only on this device). For a chore that needs more notice, set "Show in the list" in its details; that counts for everyone. A line under the list says how many are waiting.
 
 ## Sharing and syncing
 - Share a list: right-click the list (long-press on a phone) and choose Share list. Send the code or link to the people you're sharing with. They open the link, or choose "Join a shared list" in Settings, under Family sharing.
