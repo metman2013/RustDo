@@ -3,6 +3,11 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.7.14 - 2026-12-30
+
+### Correcciones
+- Móviles y tabletas Android: el teclado en pantalla ya no tapa lo que escribes. Las páginas, los diálogos, los menús y las notas adhesivas se mueven para que el campo de texto siga a la vista, también en horizontal.
+
 ## 0.7.13 - 2026-12-27
 
 ### Novedades

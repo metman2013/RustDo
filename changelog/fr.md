@@ -3,6 +3,11 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.7.14 - 2026-12-30
+
+### Corrections
+- Téléphones et tablettes Android : le clavier à l'écran ne cache plus ce que vous écrivez. Les pages, les boîtes de dialogue, les menus et les notes se déplacent pour que le champ de texte reste visible, aussi en mode paysage.
+
 ## 0.7.13 - 2026-12-27
 
 ### Nouveautés

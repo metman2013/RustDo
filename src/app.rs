@@ -3091,6 +3091,7 @@ impl TodoApp {
         ui.horizontal(|ui| {
             ui.label(tr("Your name in chores lists"));
             let r = ui.add(egui::TextEdit::singleline(&mut self.store.settings.my_name).hint_text(tr("Your name")).desired_width(140.0));
+            keep_above_keyboard(&r);
             if r.changed() {
                 self.dirty = true;
             }
@@ -5644,7 +5645,6 @@ impl TodoApp {
                         .desired_width(f32::INFINITY),
                 );
                 crate::textmenu::text_menu(&r, &mut self.new_list);
-                keep_above_keyboard(&r);
                 if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                     if let Some(id) = self.store.add_list(&self.new_list) {
                         self.list_created(id);
@@ -6360,10 +6360,14 @@ impl TodoApp {
     /// Android: keeps the app clear of the status bar, navigation bar, notch and on-screen
     /// keyboard by reserving that space with empty panels around the edges.
     fn apply_safe_insets(&mut self, ctx: &egui::Context) {
-        if !cfg!(target_os = "android") {
+        // For testing on a computer: RUSTDO_KEYBOARD=320 acts as if a keyboard that tall
+        // came up whenever a text field is selected.
+        let pretend = platform::pretend_keyboard();
+        if let Some(height) = pretend {
+            self.insets = [0.0, 0.0, 0.0, if self.keyboard_shown { height } else { 0.0 }];
+        } else if !cfg!(target_os = "android") {
             return;
-        }
-        if self.insets_checked.is_none_or(|t| t.elapsed() >= StdDuration::from_millis(250)) {
+        } else if self.insets_checked.is_none_or(|t| t.elapsed() >= StdDuration::from_millis(250)) {
             let fresh = platform::safe_insets(ctx.pixels_per_point());
             // Take a new reading only once the next one agrees. While the keyboard slides
             // in or out, Android can report two different answers in turn, and following
@@ -6386,7 +6390,17 @@ impl TodoApp {
         // a tall bottom inset is the keyboard (the navigation bar is always there).
         let screen = ctx.screen_rect();
         let keyboard_top = (self.insets[3] > screen.height() * 0.2).then(|| screen.bottom() - self.insets[3]);
-        ctx.data_mut(|d| d.insert_temp(Id::new(KEYBOARD_TOP_ID), keyboard_top));
+        ctx.data_mut(|d| {
+            d.insert_temp(Id::new(KEYBOARD_TOP_ID), keyboard_top);
+            if keyboard_top.is_none() {
+                d.remove::<KeyboardFocus>(Id::new(KEYBOARD_FOCUS_ID));
+                d.remove::<f32>(Id::new(KEYBOARD_SHIFT_ID));
+            }
+        });
+        if let Some(top) = keyboard_top.filter(|_| pretend.is_some()) {
+            let area = Rect::from_min_max(Pos2::new(screen.left(), top), screen.max);
+            ctx.layer_painter(egui::LayerId::new(egui::Order::Debug, Id::new("pretend_keyboard"))).rect_filled(area, 0.0, Color32::from_rgb(70, 60, 110));
+        }
         // The keyboard slides in and out over a few frames: keep measuring meanwhile.
         if self.keyboard_shown || self.insets[3] > 0.0 {
             ctx.request_repaint_after(StdDuration::from_millis(300));
@@ -6958,6 +6972,7 @@ impl TodoApp {
                                 }
                                 if let Some(mut text) = ui.ctx().data(|d| d.get_temp::<String>(typing_id)) {
                                     let r = ui.add(egui::TextEdit::singleline(&mut text).hint_text(tr("Name")).desired_width(140.0));
+                                    keep_above_keyboard(&r);
                                     if someone_else {
                                         r.request_focus();
                                     }
@@ -7222,6 +7237,7 @@ impl TodoApp {
             );
             ui.add_space(6.0);
             let r = ui.add(egui::TextEdit::singleline(&mut name).hint_text(tr("Your name")).desired_width(f32::INFINITY));
+            keep_above_keyboard(&r);
             if !r.has_focus() && ui.memory(|m| m.focused().is_none()) {
                 r.request_focus();
             }
@@ -7855,17 +7871,102 @@ fn issues_button(ui: &mut egui::Ui) {
 /// Where the on-screen keyboard starts, when it's up (Android).
 const KEYBOARD_TOP_ID: &str = "rustdo_keyboard_top";
 
-/// A selected text field that the on-screen keyboard covers scrolls up into view, so
-/// what's being typed can be seen. Call it right after adding the field.
-fn keep_above_keyboard(r: &egui::Response) {
-    if !r.has_focus() {
+/// The selected field and where its cursor is (`KeyboardFocus`), to act only on a change.
+const KEYBOARD_FOCUS_ID: &str = "rustdo_keyboard_focus";
+/// How far dialogs move up so their selected field isn't covered.
+const KEYBOARD_SHIFT_ID: &str = "rustdo_keyboard_shift";
+/// In a sticky note (see `page_above_keyboard`): what should show, once there is something.
+const KEYBOARD_TARGET_ID: &str = "rustdo_keyboard_target";
+/// Space between the text being typed and the keyboard.
+const KEYBOARD_GAP: f32 = 12.0;
+/// The same in a dialog, so the buttons under its last field can be reached too.
+const KEYBOARD_DIALOG_GAP: f32 = 84.0;
+
+#[derive(Clone, Copy, PartialEq)]
+struct KeyboardFocus {
+    field: Id,
+    keyboard_top: f32,
+    /// The cursor's height within the field.
+    line: i32,
+    /// Until when (seconds) to keep moving it into view: the layout takes a few frames.
+    until: f64,
+}
+
+fn keyboard_top(ctx: &egui::Context) -> Option<f32> {
+    ctx.data(|d| d.get_temp::<Option<f32>>(Id::new(KEYBOARD_TOP_ID))).flatten()
+}
+
+/// The selected text field moves into view when the on-screen keyboard would cover it, so
+/// what's being typed can be seen: pages scroll, dialogs move up. In a long text, it's the
+/// cursor's line that counts. Only when the keyboard opens, another field is selected or
+/// the cursor changes lines; in between, the page scrolls freely. `text_menu` calls it, so
+/// only fields without that menu have to.
+pub fn keep_above_keyboard(r: &egui::Response) {
+    // Not `r.has_focus()`: that's false whenever the window itself isn't reported focused.
+    if !r.ctx.memory(|m| m.has_focus(r.id)) {
         return;
     }
-    let top: Option<f32> = r.ctx.data(|d| d.get_temp::<Option<f32>>(Id::new(KEYBOARD_TOP_ID))).flatten();
-    if let Some(top) = top {
-        if r.rect.bottom() > top - 8.0 {
-            r.scroll_to_me(Some(Align::Center));
+    let ctx = &r.ctx;
+    let Some(top) = keyboard_top(ctx) else { return };
+    let cursor = ctx.output(|o| o.ime).map(|i| i.cursor_rect).filter(|c| r.rect.expand(4.0).intersects(*c));
+    let target = cursor.filter(|_| r.rect.height() > 80.0).unwrap_or(r.rect);
+    let now = ctx.input(|i| i.time);
+    let id = Id::new(KEYBOARD_FOCUS_ID);
+    let line = cursor.map_or(0, |c| (c.top() - r.rect.top()).round() as i32);
+    let until = match ctx.data(|d| d.get_temp::<KeyboardFocus>(id)) {
+        Some(f) if f.field == r.id && f.keyboard_top == top && f.line == line => f.until,
+        _ => {
+            let until = now + 0.8;
+            ctx.data_mut(|d| d.insert_temp(id, KeyboardFocus { field: r.id, keyboard_top: top, line, until }));
+            until
         }
+    };
+    // (As long as the field itself still fits above the keyboard.)
+    let gap = if r.layer_id.order == egui::Order::Middle { KEYBOARD_DIALOG_GAP.min((top - target.height()) * 0.5).max(KEYBOARD_GAP) } else { KEYBOARD_GAP };
+    let covered = target.bottom() + gap - top;
+    if now > until {
+        return;
+    }
+    ctx.request_repaint();
+    if covered <= 0.0 {
+        return;
+    }
+    match r.layer_id.order {
+        egui::Order::Background => {
+            let inner = Id::new(KEYBOARD_TARGET_ID);
+            if ctx.data(|d| d.get_temp::<Option<Rect>>(inner)).is_some() {
+                ctx.data_mut(|d| d.insert_temp(inner, Some(target)));
+                return;
+            }
+            let mut line = r.clone();
+            line.rect = target;
+            line.scroll_to_me_animation(Some(Align::Center), egui::style::ScrollAnimation::none());
+        }
+        // A dialog (see `dialog_window`).
+        egui::Order::Middle => ctx.data_mut(|d| *d.get_temp_mut_or(Id::new(KEYBOARD_SHIFT_ID), 0.0_f32) += covered),
+        // A menu: `menu_keyboard_room`.
+        _ => {}
+    }
+}
+
+/// Around a scroll area within a page that scrolls too (a sticky note on the wall): it's the
+/// page that has to move for the keyboard, not the text in the note (egui keeps the cursor
+/// in view there), and egui gives a scroll request to the inner one only.
+pub fn page_above_keyboard<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let inner = Id::new(KEYBOARD_TARGET_ID);
+    ui.ctx().data_mut(|d| d.insert_temp(inner, None::<Rect>));
+    let result = add(ui);
+    if let Some(target) = ui.ctx().data_mut(|d| d.remove_temp::<Option<Rect>>(inner)).flatten() {
+        ui.scroll_to_rect_animation(target, Some(Align::Center), egui::style::ScrollAnimation::none());
+    }
+    result
+}
+
+/// Right after a text field in a menu: while it's selected, empty space as tall as the
+/// keyboard. Menus stay within the screen, so that moves the menu up, above the keyboard.
+pub fn menu_keyboard_room(ui: &mut egui::Ui, r: &egui::Response) {
+    if let Some(top) = keyboard_top(ui.ctx()).filter(|_| r.ctx.memory(|m| m.has_focus(r.id))) {
+        ui.add_space(ui.ctx().screen_rect().bottom() - top + KEYBOARD_GAP);
     }
 }
 
@@ -7919,7 +8020,6 @@ fn field_with_paste(ui: &mut egui::Ui, value: &mut String, hint: &str, target: &
     if !platform::CAN_PASTE {
         let r = ui.add(egui::TextEdit::singleline(value).hint_text(hint).min_size(field_height(ui)).desired_width(f32::INFINITY));
         crate::textmenu::text_menu(&r, value);
-        keep_above_keyboard(&r);
         return r;
     }
     ui.horizontal(|ui| {
@@ -7932,7 +8032,6 @@ fn field_with_paste(ui: &mut egui::Ui, value: &mut String, hint: &str, target: &
                 .desired_width((ui.available_width() - button_w - ui.spacing().item_spacing.x).max(80.0)),
         );
         crate::textmenu::text_menu(&r, value);
-        keep_above_keyboard(&r);
         if ui.add(egui::Button::new(tr("📋 Paste")).min_size(Vec2::new(button_w, field_height(ui).y))).clicked() {
             platform::request_paste(ui.ctx(), target);
         }
@@ -7996,7 +8095,9 @@ fn dialog_window<'a>(ctx: &egui::Context, title: impl Into<String>, insets: [f32
     // again, over and over. The bottom inset is also the navigation bar, which is always
     // there: only a tall one is the keyboard.
     if insets[3] > ctx.screen_rect().height() * 0.2 {
-        return window.anchor(Align2::CENTER_TOP, Vec2::new(0.0, insets[1] + 16.0));
+        // A tall one moves up further, past the top, until its selected field shows.
+        let shift = ctx.data(|d| d.get_temp::<f32>(Id::new(KEYBOARD_SHIFT_ID))).unwrap_or(0.0);
+        return window.constrain(shift <= 0.0).anchor(Align2::CENTER_TOP, Vec2::new(0.0, insets[1] + 16.0 - shift));
     }
     if ctx.screen_rect().width() < NARROW_WIDTH {
         window.anchor(Align2::CENTER_TOP, Vec2::new(0.0, insets[1] + 16.0))
@@ -8684,6 +8785,7 @@ fn who_menu(ui: &mut egui::Ui, t: &Task, people: &[String], me: &str, actions: &
     let id = Id::new(("who_menu_new", t.id));
     let mut text = ui.ctx().data(|d| d.get_temp::<String>(id)).unwrap_or_default();
     let r = ui.add(egui::TextEdit::singleline(&mut text).hint_text(tr("Someone else…")).desired_width(140.0));
+    menu_keyboard_room(ui, &r);
     if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && !text.trim().is_empty() {
         if !t.is_for(&text) {
             actions.push(Action::WhoToggle(t.id, text.trim().to_string()));
@@ -8724,7 +8826,7 @@ fn step_who_menu(ui: &mut egui::Ui, task: Uuid, step: &Step, turns: bool, people
     // A new name, typed here.
     let key = Id::new(("step_who_new", step.id));
     let mut text: String = ui.ctx().data(|d| d.get_temp(key)).unwrap_or_default();
-    ui.horizontal(|ui| {
+    let field = ui.horizontal(|ui| {
         let r = ui.add(egui::TextEdit::singleline(&mut text).hint_text(tr("Someone else…")).desired_width(120.0));
         let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         if (enter || ui.add_enabled(!text.trim().is_empty(), egui::Button::new(tr("Add"))).clicked()) && !text.trim().is_empty() {
@@ -8733,7 +8835,9 @@ fn step_who_menu(ui: &mut egui::Ui, task: Uuid, step: &Step, turns: bool, people
             }
             text.clear();
         }
+        r
     });
+    menu_keyboard_room(ui, &field.inner);
     ui.ctx().data_mut(|d| d.insert_temp(key, text));
 }
 
@@ -8809,7 +8913,6 @@ fn subtask_rows(ui: &mut egui::Ui, t: &Task, input: &mut String, chores: Option<
                 egui::TextEdit::singleline(text).id(field_id).font(FontId::proportional(size)).vertical_align(Align::Center).desired_width(text_rect.width()),
             );
             crate::textmenu::text_menu(&r, text);
-            keep_above_keyboard(&r);
             // Just opened: the cursor goes in (egui only focuses a box that's on screen).
             let opened = ui.ctx().data_mut(|d| d.remove_temp::<bool>(Id::new("step_edit_open"))).unwrap_or(false);
             if opened {
@@ -8909,7 +9012,6 @@ fn subtask_rows(ui: &mut egui::Ui, t: &Task, input: &mut String, chores: Option<
             crate::textmenu::text_menu(&r, input);
             enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             lost = r.lost_focus();
-            keep_above_keyboard(&r);
         });
         if (add || enter) && !input.trim().is_empty() {
             actions.push(Action::AddStep(t.id, std::mem::take(input)));
