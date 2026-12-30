@@ -1199,6 +1199,7 @@ fn section_picker(ui: &mut egui::Ui, note: &mut StickyNote, sections: &[String])
     let mut name: String = ui.ctx().data_mut(|d| d.get_temp(new_id)).unwrap_or_default();
     let r = ui.add(egui::TextEdit::singleline(&mut name).hint_text(tr("+ New section")).desired_width(180.0));
     crate::textmenu::text_menu(&r, &mut name);
+    crate::app::menu_keyboard_room(ui, &r);
     if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !name.trim().is_empty() {
         // Same name in another case: the existing section.
         let typed = name.trim().to_string();
@@ -1904,8 +1905,10 @@ fn wall_card(
             action = Some(WallAction::CancelDelete);
         }
     } else if is_card {
-        egui::ScrollArea::vertical().id_salt(("wall_card", id)).auto_shrink([false; 2]).show(&mut body_ui, |ui| {
-            card_body(ui, note, list_card, card_actions, ink);
+        crate::app::page_above_keyboard(&mut body_ui, |ui| {
+            egui::ScrollArea::vertical().id_salt(("wall_card", id)).auto_shrink([false; 2]).show(ui, |ui| {
+                card_body(ui, note, list_card, card_actions, ink);
+            });
         });
     } else {
         // Touch, while you're not typing in it: a drag scrolls the note (a text box would
@@ -1913,11 +1916,12 @@ fn wall_card(
         // selection). A tap puts the cursor where you tapped and starts typing.
         let edit_id = Id::new(("wall_edit", id));
         let reading = touch && !focus_text && !ui.memory(|m| m.has_focus(edit_id));
+        crate::app::page_above_keyboard(&mut body_ui, |ui| {
         egui::ScrollArea::vertical()
             .id_salt(("wall_text", id))
             .auto_shrink([false; 2])
             .drag_to_scroll(reading)
-            .show(&mut body_ui, |ui| {
+            .show(ui, |ui| {
             if note.is_checklist() {
                 checklist_body(ui, note, ink);
                 return;
@@ -1954,6 +1958,7 @@ fn wall_card(
             if focus_text {
                 r.request_focus();
             }
+        });
         });
     }
 

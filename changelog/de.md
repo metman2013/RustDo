@@ -3,6 +3,11 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.7.14 - 2026-12-30
+
+### Behoben
+- Android-Handys und -Tablets: Die Bildschirmtastatur verdeckt nicht mehr, was du schreibst. Seiten, Dialoge, Menüs und Notizzettel rücken so, dass das Textfeld sichtbar bleibt, auch im Querformat.
+
 ## 0.7.13 - 2026-12-27
 
 ### Neu

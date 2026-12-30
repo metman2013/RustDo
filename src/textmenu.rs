@@ -13,6 +13,7 @@ pub fn text_menu(r: &egui::Response, text: &mut String) -> bool {
     let id = r.id;
     let paste_key = id.with("rustdo_menu_paste");
     let mut changed = false;
+    crate::app::keep_above_keyboard(r);
 
     // The clipboard is read a moment after Paste is picked (in the browser it may first
     // ask): put the text in where the cursor was, replacing a selection.

@@ -10,6 +10,11 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.7.14 - 2026-12-30
+
+### Fixed
+- Android phones and tablets: the on-screen keyboard no longer covers what you're typing. Pages, dialogs, menus and sticky notes move so the text field stays in view, also in landscape.
+
 ## 0.7.13 - 2026-12-27
 
 ### New

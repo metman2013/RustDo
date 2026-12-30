@@ -871,6 +871,20 @@ pub fn prefers_touch() -> bool {
     }
 }
 
+/// For testing on a computer: RUSTDO_KEYBOARD=320 acts as if an on-screen keyboard that
+/// tall (in points) came up whenever a text field is selected.
+pub fn pretend_keyboard() -> Option<f32> {
+    #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
+    {
+        static HEIGHT: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
+        *HEIGHT.get_or_init(|| std::env::var("RUSTDO_KEYBOARD").ok()?.parse().ok())
+    }
+    #[cfg(any(target_os = "android", target_arch = "wasm32"))]
+    {
+        None
+    }
+}
+
 /// The web app on a phone or tablet (a finger is the main pointer). Asked once.
 pub fn web_touch_screen() -> bool {
     #[cfg(target_arch = "wasm32")]
