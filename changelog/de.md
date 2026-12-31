@@ -3,6 +3,14 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.7.16 - 2026-12-31
+
+### Neu
+- Listenvorlagen: Speichere eine Liste als Vorlage (Rechtsklick, oder am Handy lange drücken) und starte neue Kopien mit 📋 neben + Neue Liste. Aufgaben, Teilaufgaben, Notizen und Personen kommen mit, Termine nicht. Packliste und Gäste kommen sind schon dabei.
+
+### Verbessert
+- Vorbereitung für neue Arten von Listen: Listeneinstellungen aus einem neueren RustDo bleiben jetzt erhalten, wenn eine Liste hier synchronisiert oder umbenannt wird. Aktualisiere alle deine Geräte vor der nächsten großen Version.
+
 ## 0.7.15 - 2026-12-31
 
 ### Behoben

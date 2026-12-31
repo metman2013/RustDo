@@ -4,6 +4,7 @@ Type in "Add a task" at the top of a list and press Enter. Tap or click a task t
 - Make your own lists with "+ New list" in the sidebar. Right-click a list (long-press on a phone) to rename, share, pin or delete it.
 - Right-click a task (long-press on a phone) for quick actions: My Day, importance, move to another list, delete.
 - Deleted something by mistake? Undo appears at the bottom for a few seconds.
+- Templates: right-click a list (long-press on a phone) and choose "Save as template". Tap 📋 next to + New list to start a new list from it, or from a ready-made one. Dates and what was done aren't kept. Saving a list with the same name again updates the template.
 
 ## My Day, Important and Planned
 - My Day is your list for today. Add a task to it from the task's menu or details. It empties itself each morning, and the tasks stay in their own lists.

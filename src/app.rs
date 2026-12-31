@@ -23,6 +23,7 @@ use crate::notes_ui;
 use crate::notify;
 use crate::platform;
 use crate::storage::{self, Storage};
+use crate::templates::Template;
 use crate::sync::{self, Done, Job};
 use crate::update::{self, CheckResult, Release};
 use std::sync::mpsc::Receiver;
@@ -340,6 +341,8 @@ pub struct TodoApp {
     list_drag: Option<Uuid>,
     rename_focus: bool,
     confirm_delete_list: Option<Uuid>,
+    /// The templates dialog, with the one about to be deleted.
+    templates_dialog: Option<Option<Uuid>>,
     /// "Your name in chores lists" being typed; `Some(list)` turns that list into a
     /// chores list once a name is saved.
     name_prompt: Option<(String, Option<Uuid>)>,
@@ -380,6 +383,8 @@ pub struct TodoApp {
     household_old_hub: bool,
     /// The household was asked for in full since RustDo started.
     household_checked: bool,
+    /// Whether an account round came back since RustDo started.
+    account_checked: bool,
     /// "Start a household" on your own hub instead of RustDo sharing (`None`: not picked yet).
     household_own_hub: Option<bool>,
     /// "Leave household" asked to confirm.
@@ -554,6 +559,7 @@ impl TodoApp {
             show_list: None,
             rename_focus: false,
             confirm_delete_list: None,
+            templates_dialog: None,
             name_prompt: None,
             chores_filter: None,
             show_upcoming: None,
@@ -580,6 +586,7 @@ impl TodoApp {
             household_error: None,
             household_old_hub: false,
             household_checked: false,
+            account_checked: false,
             household_own_hub: None,
             household_leave: false,
             account_rx: None,
@@ -1218,6 +1225,7 @@ impl TodoApp {
                 || self.pending_restore.is_some()
                 || self.pending_notes_restore.is_some()
                 || self.confirm_delete_list.is_some()
+                || self.templates_dialog.is_some()
                 || self.name_prompt.is_some()
                 || self.share_dialog.is_some())
     }
@@ -2837,6 +2845,7 @@ impl TodoApp {
                             self.bg_forget.push(id.clone());
                         }
                         acc.last_sync = Some(Local::now().naive_local());
+                        let again = !std::mem::replace(&mut self.account_checked, true) && acc.send_settings_again();
                         self.store.account = Some(acc);
                         self.account_error = None;
                         if self.selected.is_some_and(|id| self.store.task(id).is_none()) {
@@ -2853,7 +2862,7 @@ impl TodoApp {
                         }
                         // Not after every round: saving asks for another round 2 seconds later,
                         // so that would never stop (it did, until 0.7.15).
-                        if joining || applied.changed {
+                        if joining || applied.changed || again {
                             self.dirty = true;
                         }
                         if joining {
@@ -5303,6 +5312,7 @@ impl TodoApp {
             || self.pending_notes_restore.take().is_some()
             || self.paste_restore.take().is_some()
             || self.confirm_delete_list.take().is_some()
+            || self.templates_dialog.take().is_some()
             || self.name_prompt.take().is_some()
             || self.renaming_list.take().is_some()
         {
@@ -5590,6 +5600,10 @@ impl TodoApp {
                                     }
                                     ui.close_menu();
                                 }
+                                if ui.button(tr("📋  Save as template")).on_hover_text(tr("Start new lists from it with 📋 next to + New list.")).clicked() {
+                                    self.save_template(id);
+                                    ui.close_menu();
+                                }
                                 if ui.button(tr("📄  Show list")).clicked() {
                                     self.show_list = Some(View::List(id));
                                     self.show_nav = false;
@@ -5641,13 +5655,25 @@ impl TodoApp {
 
                 ui.separator();
                 let min = field_height(ui);
-                let r = ui.add(
-                    egui::TextEdit::singleline(&mut self.new_list)
-                        .hint_text(tr("+ New list"))
-                        .min_size(min)
-                        .vertical_align(Align::Center)
-                        .desired_width(f32::INFINITY),
-                );
+                let r = ui
+                    .with_layout(egui::Layout::right_to_left(Align::Min), |ui| {
+                        // Lists can also start from a template.
+                        let size = Vec2::splat(min.y.max(24.0));
+                        let b = ui.add_sized(size, egui::Button::new("📋")).on_hover_text(tr("New list from a template"));
+                        b.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tr("New list from a template")));
+                        if b.clicked() {
+                            self.templates_dialog = Some(None);
+                            self.show_nav = false;
+                        }
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.new_list)
+                                .hint_text(tr("+ New list"))
+                                .min_size(Vec2::new(min.x, size.y))
+                                .vertical_align(Align::Center)
+                                .desired_width(f32::INFINITY),
+                        )
+                    })
+                    .inner;
                 crate::textmenu::text_menu(&r, &mut self.new_list);
                 if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                     if let Some(id) = self.store.add_list(&self.new_list) {
@@ -7364,6 +7390,97 @@ impl TodoApp {
         self.chores_filter = None;
     }
 
+    fn save_template(&mut self, list: Uuid) {
+        let name = self.store.list_name(list).to_string();
+        match self.store.save_template(list) {
+            Ok(replaced) => {
+                self.dirty = true;
+                self.notify(if replaced {
+                    trf("Template “{name}” updated.", &[("name", &name)])
+                } else {
+                    trf("“{name}” saved as a template. Use it with 📋 next to + New list.", &[("name", &name)])
+                });
+            }
+            Err(e) => self.notify(e),
+        }
+    }
+
+    /// New list from a template: your own (which can be deleted), then the ready-made ones.
+    fn templates_dialog(&mut self, ctx: &egui::Context) {
+        let Some(mut deleting) = self.templates_dialog else { return };
+        let own = self.store.settings.templates.clone().unwrap_or_default();
+        let mut chosen = None;
+        let mut delete = None;
+        let mut close = false;
+        dialog_window(ctx, tr("New list from a template"), self.insets).show(ctx, |ui| {
+            let width = dialog_width(ui, 380.0);
+            ui.set_width(width);
+            let row = |ui: &mut egui::Ui, t: &Template, mine: bool, deleting: &mut Option<Uuid>, delete: &mut Option<Uuid>, chosen: &mut Option<Template>| {
+                let size = Vec2::new(ui.available_width(), field_height(ui).y.max(26.0));
+                ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(Align::Center), |ui| {
+                    if *deleting == Some(t.id) {
+                        if ui.button(tr("Cancel")).clicked() {
+                            *deleting = None;
+                        }
+                        if ui.add(egui::Button::new(RichText::new(tr("Delete")).color(Color32::WHITE)).fill(DANGER_FILL)).clicked() {
+                            *delete = Some(t.id);
+                        }
+                    } else {
+                        if mine {
+                            let b = ui.button("🗑").on_hover_text(tr("Delete template"));
+                            b.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tr("Delete template")));
+                            if b.clicked() {
+                                *deleting = Some(t.id);
+                            }
+                        }
+                        if ui.button(tr("Use")).clicked() {
+                            *chosen = Some(t.clone());
+                        }
+                    }
+                    ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
+                        ui.add(egui::Label::new(format!("{}  ({})", t.name, t.tasks.len())).truncate());
+                    });
+                });
+            };
+            egui::ScrollArea::vertical().max_height((ui.ctx().screen_rect().height() * 0.55).max(160.0)).show(ui, |ui| {
+                ui.label(RichText::new(tr("Your templates")).strong());
+                if own.is_empty() {
+                    let how = if is_touch(ui) {
+                        tr("None yet. Long-press a list and choose Save as template.")
+                    } else {
+                        tr("None yet. Right-click a list and choose Save as template.")
+                    };
+                    ui.add(egui::Label::new(RichText::new(how).weak()).wrap());
+                }
+                for t in &own {
+                    row(ui, t, true, &mut deleting, &mut delete, &mut chosen);
+                }
+                ui.add_space(8.0);
+                ui.label(RichText::new(tr("Ready-made")).strong());
+                for t in &crate::templates::ready_made() {
+                    row(ui, t, false, &mut deleting, &mut delete, &mut chosen);
+                }
+            });
+            ui.add_space(8.0);
+            close = ui.button(tr("Close")).clicked();
+        });
+        if let Some(id) = delete {
+            self.store.delete_template(id);
+            self.dirty = true;
+            deleting = None;
+        }
+        self.templates_dialog = (!close && chosen.is_none()).then_some(deleting);
+        if let Some(t) = chosen {
+            let id = self.store.list_from_template(&t, Local::now().naive_local());
+            self.list_created(id);
+            self.view = View::List(id);
+            self.notes_page = false;
+            self.search.clear();
+            self.show_nav = false;
+            self.dirty = true;
+        }
+    }
+
     fn delete_list_dialog(&mut self, ctx: &egui::Context) {
         let Some(id) = self.confirm_delete_list else { return };
         let name = self.store.list_name(id).to_string();
@@ -7678,6 +7795,7 @@ impl eframe::App for TodoApp {
         }
         self.alert_windows(ctx, now);
         self.delete_list_dialog(ctx);
+        self.templates_dialog(ctx);
         self.name_dialog(ctx);
         self.share_dialog(ctx);
         self.note_share_dialog(ctx);

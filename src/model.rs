@@ -261,6 +261,10 @@ pub struct Settings {
     /// always). A chore's own `show_before` goes first. This device's own choice too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chores_ahead: Option<u32>,
+    /// Lists saved as templates (`None`: never any, so devices without them agree with
+    /// versions from before 0.7.16).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub templates: Option<Vec<crate::templates::Template>>,
 }
 
 /// `Task::show_before` for a chore that always shows, whatever the setting.
@@ -380,6 +384,7 @@ impl Default for Settings {
             my_name: String::new(),
             chore_day: ChoreDay::Any,
             chores_ahead: None,
+            templates: None,
         }
     }
 }
@@ -471,11 +476,42 @@ pub struct TaskList {
     /// turns between people, and repeat counting from when they're done.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chores: bool,
+    /// Fields from a newer RustDo, kept and synced as they are.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 impl TaskList {
     pub fn new(id: Uuid, name: impl Into<String>) -> Self {
-        Self { id, name: name.into(), chores: false }
+        Self { id, name: name.into(), chores: false, extra: serde_json::Map::new() }
+    }
+
+    /// What others see of it (its id and place in the menu aside). Only what's set, so a
+    /// plain list's data (and its fingerprint) is the same in every version.
+    pub fn shared_data(&self) -> serde_json::Value {
+        let mut v = serde_json::Map::from_iter(self.extra.clone());
+        v.insert("name".into(), self.name.clone().into());
+        if self.chores {
+            v.insert("chores".into(), true.into());
+        }
+        v.into()
+    }
+
+    /// Takes over another device's copy of [`Self::shared_data`]. Returns whether anything
+    /// changed.
+    pub fn take_shared_data(&mut self, data: &serde_json::Value) -> bool {
+        let before = self.clone();
+        if let Some(name) = data.get("name").and_then(|n| n.as_str()) {
+            self.name = name.to_string();
+        }
+        self.chores = data.get("chores").and_then(|c| c.as_bool()).unwrap_or(false);
+        self.extra = data.as_object().cloned().unwrap_or_default();
+        // `pos`: its place in the menu, in an account's lists.
+        for known in ["id", "name", "chores", "pos"] {
+            self.extra.remove(known);
+        }
+        self.extra.retain(|_, v| !v.is_null());
+        *self != before
     }
 }
 

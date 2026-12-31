@@ -115,12 +115,7 @@ fn task_data(task: &Task) -> Value {
 }
 
 fn list_data(list: &TaskList) -> Value {
-    let mut v = serde_json::json!({ "name": list.name });
-    // Only when set, so other lists' data (and their fingerprints) stay as before.
-    if list.chores {
-        v["chores"] = Value::Bool(true);
-    }
-    v
+    list.shared_data()
 }
 
 /// The shared content of a list right now: id → (kind, data).
@@ -253,14 +248,11 @@ pub fn apply(store: &mut Store, share: &mut Share, out: &Outgoing, resp: &SyncRe
         }
         match item.kind.as_str() {
             "list" => {
-                let Some(name) = item.data.get("name").and_then(Value::as_str) else { continue };
-                let chores = item.data.get("chores").and_then(Value::as_bool).unwrap_or(false);
+                if item.data.get("name").and_then(Value::as_str).is_none() {
+                    continue;
+                }
                 if let Some(list) = store.lists.iter_mut().find(|l| l.id == list_id) {
-                    if list.name != name || list.chores != chores {
-                        list.name = name.to_string();
-                        list.chores = chores;
-                        applied += 1;
-                    }
+                    applied += list.take_shared_data(&item.data) as usize;
                     share.known.insert(list_id, fingerprint(&list_data(list)));
                     share.list_base = Some(list_data(list));
                 }
@@ -311,18 +303,17 @@ fn merge_list(store: &mut Store, share: &mut Share, remote: &Value) -> usize {
             local.get(key).cloned().unwrap_or(Value::Null)
         }
     };
-    let name = pick("name").as_str().filter(|n| !n.trim().is_empty()).map(str::to_string).unwrap_or_else(|| list.name.clone());
-    let chores = pick("chores").as_bool().unwrap_or(false);
+    // Every field any side has, also those only a newer RustDo knows.
+    let keys: std::collections::BTreeSet<&String> = [&local, &base, remote].into_iter().filter_map(Value::as_object).flat_map(|o| o.keys()).collect();
+    let mut merged: serde_json::Map<String, Value> = keys.into_iter().map(|k| (k.clone(), pick(k))).collect();
+    if merged.get("name").and_then(Value::as_str).is_none_or(|n| n.trim().is_empty()) {
+        merged.insert("name".into(), list.name.clone().into());
+    }
+    let changed = list.take_shared_data(&Value::Object(merged));
     // What the hub has is now the base: what's left of ours goes out as a change.
     share.list_base = Some(remote.clone());
     share.known.insert(share.list_id, fingerprint(remote));
-    if list.name != name || list.chores != chores {
-        list.name = name;
-        list.chores = chores;
-        1
-    } else {
-        0
-    }
+    changed as usize
 }
 
 /// Adds a list someone shared, from the hub's first answer. `None` if it's already here.
@@ -338,8 +329,11 @@ pub fn join(store: &mut Store, hub: &str, code: &str, resp: &SyncResponse) -> Op
         .filter(|n| !n.trim().is_empty())
         .unwrap_or(tr("Shared list"))
         .to_string();
-    let chores = list_item.and_then(|i| i.data.get("chores")).and_then(Value::as_bool).unwrap_or(false);
-    let list = TaskList { chores, ..TaskList::new(resp.list_id, name) };
+    let mut list = TaskList::new(resp.list_id, "");
+    if let Some(item) = list_item {
+        list.take_shared_data(&item.data);
+    }
+    list.name = name;
     let mut share = Share {
         list_id: list.id,
         hub: hub.to_string(),
@@ -1077,6 +1071,34 @@ mod tests {
         assert_eq!(household_round(&mut bob, &mut hub, &mut lists, 2000), 0);
         assert!(bob.shares.is_empty());
         assert!(household_outgoing(&bob, 2100).unwrap().request.changes.is_empty());
+    }
+
+    #[test]
+    fn list_fields_from_a_newer_version_survive_a_rename() {
+        let (mut alice, mut sa, mut bob, mut sb, mut hub, list) = setup();
+        let kind = |s: &Store| s.lists.iter().find(|l| l.id == list).unwrap().extra.get("kind").cloned();
+        alice.lists.iter_mut().find(|l| l.id == list).unwrap().extra.insert("kind".into(), "shopping".into());
+        // At the same time as a rename on the other device, which doesn't know the field.
+        bob.rename_list(list, "Groceries");
+        // A list's own change goes up in a second round, right after catching up.
+        for ms in [2000, 2001] {
+            round(&mut alice, &mut sa, &mut hub, ms);
+        }
+        for ms in [3000, 3001] {
+            round(&mut bob, &mut sb, &mut hub, ms);
+        }
+        round(&mut alice, &mut sa, &mut hub, 4000);
+        for s in [&alice, &bob] {
+            assert_eq!(s.list_name(list), "Groceries");
+            assert_eq!(kind(s), Some("shopping".into()));
+        }
+        // Taken off again.
+        alice.lists.iter_mut().find(|l| l.id == list).unwrap().extra.clear();
+        for ms in [5000, 5001] {
+            round(&mut alice, &mut sa, &mut hub, ms);
+        }
+        round(&mut bob, &mut sb, &mut hub, 6000);
+        assert_eq!(kind(&bob), None);
     }
 
     #[test]

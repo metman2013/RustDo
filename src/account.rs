@@ -34,7 +34,7 @@ const DEVICE_TASK_FIELDS: [&str; 1] = ["reminder_fired"];
 /// Sticky note fields that stay on each device.
 const DEVICE_NOTE_FIELDS: [&str; 6] = ["pos", "window_pos", "open", "on_top", "collapsed", "opacity"];
 /// Settings that sync (the rest, like backups and the background companion, are per device).
-const SYNCED_SETTINGS: [&str; 6] = ["sort", "theme", "clock_24h", "background", "background_dim", "list_backgrounds"];
+const SYNCED_SETTINGS: [&str; 7] = ["sort", "theme", "clock_24h", "background", "background_dim", "list_backgrounds", "templates"];
 const SETTINGS_ID: &str = "settings";
 
 /// This device's link to an account (saved with the tasks).
@@ -58,11 +58,26 @@ pub struct Account {
     /// the account has, send nothing.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pull_only: bool,
+    /// The account's settings came from an older RustDo, without some this device has (its
+    /// templates). Not sent back at once: that device would drop them again, and so on
+    /// forever. They go once each time RustDo starts (see `send_settings_again`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub settings_short: bool,
 }
 
 impl Account {
     pub fn new(hub: String, key: String) -> Self {
-        Self { hub, key, rev: 0, known: HashMap::new(), last_sync: None, pull_only: false }
+        Self { hub, key, rev: 0, known: HashMap::new(), last_sync: None, pull_only: false, settings_short: false }
+    }
+
+    /// Has the settings sent next round if the account's lack some of this device's.
+    /// Returns whether they will be.
+    pub fn send_settings_again(&mut self) -> bool {
+        let short = std::mem::take(&mut self.settings_short);
+        if short {
+            self.known.remove(&key("settings", SETTINGS_ID));
+        }
+        short
     }
 }
 
@@ -142,11 +157,8 @@ fn note_data(note: &StickyNote) -> Value {
 /// A list's name and its place in the menu (so every device shows lists in one order).
 fn list_data(store: &Store, list: &TaskList) -> Value {
     let pos = store.lists.iter().position(|l| l.id == list.id).unwrap_or_default();
-    let mut v = serde_json::json!({ "name": list.name, "pos": pos });
-    // Only when set, so other lists' data (and their fingerprints) stay as before.
-    if list.chores {
-        v["chores"] = Value::Bool(true);
-    }
+    let mut v = list.shared_data();
+    v["pos"] = pos.into();
     v
 }
 
@@ -419,19 +431,15 @@ pub fn apply(
             }
             ("list", false) => {
                 let Some(name) = item.data.get("name").and_then(Value::as_str) else { continue };
-                let chores = item.data.get("chores").and_then(Value::as_bool).unwrap_or(false);
                 if let Some(pos) = item.data.get("pos").and_then(Value::as_f64) {
                     list_pos.insert(id, pos);
                 }
                 match store.lists.iter_mut().find(|l| l.id == id) {
-                    Some(l) if l.name == name && l.chores == chores => {}
-                    Some(l) => {
-                        l.name = name.to_string();
-                        l.chores = chores;
-                        applied.tasks += 1;
-                    }
+                    Some(l) => applied.tasks += l.take_shared_data(&item.data) as usize,
                     None => {
-                        store.lists.push(TaskList { chores, ..TaskList::new(id, name) });
+                        let mut l = TaskList::new(id, name);
+                        l.take_shared_data(&item.data);
+                        store.lists.push(l);
                         applied.tasks += 1;
                     }
                 }
@@ -536,7 +544,18 @@ pub fn apply(
             }
             // What the hub has, unless the default list it names isn't here: then ours
             // goes out next round.
-            account.known.insert(k, fingerprint(&item.data));
+            let mine = settings_data(store);
+            account.settings_short = false;
+            let mut caught_up = item.data.clone();
+            if let Some(obj) = caught_up.as_object_mut() {
+                for f in SYNCED_SETTINGS {
+                    if let (Some(v), false) = (mine.get(f), obj.contains_key(f)) {
+                        obj.insert(f.into(), v.clone());
+                        account.settings_short = true;
+                    }
+                }
+            }
+            account.known.insert(k, fingerprint(&caught_up));
         }
     }
     if unreadable == 0 {
@@ -844,6 +863,67 @@ mod tests {
         assert!(phone.round(&mut hub, 11).changed);
         assert!(pc.round(&mut hub, 12).changed);
         assert!(!pc.round(&mut hub, 13).changed);
+    }
+
+    #[test]
+    fn list_fields_from_a_newer_version_sync_and_stay() {
+        let mut hub = FakeHub::default();
+        let mut new = Device::new();
+        let mut this = Device::new();
+        this.account.pull_only = true;
+        clear_for_pull(&mut this.store);
+        let id = new.store.add_list("Shopping").unwrap();
+        new.store.lists.iter_mut().find(|l| l.id == id).unwrap().extra.insert("kind".into(), "shopping".into());
+        new.round(&mut hub, 1);
+        this.round(&mut hub, 2);
+        let there = |d: &Device| d.store.lists.iter().find(|l| l.id == id).unwrap().clone();
+        assert_eq!(there(&this).extra.get("kind"), Some(&"shopping".into()));
+        assert!(!there(&this).extra.contains_key("pos"));
+        // Saved and read again, then renamed here: it's still a shopping list there.
+        this.store = serde_json::from_str(&serde_json::to_string(&this.store).unwrap()).unwrap();
+        this.store.rename_list(id, "Groceries");
+        this.round(&mut hub, 3);
+        new.round(&mut hub, 4);
+        assert_eq!(there(&new).name, "Groceries");
+        assert_eq!(there(&new).extra.get("kind"), Some(&"shopping".into()));
+    }
+
+    #[test]
+    fn templates_sync_and_an_older_device_doesnt_start_a_tug_of_war() {
+        let mut hub = FakeHub::default();
+        let mut pc = Device::new();
+        let mut phone = Device::new();
+        phone.account.pull_only = true;
+        let list = pc.store.add_list("Packing").unwrap();
+        pc.store.save_template(list).unwrap();
+        pc.round(&mut hub, 1);
+        phone.round(&mut hub, 2);
+        assert_eq!(phone.store.settings.templates, pc.store.settings.templates);
+        // Deleting the last one reaches the other device.
+        let id = pc.store.settings.templates.as_ref().unwrap()[0].id;
+        pc.store.delete_template(id);
+        pc.round(&mut hub, 3);
+        phone.round(&mut hub, 4);
+        assert_eq!(phone.store.settings.templates, Some(vec![]));
+
+        // An older version sends its settings without them.
+        pc.store.save_template(list).unwrap();
+        pc.round(&mut hub, 5);
+        hub.rev += 1;
+        let item = hub.items.values_mut().find(|i| i.kind == "settings").unwrap();
+        item.data.as_object_mut().unwrap().remove("templates");
+        item.data["clock_24h"] = Value::Bool(true);
+        (item.rev, item.modified) = (hub.rev, 6);
+        pc.round(&mut hub, 7);
+        assert!(pc.store.settings.clock_24h, "its change is taken");
+        assert_eq!(pc.store.settings.templates.as_ref().unwrap().len(), 1, "and the templates stay");
+        assert!(!pc.round(&mut hub, 8).changed, "nothing is sent back");
+        // The next start sends them once more, for devices updated since.
+        assert!(pc.account.send_settings_again());
+        pc.round(&mut hub, 9);
+        phone.round(&mut hub, 10);
+        assert_eq!(phone.store.settings.templates, pc.store.settings.templates);
+        assert!(!pc.account.send_settings_again());
     }
 
     #[test]

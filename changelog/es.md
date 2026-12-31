@@ -3,6 +3,14 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.7.16 - 2026-12-31
+
+### Novedades
+- Plantillas de listas: guarda una lista como plantilla (clic derecho, o mantén pulsado en el móvil) y empieza copias nuevas con 📋 junto a + Nueva lista. Las tareas, subtareas, notas y personas se incluyen; las fechas no. Equipaje y Vienen invitados ya están listas para usar.
+
+### Mejoras
+- Preparación para nuevos tipos de listas: los ajustes de lista de un RustDo más nuevo se conservan al sincronizar o cambiar el nombre de una lista aquí. Actualiza todos tus dispositivos antes de la próxima gran versión.
+
 ## 0.7.15 - 2026-12-31
 
 ### Correcciones

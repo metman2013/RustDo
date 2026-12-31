@@ -4,6 +4,7 @@ Tippe oben in einer Liste in „Aufgabe hinzufügen“ und drücke die Eingabeta
 - Lege mit „+ Neue Liste“ in der Seitenleiste eigene Listen an. Rechtsklick auf eine Liste (auf dem Handy lange drücken) zum Umbenennen, Teilen, Anheften oder Löschen.
 - Rechtsklick auf eine Aufgabe (auf dem Handy lange drücken) für schnelle Aktionen: Mein Tag, Wichtig, in eine andere Liste verschieben, Löschen.
 - Aus Versehen gelöscht? Unten erscheint für ein paar Sekunden „Rückgängig“.
+- Vorlagen: Klicke mit rechts auf eine Liste (am Handy lange drücken) und wähle „Als Vorlage speichern“. Mit 📋 neben + Neue Liste startest du eine neue Liste daraus oder aus einer fertigen Vorlage. Termine und Erledigtes werden nicht übernommen. Speicherst du eine Liste mit demselben Namen erneut, wird die Vorlage aktualisiert.
 
 ## Mein Tag, Wichtig und Geplant
 - Mein Tag ist deine Liste für heute. Füge eine Aufgabe über ihr Menü oder ihre Details hinzu. Sie leert sich jeden Morgen von selbst, die Aufgaben bleiben in ihren Listen.
