@@ -19,7 +19,8 @@ DAYS = 7
 # Cloudflare's Workers Free plan, per day (Workers requests; Durable Object requests).
 FREE_REQUESTS = 100_000
 FREE_DO_REQUESTS = 100_000
-# Durable Objects storage on the free plan, for the whole account.
+# Durable Objects storage on the free plan, for the whole account. The service's objects are
+# SQLite-backed: durableObjectsStorageGroups only covers the key-value kind (always empty).
 FREE_STORAGE = 5 * 1024**3
 WARN_AT = 0.6
 
@@ -39,7 +40,7 @@ query ($account: String!, $start: Date!, $end: Date!, $script: String!) {
         sum { requests }
         dimensions { date }
       }
-      storage: durableObjectsStorageGroups(
+      storage: durableObjectsSqlStorageGroups(
         limit: 100, filter: {date_geq: $start, date_leq: $end}
       ) {
         max { storedBytes }
@@ -130,7 +131,10 @@ def main() -> int:
     for d in days:
         w, o = workers.get(d, 0), objects.get(d, 0)
         print(f"| {d} | {w:,} | {pct(w, FREE_REQUESTS)} | {errors.get(d, 0):,} | {o:,} | {pct(o, FREE_DO_REQUESTS)} |")
-    print(f"\nStored: {size(stored)} of {size(FREE_STORAGE)} ({pct(stored, FREE_STORAGE)}).")
+    if storage:
+        print(f"\nStored: {size(stored)} of {size(FREE_STORAGE)} ({pct(stored, FREE_STORAGE)}).")
+    else:
+        print("\nStored: Cloudflare gave no number.")
     print(f"\nTotal for the week: {sum(workers.values()):,} requests.")
 
     out = os.environ.get("GITHUB_OUTPUT")

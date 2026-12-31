@@ -345,6 +345,8 @@ pub struct Applied {
     pub notes: usize,
     /// Shared lists this device joined because another of the person's devices is in them.
     pub joined: usize,
+    /// Whether there's anything to save: something arrived, went up or was caught up with.
+    pub changed: bool,
 }
 
 /// Applies the hub's answer. If you edited something while the request was on its way,
@@ -359,6 +361,7 @@ pub fn apply(
 ) -> Applied {
     let (resp, unreadable) = opened(&account.key, resp);
     let resp = &resp;
+    let before = (account.rev, account.known.clone(), account.pull_only);
     for (k, fp) in &out.sent {
         match fp {
             Some(fp) => account.known.insert(k.clone(), *fp),
@@ -540,6 +543,7 @@ pub fn apply(
         account.rev = resp.rev;
     }
     account.pull_only = false;
+    applied.changed = applied.tasks + applied.notes + applied.joined > 0 || before != (account.rev, account.known.clone(), false);
     applied
 }
 
@@ -818,6 +822,28 @@ mod tests {
         phone.round(&mut hub, 3);
         assert_eq!(phone.notes.get(note).unwrap().text, "Wi-Fi password");
         assert_eq!(phone.account.rev, rev, "not moved on: it comes again");
+    }
+
+    /// Saving asks for another round, so a round with nothing new mustn't need saving.
+    #[test]
+    fn a_round_with_nothing_new_has_nothing_to_save() {
+        let mut hub = FakeHub::default();
+        let mut pc = Device::new();
+        let mut phone = Device::new();
+        phone.account.pull_only = true;
+        add_task(&mut pc.store, "Dentist on Tuesday");
+        assert!(pc.round(&mut hub, 1).changed, "sent");
+        assert!(phone.round(&mut hub, 2).changed, "arrived");
+        for ms in 3..9 {
+            pc.round(&mut hub, ms);
+            phone.round(&mut hub, ms);
+        }
+        assert!(!pc.round(&mut hub, 10).changed);
+        assert!(!phone.round(&mut hub, 10).changed);
+        phone.store.tasks[0].title = "Dentist on Friday".into();
+        assert!(phone.round(&mut hub, 11).changed);
+        assert!(pc.round(&mut hub, 12).changed);
+        assert!(!pc.round(&mut hub, 13).changed);
     }
 
     #[test]

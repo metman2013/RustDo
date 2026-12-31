@@ -3,6 +3,11 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.7.15 - 2026-12-31
+
+### Behoben
+- Meine Geräte synchronisieren: RustDo fragte alle 2 Sekunden nach Änderungen, solange es offen war, statt alle 30. Jetzt wartet es wie vorgesehen, das spart Akku und Daten. Deine eigenen Änderungen werden weiterhin in Sekunden synchronisiert.
+
 ## 0.7.14 - 2026-12-30
 
 ### Behoben

@@ -10,6 +10,11 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.7.15 - 2026-12-31
+
+### Fixed
+- Sync my devices: RustDo asked for changes every 2 seconds while it was open, instead of every 30. It now waits as intended, which saves battery and data. Your own changes still sync within seconds.
+
 ## 0.7.14 - 2026-12-30
 
 ### Fixed
