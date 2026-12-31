@@ -4,6 +4,7 @@ Tapez dans « Ajouter une tâche », en haut d'une liste, puis appuyez sur Entr�
 - Créez vos listes avec « + Nouvelle liste » dans le panneau latéral. Clic droit sur une liste (appui long sur un téléphone) pour la renommer, la partager, l'épingler ou la supprimer.
 - Clic droit sur une tâche (appui long sur un téléphone) pour les actions rapides : Ma journée, importance, déplacer vers une autre liste, supprimer.
 - Supprimé par erreur ? « Annuler » apparaît en bas pendant quelques secondes.
+- Modèles : faites un clic droit sur une liste (appui long sur un téléphone) et choisissez « Enregistrer comme modèle ». Touchez 📋 à côté de + Nouvelle liste pour créer une liste à partir de ce modèle ou d'un modèle prêt à l'emploi. Les dates et ce qui est fait ne sont pas repris. Enregistrer à nouveau une liste du même nom met le modèle à jour.
 
 ## Ma journée, Important et Planifié
 - Ma journée est votre liste du jour. Ajoutez-y une tâche depuis son menu ou ses détails. Elle se vide toute seule chaque matin, et les tâches restent dans leurs listes.

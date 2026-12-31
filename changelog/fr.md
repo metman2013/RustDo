@@ -3,6 +3,14 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.7.16 - 2026-12-31
+
+### Nouveautés
+- Modèles de listes : enregistrez une liste comme modèle (clic droit, ou appui long sur un téléphone) et créez de nouvelles copies avec 📋 à côté de + Nouvelle liste. Les tâches, sous-tâches, notes et personnes sont reprises, pas les dates. Bagages et Des invités arrivent sont prêts à l'emploi.
+
+### Améliorations
+- Préparation de nouveaux types de listes : les réglages de liste d'un RustDo plus récent sont conservés quand une liste est synchronisée ou renommée ici. Mettez à jour tous vos appareils avant la prochaine grande version.
+
 ## 0.7.15 - 2026-12-31
 
 ### Corrections

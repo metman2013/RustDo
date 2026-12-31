@@ -10,6 +10,14 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.7.16 - 2026-12-31
+
+### New
+- List templates: save a list as a template (right-click it, or long-press on a phone) and start fresh copies with 📋 next to + New list. Tasks, subtasks, notes and people come along; dates don't. Packing and Guests coming are ready to use.
+
+### Improved
+- Groundwork for new kinds of lists: list settings from a newer RustDo are now kept when a list syncs or is renamed here. Update all your devices before the next big version.
+
 ## 0.7.15 - 2026-12-31
 
 ### Fixed

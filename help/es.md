@@ -4,6 +4,7 @@ Escribe en «Añadir una tarea», arriba de una lista, y pulsa Intro. Toca o haz
 - Crea tus propias listas con «+ Nueva lista» en el panel lateral. Haz clic derecho en una lista (mantén pulsado en el móvil) para cambiarle el nombre, compartirla, fijarla o eliminarla.
 - Haz clic derecho en una tarea (mantén pulsado en el móvil) para acciones rápidas: Mi día, importancia, mover a otra lista, eliminar.
 - ¿Borraste algo sin querer? «Deshacer» aparece abajo durante unos segundos.
+- Plantillas: haz clic derecho en una lista (en el móvil, mantenla pulsada) y elige «Guardar como plantilla». Toca 📋 junto a + Nueva lista para empezar una lista con ella o con una ya preparada. Las fechas y lo ya hecho no se guardan. Si guardas otra vez una lista con el mismo nombre, la plantilla se actualiza.
 
 ## Mi día, Importante y Planeado
 - Mi día es tu lista para hoy. Añade una tarea desde su menú o sus detalles. Se vacía sola cada mañana, y las tareas siguen en sus listas.

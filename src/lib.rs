@@ -29,6 +29,7 @@ pub mod storage;
 pub mod store_package;
 pub mod sync;
 pub mod update;
+pub mod templates;
 pub mod textmenu;
 
 pub use app::TodoApp;
