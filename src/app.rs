@@ -2851,7 +2851,11 @@ impl TodoApp {
                             // Fetch the shared lists' tasks straight away.
                             self.last_sync_at = None;
                         }
-                        self.dirty = true;
+                        // Not after every round: saving asks for another round 2 seconds later,
+                        // so that would never stop (it did, until 0.7.15).
+                        if joining || applied.changed {
+                            self.dirty = true;
+                        }
                         if joining {
                             self.account_dialog = None;
                             platform::clear_link();
