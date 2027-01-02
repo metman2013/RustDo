@@ -788,6 +788,8 @@ pub enum View {
     MyDay,
     Important,
     Planned,
+    /// The next seven days.
+    Week,
     All,
     Completed,
     List(Uuid),
@@ -1217,7 +1219,7 @@ impl Store {
         match view {
             View::MyDay => task.my_day = Some(now.date()),
             View::Important => task.important = true,
-            View::Planned => task.due = Some(now.date()),
+            View::Planned | View::Week => task.due = Some(now.date()),
             _ => {}
         }
         let id = task.id;
@@ -1320,12 +1322,33 @@ impl Store {
         self.tasks.insert(idx, task);
     }
 
+    /// Moves a task to another day, and its reminder as many days with it. Returns whether
+    /// anything changed.
+    pub fn move_to_day(&mut self, id: Uuid, day: NaiveDate, now: NaiveDateTime) -> bool {
+        let Some(t) = self.task_mut(id) else { return false };
+        let Some(from) = t.planned_date() else {
+            t.due = Some(day);
+            return true;
+        };
+        if from == day {
+            return false;
+        }
+        t.due = t.due.map(|_| day);
+        if let Some(r) = t.reminder {
+            let r = r + (day - from);
+            t.reminder = Some(r);
+            t.reminder_fired &= r <= now;
+        }
+        true
+    }
+
     /// Whether `task` belongs in `view` (ignoring completion, except for the Completed view).
     pub fn view_contains(&self, view: View, task: &Task, today: NaiveDate) -> bool {
         match view {
             View::MyDay => task.in_my_day(today),
             View::Important => task.important,
             View::Planned => task.planned_date().is_some(),
+            View::Week => task.planned_date().is_some_and(|d| (d - today).num_days() < 7),
             View::All => true,
             View::Completed => task.done,
             View::List(id) => task.list_id == id,

@@ -31,6 +31,7 @@ pub mod storage;
 pub mod store_package;
 pub mod sync;
 pub mod update;
+mod week;
 pub mod templates;
 pub mod textmenu;
 

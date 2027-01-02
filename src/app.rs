@@ -4,6 +4,7 @@ use crate::account;
 use crate::backgrounds::{self, Background};
 use crate::mstodo;
 use crate::shopping::Aisle;
+use crate::week;
 use crate::shopping_ui;
 use crate::showlist;
 use crate::i18n::{self, plural, tr, trf};
@@ -138,6 +139,8 @@ pub(crate) enum Action {
     MoveToList(Uuid, Uuid),
     /// Swiped right: tick it off (with Undo).
     SwipeDone(Uuid),
+    /// Due on another day.
+    MoveToDay(Uuid, NaiveDate),
     /// Shopping: empty a list's basket.
     ClearBasket(Uuid),
     /// Shopping: put something bought before on the list (list, name, how much).
@@ -360,6 +363,8 @@ pub struct TodoApp {
     name_prompt: Option<(String, Option<Uuid>)>,
     /// Chores lists: whose chores are shown (`None` = everyone's).
     chores_filter: Option<String>,
+    /// What the week view shows.
+    week: week::Shown,
     /// The chores list showing its repeating chores that aren't due for a while, too.
     show_upcoming: Option<Uuid>,
     alerts: Vec<Uuid>,
@@ -574,6 +579,7 @@ impl TodoApp {
             templates_dialog: None,
             name_prompt: None,
             chores_filter: None,
+            week: Default::default(),
             show_upcoming: None,
             alerts: Vec::new(),
             alerts_shown: 0,
@@ -2426,6 +2432,7 @@ impl TodoApp {
             View::MyDay => tr("My Day").to_string(),
             View::Important => tr("Important").to_string(),
             View::Planned => tr("Planned").to_string(),
+            View::Week => tr("Week").to_string(),
             View::All => tr("All").to_string(),
             View::Completed => tr("Completed").to_string(),
             View::List(id) => self.store.list_name(id).to_string(),
@@ -5216,6 +5223,7 @@ impl TodoApp {
                 self.dirty |= self.store.move_task(&shown, id, to);
             }
             Action::MoveToList(id, list) => self.move_to_list(id, list),
+            Action::MoveToDay(id, day) => self.dirty |= self.store.move_to_day(id, day, now),
             Action::ClearBasket(list) => {
                 if let Some(cleared) = self.store.clear_basket(list, now) {
                     self.selected = self.selected.filter(|id| self.store.task(*id).is_some());
@@ -5505,6 +5513,7 @@ impl TodoApp {
                     (View::MyDay, "☀", tr("My Day")),
                     (View::Important, "★", tr("Important")),
                     (View::Planned, "📅", tr("Planned")),
+                    (View::Week, "📆", tr("Week")),
                     (View::All, ALL_ICON, tr("All")),
                     (View::Completed, "✔", tr("Completed")),
                 ];
@@ -5983,6 +5992,7 @@ impl TodoApp {
                     View::MyDay => ("☀", tr("My Day").to_string()),
                     View::Important => ("★", tr("Important").to_string()),
                     View::Planned => ("📅", tr("Planned").to_string()),
+                    View::Week => ("📆", tr("Week").to_string()),
                     View::All => (ALL_ICON, tr("All").to_string()),
                     View::Completed => ("✔", tr("Completed").to_string()),
                     View::List(id) => (self.list_icon(id), self.store.list_name(id).to_string()),
@@ -6045,7 +6055,7 @@ impl TodoApp {
                 // Planned is always grouped by date, so sorting doesn't apply there.
                 // A shopping list is sorted by aisle.
                 let shopping = matches!(self.view, View::List(l) if self.store.is_shopping(l));
-                if (self.view == View::Planned || shopping) && !searching {
+                if (matches!(self.view, View::Planned | View::Week) || shopping) && !searching {
                     return;
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -6085,6 +6095,9 @@ impl TodoApp {
             if self.view == View::MyDay && !searching {
                 ui.label(RichText::new(i18n::date_long(today)).weak());
             }
+            if self.view == View::Week && !searching {
+                week::bar(ui, &self.store, &mut self.week, today);
+            }
             if let (View::List(list), false) = (self.view, searching) {
                 if self.store.is_chores(list) {
                     self.chores_bar(ui, list, now);
@@ -6115,12 +6128,15 @@ impl TodoApp {
                             egui::TextEdit::singleline(&mut self.new_task)
                                 // A fixed id: the Add button appearing must not make it a new field.
                                 .id(Id::new("add_task_field"))
-                                .hint_text(if shopping.is_some() {
-                                    tr("+  Add an item")
+                                .hint_text(if self.view == View::Week {
+                                    let day = i18n::date_short(self.week.new_day(today), false);
+                                    std::borrow::Cow::from(trf("+  Add a task for {day}", &[("day", &day)]))
+                                } else if shopping.is_some() {
+                                    tr("+  Add an item").into()
                                 } else if platform::IS_MOBILE_OR_WEB || narrow || touch {
-                                    tr("+  Add a task")
+                                    tr("+  Add a task").into()
                                 } else {
-                                    tr("+  Add a task   (Enter to save, Ctrl+N)")
+                                    tr("+  Add a task   (Enter to save, Ctrl+N)").into()
                                 })
                                 .font(FontId::proportional(if touch { 17.0 } else { 15.0 }))
                                 .min_size(min)
@@ -6137,6 +6153,13 @@ impl TodoApp {
                 }
                 if add_clicked || (r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) {
                     if let Some(id) = self.store.add_task(&self.new_task, self.view, now) {
+                        if self.view == View::Week {
+                            let (day, list) = (self.week.new_day(today), self.week.list);
+                            if let Some(t) = self.store.task_mut(id) {
+                                t.due = Some(day);
+                                t.list_id = list.unwrap_or(t.list_id);
+                            }
+                        }
                         // A chores list showing one day: the new chore is for that day.
                         if matches!(self.view, View::List(list) if self.store.is_chores(list)) {
                             let due = self.store.settings.chore_day.due_for_new(today);
@@ -6156,7 +6179,7 @@ impl TodoApp {
                                 self.expanded.remove(&prev);
                             }
                         }
-                        if shopping.is_none() {
+                        if shopping.is_none() && self.view != View::Week {
                             self.expanded.insert(id);
                             self.last_added = Some((id, self.view));
                         }
@@ -6292,6 +6315,14 @@ impl TodoApp {
                     }
                     for t in done {
                         row(ui, t, &mut actions, None);
+                    }
+                    return;
+                }
+
+                if view == View::Week {
+                    let mut row = |ui: &mut egui::Ui, t: &Task, actions: &mut Vec<Action>| row(ui, t, actions, None);
+                    if week::page(ui, store, &mut self.week, selected, today, &mut actions, &mut row) {
+                        self.focus_add = true;
                     }
                     return;
                 }
@@ -8708,7 +8739,8 @@ fn task_row(
         let n = t.steps.iter().filter(|s| s.done).count();
         meta.push((trf("{n} of {total} subtasks", &[("n", &n), ("total", &t.steps.len())]), weak));
     }
-    if let Some(due) = t.due {
+    // (The week view has it under its day.)
+    if let Some(due) = t.due.filter(|_| view != View::Week || t.is_overdue(today)) {
         let color = if t.is_overdue(today) {
             danger()
         } else if due == today && !t.done {
@@ -8745,7 +8777,8 @@ fn task_row(
     let height = if meta.is_empty() { h_one } else { h_two };
     // Desktop: open tasks can be dragged to arrange them ("My order"); on touch, dragging
     // scrolls, and the task's menu has Move up / down instead.
-    let sense = if order.is_some() && !touch { Sense::click_and_drag() } else { Sense::click() };
+    let drags = order.is_some() || (view == View::Week && !t.done);
+    let sense = if drags && !touch { Sense::click_and_drag() } else { Sense::click() };
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), sense);
     let bg = if selected {
         vis.selection.bg_fill.gamma_multiply(0.35)
@@ -8792,7 +8825,7 @@ fn task_row(
     let text_left = rect.left() + text_gap;
     // Touch: a ≡ handle to drag the task up or down (dragging anywhere else on the row
     // scrolls the list, as usual on a phone). Moving a task switches to "My order".
-    let handle = (touch && order.is_some()).then(|| {
+    let handle = (touch && drags).then(|| {
         let left = expand.as_ref().map_or(star_rect.left(), |e| e.rect.left());
         let r = Rect::from_center_size(Pos2::new(left - hit * 0.4 - 2.0, rect.center().y), Vec2::new(hit * 0.8, hit));
         let resp = ui.interact(r, Id::new(("task_handle", t.id)), Sense::drag());
@@ -8873,6 +8906,9 @@ fn task_row(
         if ui.button(my_day).clicked() {
             actions.push(Action::ToggleMyDay(t.id));
             ui.close_menu();
+        }
+        if view == View::Week {
+            week::move_menu(ui, t, today, actions);
         }
         let imp = if t.important { tr("☆  Remove importance") } else { tr("★  Mark as important") };
         if ui.button(imp).clicked() {
@@ -9005,7 +9041,7 @@ fn hold_back_pointer_gone(events: &mut Vec<egui::Event>, held: &mut bool) -> boo
 /// A task's subtasks under its row in the list: tick them off, or add more.
 /// A chore subtask's 👤 Who menu: anyone, or one of the people in the list.
 /// "Alex", "Alex & Sam", "Alex, Sam & Jo".
-fn names_text(names: &[&str]) -> String {
+pub(crate) fn names_text(names: &[&str]) -> String {
     match names {
         [] => String::new(),
         [one] => one.to_string(),
