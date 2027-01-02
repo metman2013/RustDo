@@ -1,4 +1,5 @@
-# The RustDo sharing service (hub.rustdo.app, cloud/): test it, then deploy to Cloudflare.
+# The RustDo sharing service (hub.rustdo.app, cloud/): test it, then deploy to Cloudflare
+# (from main only, so the service changes with a release).
 #
 # Runs when cloud/ changes, and by hand (Actions › Cloud service › Run workflow). Deploying
 # needs the repository secrets CLOUDFLARE_API_TOKEN (a token from the "Edit Cloudflare
@@ -41,8 +42,8 @@ jobs:
           npm test || { cat wrangler.log; exit 1; }
 
   deploy:
-    # Not for pull requests: only pushes and manual runs put it live.
-    if: github.event_name != 'pull_request'
+    # Only from main, where releases are merged: work branches are tested, never put live.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: test
     runs-on: ubuntu-latest
     defaults:
