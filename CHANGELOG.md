@@ -10,6 +10,11 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.8.1 - 2027-01-02
+
+### Fixed
+- Android: RustDo 0.8.0 closed right after opening on Android 14 and later if you share a list and have your name set. Your lists and tasks are still there.
+
 ## 0.8.0 - 2027-01-02
 
 ### New

@@ -3,6 +3,11 @@
 Traducción de CHANGELOG.md para la ventana «Novedades». Mismo formato, secciones
 traducidas. Las versiones que falten aquí aparecen en inglés.
 
+## 0.8.1 - 2027-01-02
+
+### Correcciones
+- Android: RustDo 0.8.0 se cerraba nada más abrirlo en Android 14 y posteriores si compartes una lista y tienes tu nombre puesto. Tus listas y tareas siguen ahí.
+
 ## 0.8.0 - 2027-01-02
 
 ### Novedades
