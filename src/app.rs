@@ -3,6 +3,8 @@
 use crate::account;
 use crate::backgrounds::{self, Background};
 use crate::mstodo;
+use crate::shopping::Aisle;
+use crate::shopping_ui;
 use crate::showlist;
 use crate::i18n::{self, plural, tr, trf};
 use crate::model::{
@@ -100,7 +102,7 @@ const PLAY_TESTING: &str = "https://rustdo.app/play.html";
 pub(crate) const ACCENT_FILL: Color32 = Color32::from_rgb(0x34, 0x68, 0xD6);
 pub(crate) const DANGER_FILL: Color32 = Color32::from_rgb(0xD0, 0x3A, 0x3A);
 
-enum Action {
+pub(crate) enum Action {
     /// Show or hide a task's subtasks in the list.
     ToggleExpand(Uuid),
     /// Tick or untick a subtask (task, subtask).
@@ -136,6 +138,14 @@ enum Action {
     MoveToList(Uuid, Uuid),
     /// Swiped right: tick it off (with Undo).
     SwipeDone(Uuid),
+    /// Shopping: empty a list's basket.
+    ClearBasket(Uuid),
+    /// Shopping: put something bought before on the list (list, name, how much).
+    BuyAgain(Uuid, String, Option<String>),
+    /// Shopping: don't suggest something any more (list, name).
+    ForgetBought(Uuid, String),
+    /// Shopping: an item is in another aisle.
+    MoveAisle(Uuid, Aisle),
 }
 
 enum AlertAction {
@@ -234,6 +244,8 @@ enum UndoOp {
     Completed { id: Uuid, next: Option<Uuid> },
     /// A sticky note put in the Archive.
     Archived(Uuid),
+    /// A shopping list's basket emptied.
+    Cleared(crate::shopping::Cleared),
     /// A task moved to another list: (task, its old list, its old place).
     MovedList(Uuid, Uuid, i64),
 }
@@ -2275,6 +2287,8 @@ impl TodoApp {
     fn list_icon(&self, id: Uuid) -> &'static str {
         if self.store.is_chores(id) {
             chores_icon()
+        } else if self.store.is_shopping(id) {
+            shopping_ui::icon()
         } else if self.store.shares.iter().any(|s| s.list_id == id) {
             "👥"
         } else if id == self.store.default_list {
@@ -5202,6 +5216,32 @@ impl TodoApp {
                 self.dirty |= self.store.move_task(&shown, id, to);
             }
             Action::MoveToList(id, list) => self.move_to_list(id, list),
+            Action::ClearBasket(list) => {
+                if let Some(cleared) = self.store.clear_basket(list, now) {
+                    self.selected = self.selected.filter(|id| self.store.task(*id).is_some());
+                    self.toast = Some(Toast { text: tr("Basket emptied.").into(), undo: Some(UndoOp::Cleared(cleared)), at: Instant::now() });
+                    self.dirty = true;
+                }
+            }
+            Action::BuyAgain(list, name, quantity) => {
+                // (By name and quantity apart: a name like "7 Up" has a number too.)
+                if let Some(t) = self.store.add_named(list, &name, quantity, now).and_then(|id| self.store.task_mut(id)) {
+                    t.title = name;
+                    self.dirty = true;
+                }
+            }
+            Action::ForgetBought(list, name) => {
+                self.store.forget_bought(list, &name);
+                self.dirty = true;
+            }
+            Action::MoveAisle(id, aisle) => {
+                if let Some((list, title)) = self.store.task(id).map(|t| (t.list_id, t.title.clone())) {
+                    if let Some(l) = self.store.lists.iter_mut().find(|l| l.id == list) {
+                        l.move_to_aisle(&title, aisle);
+                        self.dirty = true;
+                    }
+                }
+            }
             Action::ToggleExpand(id) => {
                 if !self.expanded.remove(&id) {
                     self.expanded.insert(id);
@@ -5600,6 +5640,14 @@ impl TodoApp {
                                     }
                                     ui.close_menu();
                                 }
+                                let shopping = self.store.is_shopping(id);
+                                let label = if shopping { tr("Stop using as shopping list") } else { tr("Use as shopping list") };
+                                let label = format!("{}  {label}", shopping_ui::icon());
+                                let tip = tr("Items by aisle with how much of each, ticked into the basket and remembered to buy again.");
+                                if ui.button(label).on_hover_text(tip).clicked() {
+                                    self.set_shopping(id, !shopping);
+                                    ui.close_menu();
+                                }
                                 if ui.button(tr("📋  Save as template")).on_hover_text(tr("Start new lists from it with 📋 next to + New list.")).clicked() {
                                     self.save_template(id);
                                     ui.close_menu();
@@ -5995,7 +6043,9 @@ impl TodoApp {
                     }
                 }
                 // Planned is always grouped by date, so sorting doesn't apply there.
-                if self.view == View::Planned && !searching {
+                // A shopping list is sorted by aisle.
+                let shopping = matches!(self.view, View::List(l) if self.store.is_shopping(l));
+                if (self.view == View::Planned || shopping) && !searching {
                     return;
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -6047,6 +6097,10 @@ impl TodoApp {
                 // An Add button appears once there's text, so a task can be saved without
                 // the keyboard's Enter key (e.g. after the on-screen keyboard was hidden).
                 let has_text = !self.new_task.trim().is_empty();
+                let shopping = match self.view {
+                    View::List(l) if self.store.is_shopping(l) => Some(l),
+                    _ => None,
+                };
                 let (r, add_clicked) = ui
                     .horizontal(|ui| ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let add = has_text
@@ -6061,7 +6115,9 @@ impl TodoApp {
                             egui::TextEdit::singleline(&mut self.new_task)
                                 // A fixed id: the Add button appearing must not make it a new field.
                                 .id(Id::new("add_task_field"))
-                                .hint_text(if platform::IS_MOBILE_OR_WEB || narrow || touch {
+                                .hint_text(if shopping.is_some() {
+                                    tr("+  Add an item")
+                                } else if platform::IS_MOBILE_OR_WEB || narrow || touch {
                                     tr("+  Add a task")
                                 } else {
                                     tr("+  Add a task   (Enter to save, Ctrl+N)")
@@ -6089,6 +6145,10 @@ impl TodoApp {
                             }
                         }
                         self.new_task.clear();
+                        if let Some((prev, _)) = self.last_added.filter(|_| shopping.is_some()) {
+                            self.expanded.remove(&prev);
+                            self.last_added = None;
+                        }
                         // Its "Add a subtask" box opens right under it (the previous new
                         // task's box closes if nothing was added to it).
                         if let Some((prev, _)) = self.last_added.take() {
@@ -6096,11 +6156,19 @@ impl TodoApp {
                                 self.expanded.remove(&prev);
                             }
                         }
-                        self.expanded.insert(id);
-                        self.last_added = Some((id, self.view));
+                        if shopping.is_none() {
+                            self.expanded.insert(id);
+                            self.last_added = Some((id, self.view));
+                        }
                         self.dirty = true;
                     }
                     r.request_focus();
+                }
+                if let Some(list) = shopping {
+                    if shopping_ui::suggestions(ui, &self.store, list, &self.new_task, &mut actions) {
+                        self.new_task.clear();
+                        r.request_focus();
+                    }
                 }
                 ui.add_space(8.0);
             }
@@ -6226,6 +6294,13 @@ impl TodoApp {
                         row(ui, t, &mut actions, None);
                     }
                     return;
+                }
+
+                if let View::List(list) = view {
+                    if store.is_shopping(list) {
+                        shopping_ui::items(ui, store, list, selected, &mut actions);
+                        return;
+                    }
                 }
 
                 let mut open: Vec<&Task> = store
@@ -6596,11 +6671,22 @@ impl TodoApp {
         };
         let my_name = self.store.settings.my_name.trim().to_string();
         let mut ask_name = false;
+        // Something to buy has its own, shorter details.
+        let aisle = self.store.task(id).and_then(|t| {
+            let l = self.store.lists.iter().find(|l| l.id == t.list_id && l.is_shopping())?;
+            Some(l.aisle_of(&t.title))
+        });
+        let mut new_aisle = None;
         let Some(task) = self.store.tasks.iter_mut().find(|t| t.id == id) else {
             return;
         };
 
         let body = |ui: &mut egui::Ui| {
+                if let Some(aisle) = aisle {
+                    let done = shopping_ui::details(ui, task, aisle, &lists, narrow);
+                    (changed, close, toggle_done, delete, new_aisle) = (done.changed, done.close, done.toggle_done, done.delete, done.aisle);
+                    return;
+                }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if narrow {
@@ -7136,6 +7222,9 @@ impl TodoApp {
         if toggle_done {
             self.apply(Action::ToggleDone(id), now);
         }
+        if let Some(aisle) = new_aisle {
+            self.apply(Action::MoveAisle(id, aisle), now);
+        }
         if ask_name {
             self.name_prompt = Some((String::new(), None));
         }
@@ -7383,9 +7472,23 @@ impl TodoApp {
         if let Some(l) = self.store.lists.iter_mut().find(|l| l.id == list) {
             if l.chores != on {
                 l.chores = on;
+                l.shopping = false;
                 self.dirty = true;
                 self.notify(if on { tr("Chores list: give each chore to someone in its details.") } else { tr("It's an ordinary list again.") });
             }
+        }
+        self.chores_filter = None;
+    }
+
+    /// Turns a list into a shopping list (or back).
+    fn set_shopping(&mut self, list: Uuid, on: bool) {
+        if let Some(l) = self.store.lists.iter_mut().find(|l| l.id == list) {
+            l.shopping = on;
+            if on {
+                l.chores = false;
+            }
+            self.dirty = true;
+            self.notify(if on { tr("Shopping list: type how much with it, like “Milk 2”.") } else { tr("It's an ordinary list again.") });
         }
         self.chores_filter = None;
     }
@@ -7570,6 +7673,10 @@ impl TodoApp {
                         }
                     }
                     self.store.set_done(id, false, Local::now().naive_local());
+                    self.dirty = true;
+                }
+                Some(UndoOp::Cleared(c)) => {
+                    self.store.undo_clear(c);
                     self.dirty = true;
                 }
                 Some(UndoOp::Archived(id)) => notes_ui::lock(&self.notes).archive(id, false),
@@ -8164,7 +8271,7 @@ fn field_with_paste(ui: &mut egui::Ui, value: &mut String, hint: &str, target: &
 
 /// Phones: "‹ Back" as a clear, thumb-sized button. The chevron is drawn (the built-in
 /// fonts have no good arrow), in a rounded pill so it reads as something to tap.
-fn back_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
+pub(crate) fn back_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let touch = is_touch(ui);
     let height = if touch { 48.0 } else { 36.0 };
     let font = egui::FontId::proportional(if touch { 19.0 } else { 16.0 });
@@ -8341,7 +8448,7 @@ fn nav_row(ui: &mut egui::Ui, selected: bool, icon: &str, name: &str, count: usi
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-fn paint_check(painter: &egui::Painter, center: Pos2, radius: f32, done: bool, hovered: bool, vis: &egui::Visuals) {
+pub(crate) fn paint_check(painter: &egui::Painter, center: Pos2, radius: f32, done: bool, hovered: bool, vis: &egui::Visuals) {
     let check = |color: Color32| {
         let s = radius / 9.0;
         let a = center + Vec2::new(-4.0, 0.0) * s;
@@ -8363,7 +8470,7 @@ fn paint_check(painter: &egui::Painter, center: Pos2, radius: f32, done: bool, h
     }
 }
 
-fn check_button(ui: &mut egui::Ui, done: bool, size: f32) -> egui::Response {
+pub(crate) fn check_button(ui: &mut egui::Ui, done: bool, size: f32) -> egui::Response {
     // In touch mode the tap area grows to 44pt; the circle grows a little.
     let (hit, radius) = if is_touch(ui) { (size.max(44.0), size * 0.5) } else { (size, size * 0.42) };
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(hit), Sense::click());
@@ -8417,11 +8524,11 @@ fn small_btn(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) -> egui::Resp
 }
 
 /// Minimum height for text boxes: comfortable to tap in touch mode.
-fn field_height(ui: &egui::Ui) -> Vec2 {
+pub(crate) fn field_height(ui: &egui::Ui) -> Vec2 {
     Vec2::new(0.0, if is_touch(ui) { 44.0 } else { 0.0 })
 }
 
-fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+pub(crate) fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::group(ui.style())
         .fill(ui.visuals().faint_bg_color)
         .show(ui, |ui| {
@@ -8467,18 +8574,70 @@ fn note_hit_row(ui: &mut egui::Ui, hit: &NoteHit) -> egui::Response {
     r.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tr("Open on the Sticky notes page"))
 }
 
-fn section_header(ui: &mut egui::Ui, title: &str, count: usize) {
+pub(crate) fn section_header(ui: &mut egui::Ui, title: &str, count: usize) {
     ui.add_space(6.0);
     ui.label(RichText::new(format!("{title}   {count}")).strong().color(accent()));
 }
 
-fn empty_state(ui: &mut egui::Ui, icon: &str, msg: &str) {
+pub(crate) fn empty_state(ui: &mut egui::Ui, icon: &str, msg: &str) {
     ui.add_space(60.0);
     ui.vertical_centered(|ui| {
         ui.label(RichText::new(icon).size(48.0).color(accent().gamma_multiply(0.6)));
         ui.add_space(8.0);
         ui.label(RichText::new(msg).weak());
     });
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Swipe {
+    Right,
+    Left,
+}
+
+/// Touch: a row swiped right (tick it off) or left (delete). Only a clearly sideways move
+/// counts, and not one starting on one of the row's own buttons.
+pub(crate) fn swipe(ui: &egui::Ui, rect: Rect, id: Uuid, on_controls: impl Fn(Pos2) -> bool) -> Option<Swipe> {
+    if !is_touch(ui) {
+        return None;
+    }
+    let swipe_id = Id::new(("task_swipe", id));
+    let (down, origin, pos) = ui.input(|i| (i.pointer.primary_down(), i.pointer.press_origin(), i.pointer.interact_pos()));
+    let started_here = origin.is_some_and(|o| rect.contains(o) && !on_controls(o));
+    let threshold = (rect.width() * 0.35).max(90.0);
+    if down && started_here {
+        if let (Some(o), Some(p)) = (origin, pos) {
+            let d = p - o;
+            if d.x.abs() > 24.0 && d.x.abs() > d.y.abs() * 1.5 {
+                ui.ctx().data_mut(|m| m.insert_temp(swipe_id, d.x));
+            }
+        }
+    }
+    let dx: f32 = ui.ctx().data(|m| m.get_temp(swipe_id))?;
+    if down {
+        // What the swipe will do, growing from the side it moves away from.
+        let w = dx.abs().min(rect.width());
+        let ready = dx.abs() >= threshold;
+        let (strip, color, icon) = if dx > 0.0 {
+            (Rect::from_min_size(rect.min, Vec2::new(w, rect.height())), Color32::from_rgb(0x2E, 0x9E, 0x5B), "✔")
+        } else {
+            (Rect::from_min_max(Pos2::new(rect.right() - w, rect.top()), rect.max), danger(), "🗑")
+        };
+        let color = if ready { color } else { color.gamma_multiply(0.6) };
+        ui.painter().rect_filled(strip, 6.0, color);
+        if w > 40.0 {
+            ui.painter().text(strip.center(), Align2::CENTER_CENTER, icon, FontId::proportional(22.0), Color32::WHITE);
+        }
+        ui.ctx().request_repaint();
+        return None;
+    }
+    ui.ctx().data_mut(|m| m.remove::<f32>(swipe_id));
+    if dx >= threshold {
+        Some(Swipe::Right)
+    } else if dx <= -threshold {
+        Some(Swipe::Left)
+    } else {
+        None
+    }
 }
 
 /// Chores lists' icon: 🧹 where the device's own emojis draw it (egui's font doesn't have it).
@@ -8622,7 +8781,7 @@ fn task_row(
     paint_check(ui.painter(), check_rect.center(), radius, t.done, check.hovered(), &vis);
     paint_star(ui, star_rect.center(), t.important, star.hovered());
     // What screen readers say for the row and its parts (they're drawn by RustDo, not egui).
-    let spoken: String = std::iter::once(t.title.clone()).chain(meta.iter().map(|(m, _)| m.clone())).collect::<Vec<_>>().join(", ");
+    let spoken: String = std::iter::once(t.label()).chain(meta.iter().map(|(m, _)| m.clone())).collect::<Vec<_>>().join(", ");
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &spoken));
     check.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, t.done, trf("Done: {title}", &[("title", &t.title)])));
     star.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, t.important, tr("Important")));
@@ -8655,7 +8814,7 @@ fn task_row(
     let text_width = (right_edge - 8.0 - text_left).max(10.0);
 
     let mut title_job = LayoutJob::single_section(
-        t.title.clone(),
+        t.label(),
         TextFormat {
             font_id: FontId::proportional(title_size),
             color: if t.done { weak } else { vis.text_color() },
@@ -8686,50 +8845,14 @@ fn task_row(
         ui.painter().galley(Pos2::new(text_left, top + title_h + 3.0), meta_galley, weak);
     }
 
-    // Touch: swipe the row right to tick it off, left to delete (both with Undo). Only a
-    // clearly sideways move counts, and not one starting on the circle, star or handle.
-    if touch {
-        let swipe_id = Id::new(("task_swipe", t.id));
-        let (down, origin, pos) = ui.input(|i| (i.pointer.primary_down(), i.pointer.press_origin(), i.pointer.interact_pos()));
-        let on_controls = |p: Pos2| {
-            check_rect.contains(p) || star_rect.contains(p) || handle.as_ref().is_some_and(|h| h.rect.contains(p)) || expand.as_ref().is_some_and(|e| e.rect.contains(p))
-        };
-        let started_here = origin.is_some_and(|o| rect.contains(o) && !on_controls(o));
-        let threshold = (rect.width() * 0.35).max(90.0);
-        if down && started_here {
-            if let (Some(o), Some(p)) = (origin, pos) {
-                let d = p - o;
-                if d.x.abs() > 24.0 && d.x.abs() > d.y.abs() * 1.5 {
-                    ui.ctx().data_mut(|m| m.insert_temp(swipe_id, d.x));
-                }
-            }
-        }
-        let dx: Option<f32> = ui.ctx().data(|m| m.get_temp(swipe_id));
-        if let Some(dx) = dx {
-            if down {
-                // What the swipe will do, growing from the side it moves away from.
-                let w = dx.abs().min(rect.width());
-                let ready = dx.abs() >= threshold;
-                let (strip, color, icon) = if dx > 0.0 {
-                    (Rect::from_min_size(rect.min, Vec2::new(w, rect.height())), Color32::from_rgb(0x2E, 0x9E, 0x5B), "✔")
-                } else {
-                    (Rect::from_min_max(Pos2::new(rect.right() - w, rect.top()), rect.max), danger(), "🗑")
-                };
-                let color = if ready { color } else { color.gamma_multiply(0.6) };
-                ui.painter().rect_filled(strip, 6.0, color);
-                if w > 40.0 {
-                    ui.painter().text(strip.center(), Align2::CENTER_CENTER, icon, FontId::proportional(22.0), Color32::WHITE);
-                }
-                ui.ctx().request_repaint();
-            } else {
-                ui.ctx().data_mut(|m| m.remove::<f32>(swipe_id));
-                if dx >= threshold && !t.done {
-                    actions.push(Action::SwipeDone(t.id));
-                } else if dx <= -threshold {
-                    actions.push(Action::Delete(t.id));
-                }
-            }
-        }
+    // Touch: swipe the row right to tick it off, left to delete (both with Undo).
+    let on_controls = |p: Pos2| {
+        check_rect.contains(p) || star_rect.contains(p) || handle.as_ref().is_some_and(|h| h.rect.contains(p)) || expand.as_ref().is_some_and(|e| e.rect.contains(p))
+    };
+    match swipe(ui, rect, t.id, on_controls) {
+        Some(Swipe::Right) if !t.done => actions.push(Action::SwipeDone(t.id)),
+        Some(Swipe::Left) => actions.push(Action::Delete(t.id)),
+        _ => {}
     }
 
     let expand_clicked = expand.is_some_and(|e| {

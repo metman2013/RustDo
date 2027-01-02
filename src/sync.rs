@@ -299,6 +299,8 @@ fn merge_list(store: &mut Store, share: &mut Share, remote: &Value) -> usize {
     let pick = |key: &str| -> Value {
         if local.get(key) == base.get(key) {
             remote.get(key).cloned().unwrap_or(Value::Null)
+        } else if let Some(both) = remote.get(key).filter(|r| Some(*r) != base.get(key)).and_then(|r| crate::shopping::merge_field(key, local.get(key)?, r)) {
+            both
         } else {
             local.get(key).cloned().unwrap_or(Value::Null)
         }

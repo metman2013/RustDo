@@ -22,6 +22,8 @@ pub mod notify;
 #[cfg(target_os = "android")]
 pub mod photos;
 pub mod pinned;
+pub mod shopping;
+mod shopping_ui;
 pub mod showlist;
 pub mod sqlite_file;
 pub mod platform;

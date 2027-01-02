@@ -5,7 +5,7 @@
 //! reminders or what was done.
 
 use crate::i18n::tr;
-use crate::model::{sort_tasks, Store, Task, TaskList};
+use crate::model::{Store, Task, TaskList};
 use chrono::{Duration, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -42,7 +42,11 @@ pub fn ready_made() -> Vec<Template> {
         list: Map::new(),
         tasks: tasks.iter().map(|t| serde_json::json!({ "title": t })).collect(),
     };
+    // Empty: what matters is that it's a shopping list.
+    let mut shopping = make(3, tr("Shopping"), &[]);
+    shopping.list.insert("shopping".into(), true.into());
     vec![
+        shopping,
         make(
             1,
             tr("Packing"),
@@ -98,9 +102,11 @@ impl Store {
         };
         fields.remove("id");
         fields.remove("name");
+        // A shopping list's memory of what was bought stays with that list.
+        fields.remove("bought");
         let name = l.name.clone();
         let mut tasks: Vec<&Task> = self.tasks.iter().filter(|t| t.list_id == list).collect();
-        sort_tasks(&mut tasks, self.settings.sort);
+        self.sort_for(crate::model::View::List(list), &mut tasks);
         // Ticked-off tasks too (a packing list is saved after the trip), but each once: a
         // repeating one leaves a ticked-off copy every time. Not in a chores list, where
         // they're the history.
@@ -174,6 +180,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::sort_tasks;
     use crate::model::{Recurrence, SortMode, Step};
 
     fn now() -> NaiveDateTime {

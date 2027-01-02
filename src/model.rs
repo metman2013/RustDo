@@ -476,6 +476,16 @@ pub struct TaskList {
     /// turns between people, and repeat counting from when they're done.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chores: bool,
+    /// A shopping list: items with a quantity, by aisle, ticked into the basket (see
+    /// [`crate::shopping`]). Not together with `chores`, which wins.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shopping: bool,
+    /// Shopping: what was bought before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bought: Vec<crate::shopping::Bought>,
+    /// Shopping: items put in another aisle than the guessed one (name → aisle).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub aisles: std::collections::BTreeMap<String, String>,
     /// Fields from a newer RustDo, kept and synced as they are.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
@@ -483,7 +493,19 @@ pub struct TaskList {
 
 impl TaskList {
     pub fn new(id: Uuid, name: impl Into<String>) -> Self {
-        Self { id, name: name.into(), chores: false, extra: serde_json::Map::new() }
+        Self {
+            id,
+            name: name.into(),
+            chores: false,
+            shopping: false,
+            bought: Vec::new(),
+            aisles: Default::default(),
+            extra: serde_json::Map::new(),
+        }
+    }
+
+    pub fn is_shopping(&self) -> bool {
+        self.shopping && !self.chores
     }
 
     /// What others see of it (its id and place in the menu aside). Only what's set, so a
@@ -493,6 +515,15 @@ impl TaskList {
         v.insert("name".into(), self.name.clone().into());
         if self.chores {
             v.insert("chores".into(), true.into());
+        }
+        if self.shopping {
+            v.insert("shopping".into(), true.into());
+        }
+        if !self.bought.is_empty() {
+            v.insert("bought".into(), serde_json::to_value(&self.bought).unwrap_or_default());
+        }
+        if !self.aisles.is_empty() {
+            v.insert("aisles".into(), serde_json::to_value(&self.aisles).unwrap_or_default());
         }
         v.into()
     }
@@ -505,9 +536,12 @@ impl TaskList {
             self.name = name.to_string();
         }
         self.chores = data.get("chores").and_then(|c| c.as_bool()).unwrap_or(false);
+        self.shopping = data.get("shopping").and_then(|c| c.as_bool()).unwrap_or(false);
+        self.bought = data.get("bought").and_then(|b| serde_json::from_value(b.clone()).ok()).unwrap_or_default();
+        self.aisles = data.get("aisles").and_then(|a| serde_json::from_value(a.clone()).ok()).unwrap_or_default();
         self.extra = data.as_object().cloned().unwrap_or_default();
         // `pos`: its place in the menu, in an account's lists.
-        for known in ["id", "name", "chores", "pos"] {
+        for known in ["id", "name", "chores", "shopping", "bought", "aisles", "pos"] {
             self.extra.remove(known);
         }
         self.extra.retain(|_, v| !v.is_null());
@@ -581,6 +615,9 @@ pub struct Task {
     /// always; `None`: as set for chores lists on each device).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_before: Option<u32>,
+    /// Shopping: how much of it ("2", "500 g").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quantity: Option<String>,
     /// Fields from a newer RustDo, kept as they are so saving here (or syncing a shared
     /// list) doesn't drop them.
     #[serde(flatten)]
@@ -631,7 +668,16 @@ impl Task {
             take_turns: false,
             repeat_from_done: false,
             show_before: None,
+            quantity: None,
             extra: serde_json::Map::new(),
+        }
+    }
+
+    /// Its title, with the quantity of something to buy: "Milk (2)".
+    pub fn label(&self) -> String {
+        match self.quantity.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
+            Some(q) => format!("{} ({q})", self.title),
+            None => self.title.clone(),
         }
     }
 
@@ -1164,6 +1210,9 @@ impl Store {
             View::List(id) if self.lists.iter().any(|l| l.id == id) => id,
             _ => self.default_list,
         };
+        if view == View::List(list_id) && self.is_shopping(list_id) {
+            return self.add_item(list_id, title, now);
+        }
         let mut task = Task::new(title, list_id, now);
         match view {
             View::MyDay => task.my_day = Some(now.date()),
@@ -1361,6 +1410,11 @@ pub fn to_12h(hour: u32) -> (u32, bool) {
 /// 12-hour clock (1..=12, is PM) back to a 24-hour hour (0..=23).
 pub fn from_12h(hour: u32, pm: bool) -> u32 {
     hour % 12 + if pm { 12 } else { 0 }
+}
+
+#[cfg(test)]
+pub fn tests_now() -> NaiveDateTime {
+    NaiveDate::from_ymd_opt(2026, 9, 7).unwrap().and_hms_opt(9, 0, 0).unwrap()
 }
 
 #[cfg(test)]
