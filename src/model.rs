@@ -206,6 +206,15 @@ pub struct Settings {
     /// Show and enter times on a 24-hour clock (21:30) instead of 12-hour with AM/PM (9:30 PM).
     #[serde(default)]
     pub clock_24h: bool,
+    /// Above a chores list: how many chores each person did this week.
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub show_done_count: bool,
+    /// Tell you when someone gives you something in a shared list.
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub nudges: bool,
+    /// When the morning summary comes (`None`: it doesn't). This device's own choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub morning: Option<chrono::NaiveTime>,
     /// The newest version whose "What's new" the user has seen (shown once after updates).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_seen_version: Option<String>,
@@ -368,6 +377,9 @@ impl Default for Settings {
             text_scale: 1.0,
             read_aloud: false,
             clock_24h: false,
+            show_done_count: true,
+            nudges: true,
+            morning: None,
             last_seen_version: None,
             update_attempt: None,
             companion: true,
@@ -476,6 +488,22 @@ pub struct TaskList {
     /// turns between people, and repeat counting from when they're done.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chores: bool,
+    /// A shopping list: items with a quantity, by aisle, ticked into the basket (see
+    /// [`crate::shopping`]). Not together with `chores`, which wins.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shopping: bool,
+    /// Shopping: what was bought before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bought: Vec<crate::shopping::Bought>,
+    /// Shopping: items put in another aisle than the guessed one (name → aisle).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub aisles: std::collections::BTreeMap<String, String>,
+    /// Chores: who's away, and the day they're back (see [`crate::fair`]).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub away: std::collections::BTreeMap<String, NaiveDate>,
+    /// Chores: what deleted ones counted for, by day and person.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub kept: crate::fair::Kept,
     /// Fields from a newer RustDo, kept and synced as they are.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
@@ -483,7 +511,21 @@ pub struct TaskList {
 
 impl TaskList {
     pub fn new(id: Uuid, name: impl Into<String>) -> Self {
-        Self { id, name: name.into(), chores: false, extra: serde_json::Map::new() }
+        Self {
+            id,
+            name: name.into(),
+            chores: false,
+            shopping: false,
+            bought: Vec::new(),
+            aisles: Default::default(),
+            away: Default::default(),
+            kept: Default::default(),
+            extra: serde_json::Map::new(),
+        }
+    }
+
+    pub fn is_shopping(&self) -> bool {
+        self.shopping && !self.chores
     }
 
     /// What others see of it (its id and place in the menu aside). Only what's set, so a
@@ -493,6 +535,21 @@ impl TaskList {
         v.insert("name".into(), self.name.clone().into());
         if self.chores {
             v.insert("chores".into(), true.into());
+        }
+        if self.shopping {
+            v.insert("shopping".into(), true.into());
+        }
+        if !self.bought.is_empty() {
+            v.insert("bought".into(), serde_json::to_value(&self.bought).unwrap_or_default());
+        }
+        if !self.aisles.is_empty() {
+            v.insert("aisles".into(), serde_json::to_value(&self.aisles).unwrap_or_default());
+        }
+        if !self.away.is_empty() {
+            v.insert("away".into(), serde_json::to_value(&self.away).unwrap_or_default());
+        }
+        if !self.kept.is_empty() {
+            v.insert("kept".into(), serde_json::to_value(&self.kept).unwrap_or_default());
         }
         v.into()
     }
@@ -505,14 +562,33 @@ impl TaskList {
             self.name = name.to_string();
         }
         self.chores = data.get("chores").and_then(|c| c.as_bool()).unwrap_or(false);
+        self.shopping = data.get("shopping").and_then(|c| c.as_bool()).unwrap_or(false);
+        self.bought = data.get("bought").and_then(|b| serde_json::from_value(b.clone()).ok()).unwrap_or_default();
+        self.aisles = data.get("aisles").and_then(|a| serde_json::from_value(a.clone()).ok()).unwrap_or_default();
+        self.away = data.get("away").and_then(|a| serde_json::from_value(a.clone()).ok()).unwrap_or_default();
+        self.kept = data.get("kept").and_then(|a| serde_json::from_value(a.clone()).ok()).unwrap_or_default();
         self.extra = data.as_object().cloned().unwrap_or_default();
         // `pos`: its place in the menu, in an account's lists.
-        for known in ["id", "name", "chores", "pos"] {
+        for known in ["id", "name", "chores", "shopping", "bought", "aisles", "away", "kept", "pos"] {
             self.extra.remove(known);
         }
         self.extra.retain(|_, v| !v.is_null());
         *self != before
     }
+}
+
+/// A task changed hands.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Given {
+    /// Your name, on the device where it happened ("" without one).
+    pub by: String,
+    pub at: NaiveDateTime,
+    /// Take turns passed it on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub turn: bool,
+    /// The next time of a repeat that stays with the same people.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub again: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -574,6 +650,9 @@ pub struct Task {
     /// Chores: once done, the next time goes to the next person.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub take_turns: bool,
+    /// Who gave it to the people who have it now, and when (see nudge.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub given: Option<Given>,
     /// Repeats count from the day it was done, not from its due date.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub repeat_from_done: bool,
@@ -581,6 +660,9 @@ pub struct Task {
     /// always; `None`: as set for chores lists on each device).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_before: Option<u32>,
+    /// Shopping: how much of it ("2", "500 g").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quantity: Option<String>,
     /// Fields from a newer RustDo, kept as they are so saving here (or syncing a shared
     /// list) doesn't drop them.
     #[serde(flatten)]
@@ -597,6 +679,10 @@ fn is_zero(n: &i64) -> bool {
 
 fn one() -> u32 {
     1
+}
+
+fn is_yes(v: &bool) -> bool {
+    *v
 }
 
 fn is_one(n: &u32) -> bool {
@@ -629,9 +715,19 @@ impl Task {
             done_by: None,
             done_also: Vec::new(),
             take_turns: false,
+            given: None,
             repeat_from_done: false,
             show_before: None,
+            quantity: None,
             extra: serde_json::Map::new(),
+        }
+    }
+
+    /// Its title, with the quantity of something to buy: "Milk (2)".
+    pub fn label(&self) -> String {
+        match self.quantity.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
+            Some(q) => format!("{} ({q})", self.title),
+            None => self.title.clone(),
         }
     }
 
@@ -742,6 +838,8 @@ pub enum View {
     MyDay,
     Important,
     Planned,
+    /// The next seven days.
+    Week,
     All,
     Completed,
     List(Uuid),
@@ -1004,28 +1102,7 @@ impl Store {
 
     /// Chores done in a list since `since`, per person (people with none left out), most first.
     pub fn tally(&self, list: Uuid, since: NaiveDateTime) -> Vec<(String, usize)> {
-        let mut counts: Vec<(String, usize)> = Vec::new();
-        let tasks = self
-            .tasks
-            .iter()
-            .filter(|t| t.list_id == list && t.done && t.completed_at.is_some_and(|at| at >= since))
-            .flat_map(|t| t.done_by_all());
-        // Subtasks count too (a chore split between people).
-        let parts = self
-            .tasks
-            .iter()
-            .filter(|t| t.list_id == list)
-            .flat_map(|t| t.steps.iter())
-            .filter(|s| s.done && s.done_at.is_some_and(|at| at >= since))
-            .flat_map(|s| s.done_by_all());
-        for who in tasks.chain(parts) {
-            match counts.iter_mut().find(|(n, _)| n.eq_ignore_ascii_case(who)) {
-                Some((_, c)) => *c += 1,
-                None => counts.push((who.to_string(), 1)),
-            }
-        }
-        counts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase())));
-        counts
+        self.done_between(&[list], since, NaiveDateTime::MAX)
     }
 
     pub fn list_name(&self, id: Uuid) -> &str {
@@ -1164,11 +1241,14 @@ impl Store {
             View::List(id) if self.lists.iter().any(|l| l.id == id) => id,
             _ => self.default_list,
         };
+        if view == View::List(list_id) && self.is_shopping(list_id) {
+            return self.add_item(list_id, title, now);
+        }
         let mut task = Task::new(title, list_id, now);
         match view {
             View::MyDay => task.my_day = Some(now.date()),
             View::Important => task.important = true,
-            View::Planned => task.due = Some(now.date()),
+            View::Planned | View::Week => task.due = Some(now.date()),
             _ => {}
         }
         let id = task.id;
@@ -1184,7 +1264,19 @@ impl Store {
         let me = self.settings.my_name.trim().to_string();
         // Who's next when it takes turns (worked out before the task is borrowed).
         let turns = done && chores && self.tasks[idx].take_turns;
-        let people = if turns { self.people(self.tasks[idx].list_id) } else { Vec::new() };
+        // When it's due next: whoever is away then is passed over.
+        let next_day = {
+            let t = &self.tasks[idx];
+            let base = if t.repeat_from_done { now.date() } else { t.planned_date().unwrap_or(now.date()) };
+            t.next_repeat(base).unwrap_or(now.date())
+        };
+        let people = if turns { self.present(self.tasks[idx].list_id, next_day, &self.tasks[idx].assignees()) } else { Vec::new() };
+        // A subtask's person can be someone else, who keeps their place too.
+        let step_people: Vec<Vec<String>> = if turns {
+            self.tasks[idx].steps.iter().map(|s| self.present(self.tasks[idx].list_id, next_day, &s.assignees())).collect()
+        } else {
+            Vec::new()
+        };
         let next_people: Option<Vec<String>> = if turns {
             let current = self.tasks[idx].assignees();
             if current.is_empty() {
@@ -1239,7 +1331,7 @@ impl Store {
             next.due = next.due.map(|_| next_date);
             next.reminder = next.reminder.map(|r| r + shift);
         }
-        for s in &mut next.steps {
+        for (i, s) in next.steps.iter_mut().enumerate() {
             s.id = Uuid::new_v4();
             s.done = false;
             s.done_by = None;
@@ -1247,11 +1339,14 @@ impl Store {
             s.done_at = None;
             // Taking turns: each subtask given to someone moves on to the next person too.
             if turns && !s.stays {
-                if let Some(p) = next_people_for(&people, &s.assignees()) {
+                if let Some(p) = next_people_for(&step_people[i], &s.assignees()) {
                     s.set_assignees(&p);
                 }
             }
         }
+        let passed_on = next.assignees() != task.assignees() || next.steps.iter().zip(&task.steps).any(|(n, t)| n.assignees() != t.assignees());
+        next.given = (passed_on || !next.assignees().is_empty() || next.steps.iter().any(|s| s.assignee.is_some()))
+            .then_some(Given { by: me, at: now, turn: passed_on, again: !passed_on });
         let next_id = next.id;
         self.tasks.insert(idx, next);
         Some(next_id)
@@ -1271,12 +1366,33 @@ impl Store {
         self.tasks.insert(idx, task);
     }
 
+    /// Moves a task to another day, and its reminder as many days with it. Returns whether
+    /// anything changed.
+    pub fn move_to_day(&mut self, id: Uuid, day: NaiveDate, now: NaiveDateTime) -> bool {
+        let Some(t) = self.task_mut(id) else { return false };
+        let Some(from) = t.planned_date() else {
+            t.due = Some(day);
+            return true;
+        };
+        if from == day {
+            return false;
+        }
+        t.due = t.due.map(|_| day);
+        if let Some(r) = t.reminder {
+            let r = r + (day - from);
+            t.reminder = Some(r);
+            t.reminder_fired &= r <= now;
+        }
+        true
+    }
+
     /// Whether `task` belongs in `view` (ignoring completion, except for the Completed view).
     pub fn view_contains(&self, view: View, task: &Task, today: NaiveDate) -> bool {
         match view {
             View::MyDay => task.in_my_day(today),
             View::Important => task.important,
             View::Planned => task.planned_date().is_some(),
+            View::Week => task.planned_date().is_some_and(|d| (d - today).num_days() < 7),
             View::All => true,
             View::Completed => task.done,
             View::List(id) => task.list_id == id,
@@ -1361,6 +1477,11 @@ pub fn to_12h(hour: u32) -> (u32, bool) {
 /// 12-hour clock (1..=12, is PM) back to a 24-hour hour (0..=23).
 pub fn from_12h(hour: u32, pm: bool) -> u32 {
     hour % 12 + if pm { 12 } else { 0 }
+}
+
+#[cfg(test)]
+pub fn tests_now() -> NaiveDateTime {
+    NaiveDate::from_ymd_opt(2026, 9, 7).unwrap().and_hms_opt(9, 0, 0).unwrap()
 }
 
 #[cfg(test)]
@@ -1801,7 +1922,7 @@ mod tests {
         store.set_done(mine, true, now);
         assert_eq!(store.task(both).unwrap().done_by_all(), ["Kim", "Sam"]);
         assert_eq!(store.task(mine).unwrap().done_by_all(), ["Alex"]);
-        assert_eq!(store.tally(list, now), [("Kim".to_string(), 2), ("Alex".to_string(), 1), ("Sam".to_string(), 1)]);
+        assert_eq!(store.tally(list, now), [("Alex".to_string(), 1), ("Kim".to_string(), 2), ("Sam".to_string(), 1)]);
         // Undone: no credit.
         store.set_done(both, false, now);
         assert!(store.task(both).unwrap().done_by_all().is_empty());

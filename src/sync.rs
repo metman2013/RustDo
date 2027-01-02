@@ -130,6 +130,24 @@ fn current(store: &Store, list_id: Uuid) -> HashMap<Uuid, (&'static str, Value)>
     out
 }
 
+/// Whether something here isn't on the hub yet (also a change to the list itself that's held
+/// back until this device has caught up).
+fn unsent(now: &HashMap<Uuid, (&'static str, Value)>, share: &Share) -> bool {
+    now.len() != share.known.len() || now.iter().any(|(id, (_, data))| share.known.get(id) != Some(&fingerprint(data)))
+}
+
+pub fn has_changes(store: &Store, share: &Share) -> bool {
+    unsent(&current(store, share.list_id), share)
+}
+
+pub fn household_has_changes(store: &Store) -> bool {
+    store.household.as_ref().is_some_and(|hh| unsent(&household_current(store, hh), &hh.share))
+}
+
+pub fn note_has_changes(notes: &crate::notes::Notes, ns: &NoteShare) -> bool {
+    unsent(&note_current(notes, ns), &ns.share)
+}
+
 /// What the hub knows a shared list by: its code, or for an encrypted list the id made
 /// from its secret (the secret itself never leaves the device).
 pub fn hub_code(code: &str) -> String {
@@ -299,6 +317,8 @@ fn merge_list(store: &mut Store, share: &mut Share, remote: &Value) -> usize {
     let pick = |key: &str| -> Value {
         if local.get(key) == base.get(key) {
             remote.get(key).cloned().unwrap_or(Value::Null)
+        } else if let Some(both) = remote.get(key).filter(|r| Some(*r) != base.get(key)).and_then(|r| crate::shopping::merge_field(key, local.get(key)?, r)) {
+            both
         } else {
             local.get(key).cloned().unwrap_or(Value::Null)
         }

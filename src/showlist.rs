@@ -6,7 +6,7 @@
 //! PDF).
 
 use crate::i18n::{tr, trf};
-use crate::model::{format_time, relative_date, sort_tasks, Recurrence, Store, View};
+use crate::model::{format_time, relative_date, Recurrence, Store, View};
 use chrono::NaiveDate;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -29,7 +29,7 @@ pub struct Printable {
 /// The open tasks of `view`, in the order the app shows them.
 pub fn build(store: &Store, view: View, title: &str, today: NaiveDate) -> Printable {
     let mut tasks: Vec<_> = store.tasks.iter().filter(|t| !t.done && store.view_contains(view, t, today)).collect();
-    sort_tasks(&mut tasks, store.settings.sort);
+    store.sort_for(view, &mut tasks);
     let clock_24h = store.settings.clock_24h;
     let items = tasks
         .into_iter()
@@ -45,7 +45,7 @@ pub fn build(store: &Store, view: View, title: &str, today: NaiveDate) -> Printa
                 details.push(trf("Reminder {time}", &[("time", &format_time(r, clock_24h))]));
             }
             Item {
-                title: t.title.clone(),
+                title: t.label(),
                 details,
                 notes: t.notes.trim().to_string(),
                 steps: t.steps.iter().map(|s| (s.title.clone(), s.done)).collect(),

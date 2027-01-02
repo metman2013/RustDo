@@ -10,6 +10,7 @@ Tapez dans « Ajouter une tâche », en haut d'une liste, puis appuyez sur Entr�
 - Ma journée est votre liste du jour. Ajoutez-y une tâche depuis son menu ou ses détails. Elle se vide toute seule chaque matin, et les tâches restent dans leurs listes.
 - Important regroupe toutes les tâches étoilées. Touchez la ☆ d'une tâche pour l'étoiler.
 - Planifié montre les tâches avec une échéance, groupées en Plus tôt, Aujourd'hui, Demain, 7 prochains jours et Plus tard.
+- Semaine montre les sept prochains jours, pour toutes les listes ou une seule. Faites glisser une tâche vers un autre jour, ou choisissez 📅 Déplacer au jour dans son menu.
 - Toutes montre tout, et Terminées ce qui est fait.
 
 ## Échéances, rappels et répétitions
@@ -33,11 +34,21 @@ Transformez n'importe quelle liste en tâches ménagères : clic droit (appui lo
 - Les boutons sous le nom de la liste montrent les tâches de tout le monde, les vôtres ou celles d'une personne. « Faites cette semaine » compte celles de chacun.
 - Trop d'un coup ? Touchez 📅 et choisissez Aujourd'hui, Demain, un jour de la semaine, les 7 prochains jours ou Sans date pour ne voir que ces tâches. Aujourd'hui inclut celles en retard. Cela ne change que l'affichage sur cet appareil.
 - Les tâches répétées peuvent rester masquées jusqu'à ce qu'elles approchent : touchez 📅 et, sous 🔁, choisissez combien de jours avant l'échéance elles apparaissent (sur cet appareil uniquement). S'il faut plus de marge pour l'une d'elles, réglez « Montrer dans la liste » dans ses détails ; cela vaut pour tous. Une ligne sous la liste indique combien attendent.
+- Qui fait quoi : touchez la ligne « Faites cette semaine », ou 📅 puis ⚖, pour voir combien de tâches chacun a faites cette semaine, la semaine dernière ou en un mois.
+- Absences : au même endroit, indiquez jusqu'à quel jour quelqu'un est absent. Le tour de rôle saute cette personne, et vous pouvez confier ses tâches à quelqu'un d'autre.
+- RustDo vous prévient quand quelqu'un vous confie une tâche ou quand c'est votre tour. Dans les Paramètres, sous Rappels, vous pouvez désactiver cela ou ajouter un résumé du matin de ce qui est prévu.
+
+## Listes de courses
+Transformez n'importe quelle liste en liste de courses : clic droit (appui long sur téléphone), puis « Utiliser comme liste de courses ». Ou partez du modèle de courses déjà prêt.
+- Écrivez ce qu'il vous faut, avec la quantité si vous voulez : « Lait 2 » ou « 500 g farine ». Ajouter un article déjà présent change sa quantité.
+- Tout se range par rayon. Mauvais rayon ? Changez-le dans les détails (⋯) ; RustDo s'en souvient pour la prochaine fois.
+- Touchez un article pour le mettre dans le panier. Courses finies ? « Vider » les retire de la liste.
+- « Racheter » propose ce que vous avez déjà acheté.
 
 ## Partage et synchronisation
 - Partager une liste : clic droit sur la liste (appui long sur un téléphone), puis Partager la liste. Envoyez le code ou le lien aux personnes concernées. Elles ouvrent le lien, ou choisissent « Rejoindre une liste partagée » dans les Paramètres, sous Partage familial.
 - Foyer : partagez plusieurs listes avec les personnes qui vivent avec vous, et les nouvelles listes apparaissent toutes seules chez elles. Dans les Paramètres, sous Partage familial, choisissez « Créer un foyer » et envoyez-leur le code. Elles choisissent « Rejoindre un foyer… » au même endroit. S'il est sur votre propre RustDo Hub, il leur faut aussi son adresse, affichée sous le code. Cochez les listes à partager, ou choisissez « Partager avec le foyer » dans le menu d'une liste.
-- Une liste partagée affiche 👥 et se met à jour pour tous en 30 secondes environ. Ma journée et les rappels restent les vôtres.
+- Une liste partagée affiche 👥 et se met à jour pour tous en une ou deux secondes tant que RustDo est ouvert (environ 30 secondes avec votre propre hub). Ma journée et les rappels restent les vôtres.
 - Synchroniser mes appareils : garde vos listes, tâches et pense-bêtes identiques sur téléphone, ordinateur et application web. Activez-le dans les Paramètres, sous Synchroniser mes appareils.
 - Tout est chiffré sur vos appareils avant l'envoi. Vous pouvez aussi utiliser votre propre RustDo Hub à la maison.
 [[sharing-guide]]
@@ -52,6 +63,7 @@ Ouvrez Pense-bêtes dans le panneau latéral pour un mur de notes. Faites glisse
 Ajoutez le widget RustDo depuis la liste des widgets de votre écran d'accueil, puis choisissez ce qu'il affiche : Ma journée, Important ou une liste.
 - Cochez les tâches directement sur le widget. Touchez le titre pour ouvrir cette liste dans RustDo, ou + pour ajouter une tâche.
 - ‹ et › à côté du titre font défiler Ma journée, Important et vos listes.
+- Une liste de courses est triée par rayon sur le widget ; cochez ce que vous mettez dans le panier.
 
 ## Sauvegardes
 RustDo fait une sauvegarde chaque jour tout seul (Paramètres, Sauvegardes).

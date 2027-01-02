@@ -64,7 +64,11 @@ devices (below), and then only end-to-end encrypted.</p>
         the service stores the encrypted tasks, an id for the list and the times of changes,
         and can't read the list's name or its tasks. The key is part of the share code and
         never leaves your devices. Like any website, Cloudflare handles your device's IP
-        address to deliver the requests; RustDo doesn't keep logs of them. Cloudflare may store
+        address to deliver the requests; RustDo doesn't keep logs of them. While RustDo is
+        open, it stays connected so changes arrive at once; while it's closed, the Android app
+        and the desktop helper can check about every 15 minutes whether someone gave you
+        something (you can turn that off in Settings, under Reminders). No push service of
+        Google or anyone else is used. Cloudflare may store
         the encrypted data in any of its data centres. A list nobody has synced for 400 days
         is deleted from the service.</li>
       <li>or a <strong>RustDo Hub</strong> address you enter: a server you or your family run

@@ -1,7 +1,7 @@
 // Helpers and limits for the sharing service (index.js), kept apart so tests can load them
 // (a Worker's main module may only export its handler and Durable Object classes).
 
-export const VERSION = "0.7.16";
+export const VERSION = "0.8.0";
 export const PROTOCOL = 1;
 
 // Limits, so the service can't be used as free storage. RustDo itself stays far below.
@@ -9,6 +9,7 @@ export const LIMITS = {
   body: 8 * 1024 * 1024, // bytes in one request
   changes: 2000, // items in one request
   perMinute: 240, // requests a minute for one list or account
+  listeners: 50, // devices listening to one list or account at once (others check every 30 s)
 };
 
 // What each kind of store takes: a shared list, or one person's account ("Sync my devices",

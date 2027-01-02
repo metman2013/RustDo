@@ -179,6 +179,7 @@ final class Reminders {
             new Thread(() -> {
                 try {
                     reschedule(c);
+                    Nudges.schedule(c);
                     TasksWidget.refreshAll(c);
                 } finally {
                     result.finish();

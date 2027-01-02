@@ -10,7 +10,7 @@
 //! actions over in a small file the main window picks up. With the main window closed it
 //! saves them to the task file itself (sync sends them the next time RustDo opens).
 
-use crate::model::{sort_tasks, Store, View};
+use crate::model::{Store, View};
 use crate::notes::StickyNote;
 use chrono::{NaiveDate, NaiveDateTime};
 use serde::{Deserialize, Serialize};
@@ -101,7 +101,9 @@ pub fn new_card(list: Uuid, name: &str, now: NaiveDateTime) -> StickyNote {
 
 /// The icon a list has everywhere: 👥 shared, 🏠 the default list, 📋 any other.
 pub fn list_icon(store: &Store, id: Uuid) -> &'static str {
-    if store.shares.iter().any(|s| s.list_id == id) {
+    if store.is_shopping(id) {
+        crate::shopping_ui::icon()
+    } else if store.shares.iter().any(|s| s.list_id == id) {
         "👥"
     } else if id == store.default_list {
         "🏠"
@@ -122,7 +124,7 @@ pub fn cards_from_store(store: &Store, lists: impl IntoIterator<Item = Uuid>, to
         done.sort_by_key(|t| std::cmp::Reverse(t.completed_at));
         let card = |t: &crate::model::Task| CardTask {
             id: t.id,
-            title: t.title.clone(),
+            title: t.label(),
             done: t.done,
             important: t.important,
             due: t.due,
@@ -144,7 +146,7 @@ pub fn cards_from_store(store: &Store, lists: impl IntoIterator<Item = Uuid>, to
 /// A list's open tasks in the order a card shows them.
 fn open_tasks(store: &Store, list: Uuid) -> Vec<&crate::model::Task> {
     let mut open: Vec<&crate::model::Task> = store.tasks.iter().filter(|t| t.list_id == list && !t.done).collect();
-    sort_tasks(&mut open, store.settings.sort);
+    store.sort_for(View::List(list), &mut open);
     open
 }
 

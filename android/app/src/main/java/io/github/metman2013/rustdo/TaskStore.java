@@ -141,18 +141,24 @@ final class TaskStore {
             JSONObject next = nextOccurrence(t);
             if (next == null) return true;
             if (people != null) {
+                // Whoever is away when it's due next is passed over.
+                String day = !next.isNull("due") ? next.optString("due") : !next.isNull("reminder") ? next.optString("reminder") 
+                        : formatDate(nextDate(t.optString("recurrence"), parseDate(today()), t.optInt("repeat_every", 1), t.optInt("repeat_days", 0)));
                 // Anyone's: whoever's after you.
-                String after = who.isEmpty() ? nextInTurn(people, me) : null;
-                List<String> turn = after != null ? Collections.singletonList(after) : nextPeople(people, who);
+                List<String> there = present(store, t.optString("list_id"), people, day, who);
+                String after = who.isEmpty() ? nextInTurn(there, me) : null;
+                List<String> turn = after != null ? Collections.singletonList(after) : nextPeople(there, who);
                 if (turn != null) setNames(next, "assignee", "also_assigned", turn);
                 JSONArray steps = next.optJSONArray("steps");
                 for (int k = 0; steps != null && k < steps.length(); k++) {
                     JSONObject s = steps.optJSONObject(k);
                     if (s == null || s.optBoolean("keeps_person")) continue;
-                    List<String> moved = nextPeople(people, names(s, "assignee", "also_assigned"));
+                    List<String> now = names(s, "assignee", "also_assigned");
+                    List<String> moved = nextPeople(present(store, t.optString("list_id"), people, day, now), now);
                     if (moved != null) setNames(s, "assignee", "also_assigned", moved);
                 }
             }
+            noteGiven(t, next, me);
             // The completed one stops repeating.
             t.put("recurrence", "Never");
             insert(tasks, i, next);
@@ -227,6 +233,43 @@ final class TaskStore {
         addName(out, myName(store));
         out.sort((a, b) -> a.toLowerCase(Locale.ROOT).compareTo(b.toLowerCase(Locale.ROOT)));
         return out;
+    }
+
+    /** Store::present: `people` without those away on `day`, except who has it now. */
+    private static List<String> present(JSONObject store, String list, List<String> people, String day, List<String> now) {
+        JSONObject away = null;
+        JSONArray lists = store.optJSONArray("lists");
+        for (int i = 0; lists != null && i < lists.length(); i++) {
+            JSONObject l = lists.optJSONObject(i);
+            if (l != null && l.optString("id").equals(list)) away = l.optJSONObject("away");
+        }
+        if (away == null || day.length() < 10) return people;
+        day = day.substring(0, 10);
+        List<String> out = new ArrayList<>();
+        for (String p : people) {
+            boolean gone = false;
+            for (java.util.Iterator<String> k = away.keys(); k.hasNext(); ) {
+                String name = k.next();
+                gone |= name.equalsIgnoreCase(p) && day.compareTo(away.optString(name)) < 0;
+            }
+            if (!gone || indexOf(now, p) >= 0) out.add(p);
+        }
+        return out;
+    }
+
+    /** Store::set_done: who passed the next one on (see src/nudge.rs). */
+    private static void noteGiven(JSONObject t, JSONObject next, String me) throws JSONException {
+        List<String> had = names(t, "assignee", "also_assigned");
+        List<String> has = names(next, "assignee", "also_assigned");
+        boolean moved = !had.equals(has), anyone = has.isEmpty();
+        JSONArray a = t.optJSONArray("steps"), b = next.optJSONArray("steps");
+        for (int k = 0; a != null && b != null && k < b.length(); k++) {
+            List<String> n = names(b.getJSONObject(k), "assignee", "also_assigned");
+            moved |= !names(a.getJSONObject(k), "assignee", "also_assigned").equals(n);
+            anyone &= n.isEmpty();
+        }
+        next.remove("given");
+        if (moved || !anyone) next.put("given", new JSONObject().put("by", me).put("at", now()).put(moved ? "turn" : "again", true));
     }
 
     /** next_in_turn: the person after `current` (nobody: the first); null with fewer than two. */

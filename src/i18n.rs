@@ -57,12 +57,17 @@ static CURRENT: AtomicU8 = AtomicU8::new(Lang::En as u8);
 
 /// Switches the app's language (at start-up and when the setting changes).
 pub fn set(language: Language) {
+    set_with(language, None);
+}
+
+/// The same, with the device's language given (`None`: looked up).
+pub fn set_with(language: Language, device: Option<&str>) {
     let lang = match language {
         Language::English => Lang::En,
         Language::German => Lang::De,
         Language::Spanish => Lang::Es,
         Language::French => Lang::Fr,
-        Language::Automatic => device_language().map_or(Lang::En, |l| from_locale(&l)),
+        Language::Automatic => device.map(str::to_string).or_else(device_language).map_or(Lang::En, |l| from_locale(&l)),
     };
     CURRENT.store(lang as u8, Ordering::Relaxed);
 }

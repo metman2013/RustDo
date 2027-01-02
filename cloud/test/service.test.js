@@ -165,3 +165,61 @@ test("a list or account replaced by a new code is gone", async () => {
   assert.equal((await post("/api/account/sync", { key, since: 0, changes: [] })).status, 404);
   assert.deepEqual((await post("/api/share/close", { code: "nope" })).body, { closed: false });
 });
+
+/** Listens like a device with RustDo open: the revisions it hears, in order. */
+function listen(query) {
+  const ws = new WebSocket(`${BASE.replace("http", "ws")}/api/listen?${query}`);
+  const heard = [];
+  let wake = () => {};
+  ws.addEventListener("message", (m) => {
+    heard.push(m.data === "pong" ? "pong" : JSON.parse(m.data).rev);
+    wake();
+  });
+  const closed = new Promise((done) => ws.addEventListener("close", (e) => done(e.code)));
+  const next = async (n) => {
+    const late = Date.now() + 5000;
+    while (heard.length < n && Date.now() < late) {
+      await Promise.race([new Promise((r) => (wake = r)), new Promise((r) => setTimeout(r, 200))]);
+    }
+    return heard;
+  };
+  return { ws, next, closed };
+}
+
+test("listeners hear at once that something changed, and nothing more", async () => {
+  const id = newId();
+  const listId = randomUUID();
+  await post("/api/share", { id, list_id: listId });
+  const a = listen(`code=${id}`);
+  const b = listen(`code=${id}`);
+  assert.deepEqual([await a.next(1), await b.next(1)], [[0], [0]], "where things stand");
+  const sent = await post("/api/sync", { code: id, since: 0, changes: [task("t1", 5, sealed("milk"))] });
+  assert.equal(sent.body.rev, 1);
+  assert.deepEqual([await a.next(2), await b.next(2)], [[0, 1], [0, 1]]);
+  // Only asking, and an older change that's turned down, aren't news.
+  await post("/api/sync", { code: id, since: 1, changes: [] });
+  await post("/api/sync", { code: id, since: 1, changes: [task("t1", 4, sealed("old"))] });
+  a.ws.send("ping");
+  assert.deepEqual(await a.next(3), [0, 1, "pong"]);
+  // Replaced by a new code: told to stop.
+  b.ws.close();
+  await post("/api/share/close", { code: id });
+  assert.equal(await a.closed, 4404);
+});
+
+test("accounts are listened to by their own address", async () => {
+  const id = newId();
+  await post("/api/account/new", { id });
+  const a = listen(`key=${id}`);
+  assert.deepEqual(await a.next(1), [0]);
+  await post("/api/account/sync", { key: id, since: 0, changes: [{ ...task("s", 1, sealed("x")), kind: "settings" }] });
+  assert.deepEqual(await a.next(2), [0, 1]);
+  a.ws.close();
+  // The same id as a shared list, or one nobody made: nothing there.
+  for (const query of [`code=${id}`, `code=${newId()}`, "code=nope", ""]) {
+    const r = listen(query);
+    await r.closed;
+    assert.deepEqual(await r.next(0), []);
+  }
+  assert.equal((await fetch(`${BASE}/api/listen?key=${id}`)).status, 426);
+});

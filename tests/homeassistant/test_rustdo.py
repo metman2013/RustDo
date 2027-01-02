@@ -13,7 +13,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from homeassistant.components.todo import DOMAIN as TODO
 from homeassistant.core import HomeAssistant
 
-from custom_components.rustdo.api import RustDo, _next_occurrence, next_date, next_in_turn, normalize_hub, normalize_key
+from custom_components.rustdo.api import RustDo, _next_occurrence, _task_view, next_date, next_in_turn, normalize_hub, normalize_key
 from custom_components.rustdo.const import DOMAIN
 
 LIST = "7c1f2b8e-0000-4000-8000-000000000001"
@@ -88,6 +88,22 @@ def test_chores_repeat_and_take_turns():
     _, new = _next_occurrence(data)
     nxt = date.fromordinal(date.today().toordinal() + 3).isoformat()
     assert new["due"] == nxt and new["reminder"] == nxt + "T18:00:00"
+
+
+def test_away_people_are_passed_over_and_quantities_show():
+    chore = {"title": "Bins", "due": "2027-01-04", "recurrence": "Weekly", "take_turns": True, "assignee": "Alex",
+             "steps": [{"id": "a", "title": "Glass", "done": True, "assignee": "Jo"}]}
+    people = ["Alex", "Jo", "Sam"]
+    _, nxt = _next_occurrence(chore, people, {"jo": "2027-01-12"})
+    assert nxt["assignee"] == "Sam"
+    assert nxt["steps"][0]["assignee"] == "Sam"
+    assert nxt["given"]["turn"] and nxt["given"]["by"] == ""
+    # Back on the day it's due next: not away any more.
+    _, nxt = _next_occurrence(chore, people, {"Jo": "2027-01-11"})
+    assert nxt["assignee"] == "Jo"
+    _, nxt = _next_occurrence({**chore, "take_turns": False}, people)
+    assert nxt["given"]["again"]
+    assert _task_view("x", {"title": "Milk", "quantity": "2"}).title == "Milk (2)"
 
 
 async def test_lists_and_changes(hass: HomeAssistant, hub_url):

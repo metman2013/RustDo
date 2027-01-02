@@ -81,6 +81,8 @@ class RustDoList(CoordinatorEntity[RustDoCoordinator], TodoListEntity):
     @property
     def icon(self) -> str:
         lv = self._list
+        if lv and lv.shopping:
+            return "mdi:cart"
         return "mdi:account-group" if lv and lv.code else "mdi:format-list-checks"
 
     @property

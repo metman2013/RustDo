@@ -72,6 +72,21 @@ pub fn show_now(title: &str, body: &str) {
     web::show(title, body);
 }
 
+/// Shows a notification right now, on Windows too (nudges, see nudge.rs).
+pub fn show(title: &str, body: &str) {
+    #[cfg(windows)]
+    {
+        let (title, body) = (title.to_string(), body.to_string());
+        std::thread::spawn(move || {
+            if let Err(e) = win::show(&title, &body) {
+                log::warn!(target: "rustdo", "notification: {e}");
+            }
+        });
+    }
+    #[cfg(not(windows))]
+    show_now(title, body);
+}
+
 /// Windows: registers RustDo as a notification sender (name and icon). Elsewhere: nothing.
 pub fn register_app() {
     // A Store package already has its name and icon from its manifest.
@@ -185,7 +200,7 @@ mod win {
             .replace('\'', "&apos;")
     }
 
-    fn show(title: &str, body: &str) -> windows::core::Result<()> {
+    pub fn show(title: &str, body: &str) -> windows::core::Result<()> {
         let xml = XmlDocument::new()?;
         xml.LoadXml(&HSTRING::from(format!(
             r#"<toast launch="rustdo-reminder"><visual><binding template="ToastGeneric"><text>{}</text><text>{}</text></binding></visual><audio src="ms-winsoundevent:Notification.Reminder"/></toast>"#,

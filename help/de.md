@@ -10,6 +10,7 @@ Tippe oben in einer Liste in „Aufgabe hinzufügen“ und drücke die Eingabeta
 - Mein Tag ist deine Liste für heute. Füge eine Aufgabe über ihr Menü oder ihre Details hinzu. Sie leert sich jeden Morgen von selbst, die Aufgaben bleiben in ihren Listen.
 - Wichtig sammelt alle markierten Aufgaben. Tippe auf den ☆ einer Aufgabe, um sie zu markieren.
 - Geplant zeigt Aufgaben mit Fälligkeit, gruppiert nach Früher, Heute, Morgen, Nächste 7 Tage und Später.
+- Woche zeigt die nächsten sieben Tage, für alle Listen oder eine. Ziehe eine Aufgabe auf einen anderen Tag oder wähle in ihrem Menü 📅 Auf Tag verschieben.
 - Alle zeigt alles, Erledigt zeigt, was fertig ist.
 
 ## Fälligkeit, Erinnerungen und Wiederholungen
@@ -33,11 +34,21 @@ Mache jede Liste zur Haushaltsliste: Rechtsklick (auf dem Handy lange drücken) 
 - Die Knöpfe unter dem Listennamen zeigen die Aufgaben aller, nur deine oder die einer Person. „Diese Woche erledigt“ zählt die Aufgaben jeder Person.
 - Zu viel auf einmal? Tippe auf 📅 und wähle Heute, Morgen, einen Wochentag, die nächsten 7 Tage oder Ohne Datum, um nur diese Aufgaben zu sehen. Heute enthält auch überfällige. Das ändert nur die Ansicht auf diesem Gerät.
 - Wiederkehrende Aufgaben können ausgeblendet bleiben, bis sie bald fällig sind: Tippe auf 📅 und wähle unter 🔁, wie viele Tage vorher sie erscheinen (nur auf diesem Gerät). Braucht eine Aufgabe mehr Vorlauf, stelle in ihren Details „In der Liste zeigen“ ein; das gilt für alle. Eine Zeile unter der Liste sagt, wie viele noch warten.
+- Wer macht was: Tippe auf die Zeile „Diese Woche erledigt“ oder auf 📅 und dann ⚖, um zu sehen, wie viele Aufgaben jede Person diese Woche, letzte Woche oder in einem Monat erledigt hat.
+- Abwesend: An derselben Stelle trägst du ein, bis wann jemand weg ist. Abwechseln überspringt diese Person, und du kannst ihre Aufgaben jemand anderem geben.
+- RustDo sagt dir Bescheid, wenn dir jemand eine Aufgabe gibt oder du dran bist. In den Einstellungen unter Erinnerungen kannst du das ausschalten oder eine Morgenübersicht über das Fällige einschalten.
+
+## Einkaufslisten
+Mach aus jeder Liste eine Einkaufsliste: Rechtsklick (auf dem Handy lange drücken) und „Als Einkaufsliste nutzen“ wählen. Oder beginne mit der fertigen Einkaufsvorlage.
+- Tippe ein, was du brauchst, gern mit Menge: „Milch 2“ oder „500 g Mehl“. Fügst du etwas hinzu, das schon da ist, ändert sich nur die Menge.
+- Alles sortiert sich nach Regal. Falsch einsortiert? Ändere das Regal in den Details (⋯); RustDo merkt es sich fürs nächste Mal.
+- Tippe auf einen Artikel, um ihn in den Korb zu legen. Fertig eingekauft? „Leeren“ nimmt diese von der Liste.
+- „Wieder kaufen“ schlägt vor, was du früher gekauft hast.
 
 ## Teilen und Synchronisieren
 - Liste teilen: Rechtsklick auf die Liste (auf dem Handy lange drücken) und „Liste teilen“. Schicke den Code oder Link an die Personen, mit denen du teilst. Sie öffnen den Link oder wählen in den Einstellungen unter „Mit Familie teilen“ „Geteilter Liste beitreten“.
 - Haushalt: Teile mehrere Listen mit den Menschen, mit denen du zusammenlebst, und neue Listen erscheinen bei ihnen von selbst. Wähle in den Einstellungen unter „Mit Familie teilen“ „Haushalt gründen“ und schicke ihnen den Code. Sie wählen an derselben Stelle „Haushalt beitreten…“. Liegt er auf deinem eigenen RustDo Hub, brauchen sie auch dessen Adresse, die unter dem Code steht. Hake die Listen zum Teilen an oder wähle „Mit Haushalt teilen“ im Menü einer Liste.
-- Eine geteilte Liste zeigt 👥 und ist bei allen in etwa 30 Sekunden aktuell. Mein Tag und Erinnerungen bleiben deine eigenen.
+- Eine geteilte Liste zeigt 👥 und ist bei allen nach ein, zwei Sekunden aktuell, solange RustDo geöffnet ist (mit eigenem Hub nach etwa 30 Sekunden). Mein Tag und Erinnerungen bleiben deine eigenen.
 - Meine Geräte synchronisieren: Hält alle Listen, Aufgaben und Haftnotizen auf Handy, Computer und Web-App gleich. Schalte es in den Einstellungen unter „Meine Geräte synchronisieren“ ein.
 - Alles wird auf deinen Geräten verschlüsselt, bevor es gesendet wird. Du kannst stattdessen auch einen eigenen RustDo Hub zu Hause betreiben.
 [[sharing-guide]]
@@ -52,6 +63,7 @@ Mache jede Liste zur Haushaltsliste: Rechtsklick (auf dem Handy lange drücken) 
 Füge das RustDo-Widget aus der Widget-Liste deines Startbildschirms hinzu und wähle, was es zeigt: Mein Tag, Wichtig oder eine Liste.
 - Hake Aufgaben direkt im Widget ab. Tippe auf den Titel, um die Liste in RustDo zu öffnen, oder auf +, um eine Aufgabe hinzuzufügen.
 - ‹ und › neben dem Titel blättern durch Mein Tag, Wichtig und deine Listen.
+- Eine Einkaufsliste ist im Widget nach Regal sortiert; hake ab, was im Korb liegt.
 
 ## Sicherungen
 RustDo legt jeden Tag von selbst eine Sicherung an (Einstellungen, Sicherungen).

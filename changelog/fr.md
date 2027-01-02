@@ -3,6 +3,21 @@
 Traduction de CHANGELOG.md pour la fenêtre « Nouveautés ». Même format, sections
 traduites. Les versions absentes ici s'affichent en anglais.
 
+## 0.8.0 - 2027-01-02
+
+### Nouveautés
+- Listes de courses : transformez n'importe quelle liste depuis son menu. Les articles se rangent par rayon, ont une quantité (« Lait 2 »), vont au panier d'un toucher et reviennent depuis Racheter.
+- Semaine : les sept prochains jours d'un coup d'œil, pour toutes les listes ou une seule. Faites glisser une tâche vers un autre jour ou déplacez-la depuis son menu.
+- Qui fait quoi : combien de tâches chacun a faites cette semaine, la semaine dernière ou en un mois. Touchez la ligne « Faites cette semaine ».
+- Absences : indiquez jusqu'à quel jour quelqu'un est absent. Le tour de rôle saute cette personne, et vous pouvez confier ses tâches à quelqu'un d'autre.
+- RustDo vous prévient quand quelqu'un vous confie une tâche ou quand c'est votre tour, même fermé (Android vérifie environ toutes les 15 minutes). Cela se désactive dans les Paramètres, sous Rappels.
+- Résumé du matin : un message avec ce qui est prévu aujourd'hui, à l'heure choisie dans les Paramètres, sous Rappels.
+
+### Améliorations
+- Les listes partagées et Synchroniser mes appareils se mettent à jour en une ou deux secondes tant que RustDo est ouvert, au lieu de 30 au plus. Avec votre propre RustDo Hub, cela reste 30 secondes.
+- Le widget Android et Home Assistant montrent les listes de courses avec les quantités et sautent les absents quand une tâche change de main.
+- Mettez à jour tous vos appareils : les versions antérieures à 0.7.16 peuvent perdre les nouveaux réglages des listes.
+
 ## 0.7.16 - 2026-12-31
 
 ### Nouveautés

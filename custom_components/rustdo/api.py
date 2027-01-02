@@ -82,6 +82,10 @@ class ListView:
     # None: one of the person's own lists (through the account); else the share code.
     code: str | None
     tasks: list[TaskView] = field(default_factory=list)
+    # RustDo's "Use as shopping list" (0.8).
+    shopping: bool = False
+    # Chores lists: who's away, and the day they're back.
+    away: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -213,7 +217,7 @@ class RustDo:
         for item in self.items.values():
             if item["kind"] == "list":
                 d = item.get("data") or {}
-                out[item["id"]] = ListView(item["id"], d.get("name", ""), d.get("pos", 0), None)
+                out[item["id"]] = _list_view(item["id"], d, d.get("pos", 0), None)
         for item in self.items.values():
             if item["kind"] == "task":
                 d = item.get("data") or {}
@@ -223,11 +227,8 @@ class RustDo:
         for share in self.shares.values():
             if not share.list_id:
                 continue
-            name = next(
-                (i["data"].get("name", "") for i in share.items.values() if i["kind"] == "list"),
-                "",
-            )
-            lv = ListView(share.list_id, name, 10_000, share.code)
+            d = next((i.get("data") or {} for i in share.items.values() if i["kind"] == "list"), {})
+            lv = _list_view(share.list_id, d, 10_000, share.code)
             lv.tasks = [_task_view(i["id"], i.get("data") or {}) for i in share.items.values() if i["kind"] == "task"]
             out[share.list_id] = lv
         for lv in out.values():
@@ -315,7 +316,15 @@ class RustDo:
         if lv is None or data is None:
             raise HubError("this task isn't in RustDo any more")
         if title is not None:
-            data["title"] = title.strip()
+            title = title.strip()
+            if title != label(data):
+                # Typed anew: what's in the text now is the whole name.
+                quantity = (data.get("quantity") or "").strip()
+                if quantity and title.endswith(f"({quantity})"):
+                    title = title[: -len(quantity) - 2].rstrip()
+                elif quantity:
+                    data.pop("quantity", None)
+                data["title"] = title
         if notes is not None:
             data["notes"] = notes
         if due is not ...:
@@ -325,7 +334,7 @@ class RustDo:
             data["done"] = done
             data["completed_at"] = naive_now() if done else None
             if done:
-                next_task = _next_occurrence(data, self._people(lv, list_id))
+                next_task = _next_occurrence(data, self._people(lv, list_id), lv.away)
                 if next_task is not None:
                     # The completed one stops repeating, as in RustDo.
                     data["recurrence"] = "Never"
@@ -352,6 +361,25 @@ def _neg(s: str) -> str:
     return "".join(chr(0x10FFFF - ord(c)) for c in s)
 
 
+def _list_view(list_id: str, d: dict[str, Any], pos: int, code: str | None) -> ListView:
+    return ListView(
+        list_id, d.get("name", ""), pos, code, shopping=bool(d.get("shopping")), away=dict(d.get("away") or {})
+    )
+
+
+def label(data: dict[str, Any]) -> str:
+    """RustDo's Task::label: something to buy with its quantity, "Milk (2)"."""
+    title, quantity = data.get("title", ""), (data.get("quantity") or "").strip()
+    return f"{title} ({quantity})" if quantity else title
+
+
+def present(people: list[str], away: dict[str, str], day: date, current: list[str]) -> list[str]:
+    """RustDo's Store::present: without those away on `day`, except who has it now."""
+    gone = {n.strip().lower() for n, back in away.items() if day.isoformat() < back}
+    have = {c.strip().lower() for c in current}
+    return [p for p in people if p.lower() not in gone or p.lower() in have]
+
+
 def _task_view(task_id: str, d: dict[str, Any]) -> TaskView:
     due = None
     if d.get("due"):
@@ -359,7 +387,7 @@ def _task_view(task_id: str, d: dict[str, Any]) -> TaskView:
             due = date.fromisoformat(d["due"])
         except ValueError:
             due = None
-    return TaskView(task_id, d.get("title", ""), bool(d.get("done")), d.get("notes") or "", due, d)
+    return TaskView(task_id, label(d), bool(d.get("done")), d.get("notes") or "", due, d)
 
 
 # ---------------------------------------------------------------------- repeats
@@ -435,7 +463,9 @@ def next_group(people: list[str], current: list[str]) -> list[str] | None:
     return out
 
 
-def _next_occurrence(data: dict[str, Any], people: list[str] | None = None) -> tuple[str, dict[str, Any]] | None:
+def _next_occurrence(
+    data: dict[str, Any], people: list[str] | None = None, away: dict[str, str] | None = None
+) -> tuple[str, dict[str, Any]] | None:
     """Completing a repeating task makes its next one (as RustDo's Store::set_done)."""
     recurrence = data.get("recurrence") or "Never"
     if recurrence == "Never":
@@ -457,13 +487,14 @@ def _next_occurrence(data: dict[str, Any], people: list[str] | None = None) -> t
         new["my_day"] = None
     if new.get("take_turns"):
         group = assignees(new)
+        there = present(people or [], away or {}, nxt, group)
         if len(group) > 1:
             # A shared chore: everyone on it moves on one place.
-            moved = next_group(people or [], group)
+            moved = next_group(there, group)
             if moved:
                 new["assignee"], new["also_assigned"] = moved[0], moved[1:]
         else:
-            nxt_person = next_in_turn(people or [], new.get("assignee"))
+            nxt_person = next_in_turn(there, new.get("assignee"))
             if nxt_person:
                 new["assignee"] = nxt_person
     if new.get("repeat_from_done"):
@@ -489,12 +520,22 @@ def _next_occurrence(data: dict[str, Any], people: list[str] | None = None) -> t
         # Taking turns: each subtask given to someone moves on to the next person too.
         if new.get("take_turns") and not s.get("keeps_person"):
             group = assignees(s)
+            there = present(people or [], away or {}, nxt, group)
             if len(group) > 1:
-                moved = next_group(people or [], group)
+                moved = next_group(there, group)
                 if moved:
                     s["assignee"], s["also_assigned"] = moved[0], moved[1:]
             elif group:
-                s["assignee"] = next_in_turn(people or [], group[0]) or group[0]
+                s["assignee"] = next_in_turn(there, group[0]) or group[0]
         steps.append(s)
     new["steps"] = steps
+    # Whose it is now, for the message on their devices (RustDo's nudge.rs). Home Assistant has
+    # no name of its own.
+    before = [assignees(x) for x in [data, *(data.get("steps") or [])]]
+    after = [assignees(x) for x in [new, *steps]]
+    new.pop("given", None)
+    if before != after:
+        new["given"] = {"by": "", "at": naive_now(), "turn": True}
+    elif any(after):
+        new["given"] = {"by": "", "at": naive_now(), "again": True}
     return str(uuid.uuid4()), new

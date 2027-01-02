@@ -3,6 +3,11 @@
 use crate::account;
 use crate::backgrounds::{self, Background};
 use crate::mstodo;
+use crate::nudge;
+use crate::shopping::Aisle;
+use crate::week;
+use crate::fair;
+use crate::shopping_ui;
 use crate::showlist;
 use crate::i18n::{self, plural, tr, trf};
 use crate::model::{
@@ -49,6 +54,8 @@ const NOTES_SECTION_H: f32 = 62.0;
 const SIDEBAR_FOOTER_H: f32 = 74.0;
 /// Icons for a user's list and for "All" (☰ is the menu button).
 const LIST_ICON: &str = "📋";
+/// With instant sync, a full round is only a safety net.
+const LIVE_CHECK: StdDuration = StdDuration::from_secs(300);
 const ALL_ICON: &str = "📚";
 /// Discord's own colour, for the "Join the Discord" button.
 const DISCORD_BLUE: Color32 = Color32::from_rgb(0x58, 0x65, 0xF2);
@@ -100,7 +107,7 @@ const PLAY_TESTING: &str = "https://rustdo.app/play.html";
 pub(crate) const ACCENT_FILL: Color32 = Color32::from_rgb(0x34, 0x68, 0xD6);
 pub(crate) const DANGER_FILL: Color32 = Color32::from_rgb(0xD0, 0x3A, 0x3A);
 
-enum Action {
+pub(crate) enum Action {
     /// Show or hide a task's subtasks in the list.
     ToggleExpand(Uuid),
     /// Tick or untick a subtask (task, subtask).
@@ -136,6 +143,16 @@ enum Action {
     MoveToList(Uuid, Uuid),
     /// Swiped right: tick it off (with Undo).
     SwipeDone(Uuid),
+    /// Due on another day.
+    MoveToDay(Uuid, NaiveDate),
+    /// Shopping: empty a list's basket.
+    ClearBasket(Uuid),
+    /// Shopping: put something bought before on the list (list, name, how much).
+    BuyAgain(Uuid, String, Option<String>),
+    /// Shopping: don't suggest something any more (list, name).
+    ForgetBought(Uuid, String),
+    /// Shopping: an item is in another aisle.
+    MoveAisle(Uuid, Aisle),
 }
 
 enum AlertAction {
@@ -234,6 +251,8 @@ enum UndoOp {
     Completed { id: Uuid, next: Option<Uuid> },
     /// A sticky note put in the Archive.
     Archived(Uuid),
+    /// A shopping list's basket emptied.
+    Cleared(crate::shopping::Cleared),
     /// A task moved to another list: (task, its old list, its old place).
     MovedList(Uuid, Uuid, i64),
 }
@@ -343,11 +362,15 @@ pub struct TodoApp {
     confirm_delete_list: Option<Uuid>,
     /// The templates dialog, with the one about to be deleted.
     templates_dialog: Option<Option<Uuid>>,
+    /// Chores: who did how many, and who's away.
+    fair_dialog: Option<fair::Dialog>,
     /// "Your name in chores lists" being typed; `Some(list)` turns that list into a
     /// chores list once a name is saved.
     name_prompt: Option<(String, Option<Uuid>)>,
     /// Chores lists: whose chores are shown (`None` = everyone's).
     chores_filter: Option<String>,
+    /// What the week view shows.
+    week: week::Shown,
     /// The chores list showing its repeating chores that aren't due for a while, too.
     show_upcoming: Option<Uuid>,
     alerts: Vec<Uuid>,
@@ -365,6 +388,20 @@ pub struct TodoApp {
     last_sync_at: Option<Instant>,
     /// Something changed: sync shortly instead of waiting for the regular round.
     sync_soon: bool,
+    /// When the lists without instant sync were last asked for, and when all of them were.
+    polled_at: Option<Instant>,
+    polled_all_at: Option<Instant>,
+    /// Instant sync: the connections, and the address of each list (the account under nil).
+    live: crate::live::Live,
+    live_at: std::collections::HashMap<Uuid, String>,
+    live_looked: Option<Instant>,
+    /// Who has what (to note who gave it away) and which nudges were shown (nudge.rs).
+    people: nudge::People,
+    focused: bool,
+    nudged: nudge::Seen,
+    /// Android: asked (once each start) to allow notifications for nudges.
+    #[cfg(target_os = "android")]
+    nudges_asked: bool,
     sync_error: Option<String>,
     share_dialog: Option<ShareDialog>,
     note_share: Option<NoteShareDialog>,
@@ -480,6 +517,7 @@ impl TodoApp {
         // "What's new" after an update. A brand-new install (no tasks yet) just records
         // the version: there's nothing "new" to someone who has never used RustDo.
         let mut first_run_dirty = false;
+        let people = nudge::people(&loaded.store);
         let settings = &mut loaded.store.settings;
         let whats_new = if settings.last_seen_version.is_none() && loaded.store.tasks.is_empty() {
             settings.last_seen_version = Some(update::CURRENT_VERSION.to_string());
@@ -560,8 +598,10 @@ impl TodoApp {
             rename_focus: false,
             confirm_delete_list: None,
             templates_dialog: None,
+            fair_dialog: None,
             name_prompt: None,
             chores_filter: None,
+            week: Default::default(),
             show_upcoming: None,
             alerts: Vec::new(),
             alerts_shown: 0,
@@ -575,6 +615,16 @@ impl TodoApp {
             sync_jobs: Vec::new(),
             last_sync_at: None,
             sync_soon: false,
+            polled_at: None,
+            polled_all_at: None,
+            live: Default::default(),
+            live_at: Default::default(),
+            live_looked: None,
+            people,
+            focused: true,
+            nudged: nudge::Seen::load(&storage::data_path()),
+            #[cfg(target_os = "android")]
+            nudges_asked: false,
             sync_error: None,
             share_dialog: None,
             note_share: None,
@@ -1226,6 +1276,7 @@ impl TodoApp {
                 || self.pending_notes_restore.is_some()
                 || self.confirm_delete_list.is_some()
                 || self.templates_dialog.is_some()
+                || self.fair_dialog.is_some()
                 || self.name_prompt.is_some()
                 || self.share_dialog.is_some())
     }
@@ -2275,6 +2326,8 @@ impl TodoApp {
     fn list_icon(&self, id: Uuid) -> &'static str {
         if self.store.is_chores(id) {
             chores_icon()
+        } else if self.store.is_shopping(id) {
+            shopping_ui::icon()
         } else if self.store.shares.iter().any(|s| s.list_id == id) {
             "👥"
         } else if id == self.store.default_list {
@@ -2412,6 +2465,7 @@ impl TodoApp {
             View::MyDay => tr("My Day").to_string(),
             View::Important => tr("Important").to_string(),
             View::Planned => tr("Planned").to_string(),
+            View::Week => tr("Week").to_string(),
             View::All => tr("All").to_string(),
             View::Completed => tr("Completed").to_string(),
             View::List(id) => self.store.list_name(id).to_string(),
@@ -2736,6 +2790,56 @@ impl TodoApp {
 
     /// Collects a finished sync round and starts the next: every 30 seconds, or a couple
     /// of seconds after a change here.
+    /// Listens for changes to everything that's synced with RustDo sharing.
+    fn live_tick(&mut self, ctx: &egui::Context) {
+        if self.live_looked.is_some_and(|t| t.elapsed() < StdDuration::from_secs(1)) {
+            return;
+        }
+        // RustDo was asleep (a phone in a pocket): the connections may be dead without knowing
+        // it yet. Start over, and ask for everything now.
+        if self.live_looked.is_some_and(|t| t.elapsed() > StdDuration::from_secs(45)) {
+            self.live = Default::default();
+            self.last_sync_at = None;
+            self.account_last = None;
+        }
+        self.live_looked = Some(Instant::now());
+        let mut at = std::collections::HashMap::new();
+        let mut add = |id: Uuid, hub: &str, code: &str, account: bool| {
+            if !sync::is_service(hub) {
+                return;
+            }
+            let hub_id = if account { account::hub_key(code) } else { sync::hub_code(code) };
+            if let Some(a) = crate::live::address(hub, &hub_id, account) {
+                at.insert(id, a);
+            }
+        };
+        if let Some(a) = &self.store.account {
+            add(Uuid::nil(), &a.hub, &a.key, true);
+        }
+        if let Some(hh) = &self.store.household {
+            add(hh.share.list_id, &hh.share.hub, &hh.share.code, false);
+        }
+        for s in &self.store.shares {
+            add(s.list_id, &s.hub, &s.code, false);
+        }
+        for ns in &notes_ui::lock(&self.notes).notes.shares {
+            add(ns.share.list_id, &ns.share.hub, &ns.share.code, false);
+        }
+        self.live_at = at;
+        let mut wanted: Vec<String> = self.live_at.values().cloned().collect();
+        wanted.sort();
+        self.live.listen(&wanted, ctx);
+    }
+
+    /// Whether changes to this list are heard about at once.
+    fn is_live(&self, list: Uuid) -> bool {
+        self.live_at.get(&list).is_some_and(|a| self.live.on(a))
+    }
+
+    fn has_news(&self, list: Uuid, rev: u64) -> bool {
+        self.live_at.get(&list).is_some_and(|a| self.live.news(a, rev))
+    }
+
     fn account_tick(&mut self, ctx: &egui::Context) {
         if let Some(rx) = &self.account_rx {
             match rx.try_recv() {
@@ -2764,12 +2868,16 @@ impl TodoApp {
             }
         }
         let since = self.account_last.map(|t| t.elapsed());
-        let due = since.is_none_or(|e| e >= self.sync_every() || (self.account_soon && e >= StdDuration::from_secs(2)));
+        let (every, news) = (if self.is_live(Uuid::nil()) { LIVE_CHECK } else { self.sync_every() }, self.has_news(Uuid::nil(), acc.rev));
+        let due = since.is_none_or(|e| e >= every || (self.account_soon && e >= StdDuration::from_secs(2)) || (news && e >= StdDuration::from_secs(1)));
         if !due {
             return;
         }
         self.account_soon = false;
         self.account_last = Some(Instant::now());
+        if let Some(a) = self.live_at.get(&Uuid::nil()) {
+            self.live.handled(a);
+        }
         let now_ms = chrono::Utc::now().timestamp_millis();
         let out = if notes::AVAILABLE {
             let s = notes_ui::lock(&self.notes);
@@ -2817,6 +2925,7 @@ impl TodoApp {
                                 acc.pull_only = false;
                             }
                         }
+                        nudge::note_given(&mut self.store, &mut self.people, Local::now().naive_local());
                         let applied = if notes::AVAILABLE {
                             let mut s = notes_ui::lock(&self.notes);
                             let applied = account::apply(&mut self.store, Some(&mut s.notes), Some(&mut self.bg_images), &mut acc, &out, &resp);
@@ -2829,6 +2938,7 @@ impl TodoApp {
                         } else {
                             account::apply(&mut self.store, None, Some(&mut self.bg_images), &mut acc, &out, &resp)
                         };
+                        self.people = nudge::people(&self.store);
                         // Background pictures that came or went: keep the device's copies in step.
                         let folder = self.storage.folder();
                         for id in &applied.images_saved {
@@ -3178,31 +3288,67 @@ impl TodoApp {
             }
             !s.notes.shares.is_empty()
         };
-        let due = !self.sync_jobs.is_empty()
-            || ((!self.store.shares.is_empty() || note_shares || self.store.household.is_some())
-                && since.is_none_or(|e| e >= self.sync_every() || (self.sync_soon && e >= StdDuration::from_secs(2))));
-        if !due {
+        if self.sync_jobs.is_empty() && self.store.shares.is_empty() && !note_shares && self.store.household.is_none() {
             return;
         }
-        self.sync_soon = false;
-        self.last_sync_at = Some(Instant::now());
+        // Everything when asked to; else what changed (here, or somewhere else as instant
+        // sync says), and now and then whatever has no instant sync. With it, a look every
+        // few minutes is enough.
+        let passed = |t: Option<Instant>, d: StdDuration| t.is_none_or(|t| t.elapsed() >= d);
+        let all = since.is_none() || passed(self.polled_all_at, LIVE_CHECK);
+        let poll = passed(self.polled_at, self.sync_every());
+        let soon = self.sync_soon && passed(self.last_sync_at, StdDuration::from_secs(2));
+        let news = passed(self.last_sync_at, StdDuration::from_secs(1));
+        let mut lists: Vec<(Uuid, u64)> = self.store.shares.iter().map(|s| (s.list_id, s.rev)).collect();
+        lists.extend(self.store.household.iter().map(|hh| (hh.share.list_id, hh.share.rev)));
+        lists.extend(notes_ui::lock(&self.notes).notes.shares.iter().map(|ns| (ns.share.list_id, ns.share.rev)));
+        let asked: std::collections::HashSet<Uuid> =
+            lists.iter().filter(|(id, rev)| all || (poll && !self.is_live(*id)) || (news && self.has_news(*id, *rev))).map(|(id, _)| *id).collect();
+        if self.sync_jobs.is_empty() && asked.is_empty() && !soon {
+            return;
+        }
+        if soon || all {
+            self.sync_soon = false;
+        }
         let now_ms = chrono::Utc::now().timestamp_millis();
         let mut jobs = std::mem::take(&mut self.sync_jobs);
         for share in &self.store.shares {
-            jobs.push(Job::Sync { hub: share.hub.clone(), out: sync::outgoing(&self.store, share, now_ms) });
+            if asked.contains(&share.list_id) || (soon && sync::has_changes(&self.store, share)) {
+                jobs.push(Job::Sync { hub: share.hub.clone(), out: sync::outgoing(&self.store, share, now_ms) });
+            }
         }
+        let household = self.store.household.as_ref().is_some_and(|hh| asked.contains(&hh.share.list_id)) || (soon && sync::household_has_changes(&self.store));
         // Once each start, everything in the household again: finds lists the hub never kept.
-        if let Some(hh) = self.store.household.as_mut().filter(|_| !self.household_checked) {
+        if let Some(hh) = self.store.household.as_mut().filter(|_| household && !self.household_checked) {
             hh.share.rev = 0;
             self.household_checked = true;
         }
-        if let (Some(hh), Some(out)) = (&self.store.household, sync::household_outgoing(&self.store, now_ms)) {
+        if let (true, Some(hh), Some(out)) = (household, &self.store.household, sync::household_outgoing(&self.store, now_ms)) {
             jobs.push(Job::Sync { hub: hh.share.hub.clone(), out });
         }
         {
             let s = notes_ui::lock(&self.notes);
             for ns in &s.notes.shares {
-                jobs.push(Job::Sync { hub: ns.share.hub.clone(), out: sync::note_outgoing(&s.notes, ns, now_ms) });
+                if asked.contains(&ns.share.list_id) || (soon && sync::note_has_changes(&s.notes, ns)) {
+                    jobs.push(Job::Sync { hub: ns.share.hub.clone(), out: sync::note_outgoing(&s.notes, ns, now_ms) });
+                }
+            }
+        }
+        if poll || all {
+            self.polled_at = Some(Instant::now());
+        }
+        if all {
+            self.polled_all_at = Some(Instant::now());
+        }
+        if jobs.is_empty() {
+            return;
+        }
+        self.last_sync_at = Some(Instant::now());
+        for j in &jobs {
+            if let Job::Sync { out, .. } = j {
+                if let Some(a) = self.live_at.get(&out.list_id) {
+                    self.live.handled(a);
+                }
             }
         }
         self.sync_rx = Some(sync::run(jobs, ctx.clone()));
@@ -3225,7 +3371,13 @@ impl TodoApp {
                 // Taken out while applying: `apply` changes the store it lives in.
                 let mut share = self.store.shares.remove(idx);
                 let before = share.rev;
+                nudge::note_given(&mut self.store, &mut self.people, Local::now().naive_local());
                 sync::apply(&mut self.store, &mut share, &out, &resp);
+                let had = std::mem::replace(&mut self.people, nudge::people(&self.store));
+                if before > 0 {
+                    let found = nudge::new_for_me(&had, &self.store, Local::now().naive_local());
+                    self.show_nudges(found);
+                }
                 share.last_sync = Some(Local::now().naive_local());
                 let changed = share.rev != before || !out.sent.is_empty();
                 if share.list_ready {
@@ -4159,10 +4311,44 @@ impl TodoApp {
             tr("Shown while RustDo is running (minimized is fine).")
         };
         ui.label(RichText::new(note).weak().small());
+        ui.add_space(6.0);
+        if ui.checkbox(&mut self.store.settings.nudges, tr("Tell me when someone gives me a chore")).changed() {
+            self.dirty = true;
+        }
+        let id = Id::new("nudge_name");
+        if self.store.settings.nudges && (self.store.settings.my_name.trim().is_empty() || ui.memory(|m| m.has_focus(id))) {
+            // Without a name nothing can be yours.
+            ui.horizontal(|ui| {
+                let label = ui.label(tr("Your name in chores lists"));
+                let r = ui.add(egui::TextEdit::singleline(&mut self.store.settings.my_name).id(id).hint_text(tr("Your name")).desired_width(140.0));
+                if r.labelled_by(label.id).changed() {
+                    self.dirty = true;
+                }
+            });
+        }
+        ui.label(RichText::new(nudge::note()).weak().small());
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let label = ui.label(tr("Morning summary"));
+            let clock = self.store.settings.clock_24h;
+            let text = |t: Option<chrono::NaiveTime>| t.map_or_else(|| tr("Off").to_string(), |t| crate::model::format_time(t, clock));
+            let morning = &mut self.store.settings.morning;
+            let before = *morning;
+            egui::ComboBox::from_id_salt("morning").selected_text(text(before)).show_ui(ui, |ui| {
+                ui.selectable_value(morning, None, text(None));
+                for t in nudge::morning_times() {
+                    ui.selectable_value(morning, Some(t), text(Some(t)));
+                }
+            }).response.labelled_by(label.id);
+            if *morning != before {
+                self.dirty = true;
+            }
+        });
+        ui.label(RichText::new(tr("What's due today, for you or anyone. Nothing due, no message.")).weak().small());
         #[cfg(target_os = "android")]
-        if self.store.settings.notifications {
+        if self.store.settings.notifications || self.store.settings.nudges || self.store.settings.morning.is_some() {
             if !platform::android_notifications_allowed() {
-                ui.label(RichText::new(tr("Android isn't allowing RustDo's notifications, so reminders only show while RustDo is open.")).color(danger()).small());
+                ui.label(RichText::new(tr("Android isn't allowing RustDo's notifications, so they only show while RustDo is open.")).color(danger()).small());
                 if ui.button(tr("Allow notifications")).clicked() {
                     platform::android_ask_notifications(true);
                 }
@@ -4175,7 +4361,7 @@ impl TodoApp {
             // Coming back from Android's settings: show the new state.
             ui.ctx().request_repaint_after(StdDuration::from_secs(1));
         }
-        if cfg!(target_arch = "wasm32") && self.store.settings.notifications {
+        if cfg!(target_arch = "wasm32") && (self.store.settings.notifications || self.store.settings.nudges) {
             match notify::web_permission() {
                 "default" => {
                     if ui.button(tr("Allow notifications")).clicked() {
@@ -4405,6 +4591,25 @@ impl TodoApp {
         self.toast = Some(Toast { text: text.into(), undo: None, at: Instant::now() });
     }
 
+    /// Nudges: a message in the window while it's in use, else a notification.
+    fn show_nudges(&mut self, found: Vec<nudge::Nudge>) {
+        for n in self.nudged.fresh(&self.store, found) {
+            if cfg!(target_os = "android") || self.focused {
+                self.notify(nudge::line(&n));
+            } else {
+                notify::show(&n.title, &n.body);
+            }
+        }
+    }
+
+    /// The morning summary, while RustDo is open (on Android an alarm brings it).
+    fn morning_tick(&mut self, now: NaiveDateTime) {
+        if !cfg!(target_os = "android") && nudge::is_morning(&self.store, now) {
+            let found = nudge::morning(&self.store, now.date()).into_iter().collect();
+            self.show_nudges(found);
+        }
+    }
+
     fn persist(&mut self) {
         self.dirty = false;
         if !self.can_save {
@@ -4412,6 +4617,7 @@ impl TodoApp {
         }
         self.sync_soon = true;
         self.account_soon = true;
+        nudge::note_given(&mut self.store, &mut self.people, Local::now().naive_local());
         match self.storage.save(&self.store) {
             Ok(()) => {
                 self.backup_pending = true;
@@ -5156,6 +5362,7 @@ impl TodoApp {
                 self.selected = None;
             }
             self.alerts.retain(|a| *a != id);
+            self.store.keep_count(&task, false, Local::now().date_naive());
             self.toast = Some(Toast {
                 text: trf("Deleted “{title}”", &[("title", &task.title)]),
                 undo: Some(UndoOp::Deleted(idx, Box::new(task))),
@@ -5202,6 +5409,33 @@ impl TodoApp {
                 self.dirty |= self.store.move_task(&shown, id, to);
             }
             Action::MoveToList(id, list) => self.move_to_list(id, list),
+            Action::MoveToDay(id, day) => self.dirty |= self.store.move_to_day(id, day, now),
+            Action::ClearBasket(list) => {
+                if let Some(cleared) = self.store.clear_basket(list, now) {
+                    self.selected = self.selected.filter(|id| self.store.task(*id).is_some());
+                    self.toast = Some(Toast { text: tr("Basket emptied.").into(), undo: Some(UndoOp::Cleared(cleared)), at: Instant::now() });
+                    self.dirty = true;
+                }
+            }
+            Action::BuyAgain(list, name, quantity) => {
+                // (By name and quantity apart: a name like "7 Up" has a number too.)
+                if let Some(t) = self.store.add_named(list, &name, quantity, now).and_then(|id| self.store.task_mut(id)) {
+                    t.title = name;
+                    self.dirty = true;
+                }
+            }
+            Action::ForgetBought(list, name) => {
+                self.store.forget_bought(list, &name);
+                self.dirty = true;
+            }
+            Action::MoveAisle(id, aisle) => {
+                if let Some((list, title)) = self.store.task(id).map(|t| (t.list_id, t.title.clone())) {
+                    if let Some(l) = self.store.lists.iter_mut().find(|l| l.id == list) {
+                        l.move_to_aisle(&title, aisle);
+                        self.dirty = true;
+                    }
+                }
+            }
             Action::ToggleExpand(id) => {
                 if !self.expanded.remove(&id) {
                     self.expanded.insert(id);
@@ -5313,6 +5547,7 @@ impl TodoApp {
             || self.paste_restore.take().is_some()
             || self.confirm_delete_list.take().is_some()
             || self.templates_dialog.take().is_some()
+            || self.fair_dialog.take().is_some()
             || self.name_prompt.take().is_some()
             || self.renaming_list.take().is_some()
         {
@@ -5419,7 +5654,10 @@ impl TodoApp {
                         self.show_nav = false;
                     }
                     let _ = touch;
-                    ui.label(RichText::new(tr("✔ RustDo")).size(20.0).strong().color(accent()));
+                    // Very big text on a phone: the buttons need the room.
+                    if ui.available_width() >= 220.0 {
+                        ui.label(RichText::new(tr("✔ RustDo")).size(20.0).strong().color(accent()));
+                    }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let theme = self.store.settings.theme;
                         let (icon, next, tip) = match theme {
@@ -5465,6 +5703,7 @@ impl TodoApp {
                     (View::MyDay, "☀", tr("My Day")),
                     (View::Important, "★", tr("Important")),
                     (View::Planned, "📅", tr("Planned")),
+                    (View::Week, "📆", tr("Week")),
                     (View::All, ALL_ICON, tr("All")),
                     (View::Completed, "✔", tr("Completed")),
                 ];
@@ -5598,6 +5837,14 @@ impl TodoApp {
                                     } else {
                                         self.set_chores(id, !chores);
                                     }
+                                    ui.close_menu();
+                                }
+                                let shopping = self.store.is_shopping(id);
+                                let label = if shopping { tr("Stop using as shopping list") } else { tr("Use as shopping list") };
+                                let label = format!("{}  {label}", shopping_ui::icon());
+                                let tip = tr("Items by aisle with how much of each, ticked into the basket and remembered to buy again.");
+                                if ui.button(label).on_hover_text(tip).clicked() {
+                                    self.set_shopping(id, !shopping);
                                     ui.close_menu();
                                 }
                                 if ui.button(tr("📋  Save as template")).on_hover_text(tr("Start new lists from it with 📋 next to + New list.")).clicked() {
@@ -5935,6 +6182,7 @@ impl TodoApp {
                     View::MyDay => ("☀", tr("My Day").to_string()),
                     View::Important => ("★", tr("Important").to_string()),
                     View::Planned => ("📅", tr("Planned").to_string()),
+                    View::Week => ("📆", tr("Week").to_string()),
                     View::All => (ALL_ICON, tr("All").to_string()),
                     View::Completed => ("✔", tr("Completed").to_string()),
                     View::List(id) => (self.list_icon(id), self.store.list_name(id).to_string()),
@@ -5953,9 +6201,13 @@ impl TodoApp {
                     self.show_nav = true;
                 }
                 let size = if narrow { 20.0 } else { 24.0 };
+                // With very big text on a phone there's no room for 📄 and 📌: the list's menu
+                // has both.
+                let roomy = !narrow || ui.max_rect().width() >= 290.0;
                 // Long list names are shortened (…) so the buttons beside them always fit
                 // without running into each other.
                 let buttons = match (narrow, touch) {
+                    (true, _) if !roomy => 56.0,
                     (true, true) => 170.0,
                     (true, false) => 140.0,
                     (false, _) => 280.0,
@@ -5971,7 +6223,7 @@ impl TodoApp {
                 } else {
                     ui.add_sized(Vec2::new(title_w, size * 1.4), label);
                 }
-                if !searching && self.view != View::Completed {
+                if !searching && roomy && self.view != View::Completed {
                     // Phones: just the icon (the header is narrow); wider screens: say what it does.
                     let show = if narrow {
                         egui::Button::new(RichText::new("📄").size(20.0)).min_size(Vec2::splat(if touch { 44.0 } else { 32.0 }))
@@ -5984,7 +6236,7 @@ impl TodoApp {
                 }
                 // 📌 Pin: the list as a card on the sticky notes wall (and from there, if you
                 // like, on the desktop).
-                if let (View::List(list), false, true) = (self.view, searching, notes::AVAILABLE) {
+                if let (View::List(list), false, true) = (self.view, searching, notes::AVAILABLE && roomy) {
                     let pinned = self.list_card_showing(list);
                     let pin = egui::Button::new(RichText::new("📌").size(if narrow { 20.0 } else { 16.0 }))
                         .selected(pinned)
@@ -5995,7 +6247,9 @@ impl TodoApp {
                     }
                 }
                 // Planned is always grouped by date, so sorting doesn't apply there.
-                if self.view == View::Planned && !searching {
+                // A shopping list is sorted by aisle.
+                let shopping = matches!(self.view, View::List(l) if self.store.is_shopping(l));
+                if (matches!(self.view, View::Planned | View::Week) || shopping) && !searching {
                     return;
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -6035,6 +6289,9 @@ impl TodoApp {
             if self.view == View::MyDay && !searching {
                 ui.label(RichText::new(i18n::date_long(today)).weak());
             }
+            if self.view == View::Week && !searching {
+                week::bar(ui, &self.store, &mut self.week, today);
+            }
             if let (View::List(list), false) = (self.view, searching) {
                 if self.store.is_chores(list) {
                     self.chores_bar(ui, list, now);
@@ -6047,6 +6304,10 @@ impl TodoApp {
                 // An Add button appears once there's text, so a task can be saved without
                 // the keyboard's Enter key (e.g. after the on-screen keyboard was hidden).
                 let has_text = !self.new_task.trim().is_empty();
+                let shopping = match self.view {
+                    View::List(l) if self.store.is_shopping(l) => Some(l),
+                    _ => None,
+                };
                 let (r, add_clicked) = ui
                     .horizontal(|ui| ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let add = has_text
@@ -6061,10 +6322,15 @@ impl TodoApp {
                             egui::TextEdit::singleline(&mut self.new_task)
                                 // A fixed id: the Add button appearing must not make it a new field.
                                 .id(Id::new("add_task_field"))
-                                .hint_text(if platform::IS_MOBILE_OR_WEB || narrow || touch {
-                                    tr("+  Add a task")
+                                .hint_text(if self.view == View::Week {
+                                    let day = i18n::date_short(self.week.new_day(today), false);
+                                    std::borrow::Cow::from(trf("+  Add a task for {day}", &[("day", &day)]))
+                                } else if shopping.is_some() {
+                                    tr("+  Add an item").into()
+                                } else if platform::IS_MOBILE_OR_WEB || narrow || touch {
+                                    tr("+  Add a task").into()
                                 } else {
-                                    tr("+  Add a task   (Enter to save, Ctrl+N)")
+                                    tr("+  Add a task   (Enter to save, Ctrl+N)").into()
                                 })
                                 .font(FontId::proportional(if touch { 17.0 } else { 15.0 }))
                                 .min_size(min)
@@ -6081,6 +6347,13 @@ impl TodoApp {
                 }
                 if add_clicked || (r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) {
                     if let Some(id) = self.store.add_task(&self.new_task, self.view, now) {
+                        if self.view == View::Week {
+                            let (day, list) = (self.week.new_day(today), self.week.list);
+                            if let Some(t) = self.store.task_mut(id) {
+                                t.due = Some(day);
+                                t.list_id = list.unwrap_or(t.list_id);
+                            }
+                        }
                         // A chores list showing one day: the new chore is for that day.
                         if matches!(self.view, View::List(list) if self.store.is_chores(list)) {
                             let due = self.store.settings.chore_day.due_for_new(today);
@@ -6089,6 +6362,10 @@ impl TodoApp {
                             }
                         }
                         self.new_task.clear();
+                        if let Some((prev, _)) = self.last_added.filter(|_| shopping.is_some()) {
+                            self.expanded.remove(&prev);
+                            self.last_added = None;
+                        }
                         // Its "Add a subtask" box opens right under it (the previous new
                         // task's box closes if nothing was added to it).
                         if let Some((prev, _)) = self.last_added.take() {
@@ -6096,11 +6373,19 @@ impl TodoApp {
                                 self.expanded.remove(&prev);
                             }
                         }
-                        self.expanded.insert(id);
-                        self.last_added = Some((id, self.view));
+                        if shopping.is_none() && self.view != View::Week {
+                            self.expanded.insert(id);
+                            self.last_added = Some((id, self.view));
+                        }
                         self.dirty = true;
                     }
                     r.request_focus();
+                }
+                if let Some(list) = shopping {
+                    if shopping_ui::suggestions(ui, &self.store, list, &self.new_task, &mut actions) {
+                        self.new_task.clear();
+                        r.request_focus();
+                    }
                 }
                 ui.add_space(8.0);
             }
@@ -6226,6 +6511,21 @@ impl TodoApp {
                         row(ui, t, &mut actions, None);
                     }
                     return;
+                }
+
+                if view == View::Week {
+                    let mut row = |ui: &mut egui::Ui, t: &Task, actions: &mut Vec<Action>| row(ui, t, actions, None);
+                    if week::page(ui, store, &mut self.week, selected, today, &mut actions, &mut row) {
+                        self.focus_add = true;
+                    }
+                    return;
+                }
+
+                if let View::List(list) = view {
+                    if store.is_shopping(list) {
+                        shopping_ui::items(ui, store, list, selected, &mut actions);
+                        return;
+                    }
                 }
 
                 let mut open: Vec<&Task> = store
@@ -6596,11 +6896,22 @@ impl TodoApp {
         };
         let my_name = self.store.settings.my_name.trim().to_string();
         let mut ask_name = false;
+        // Something to buy has its own, shorter details.
+        let aisle = self.store.task(id).and_then(|t| {
+            let l = self.store.lists.iter().find(|l| l.id == t.list_id && l.is_shopping())?;
+            Some(l.aisle_of(&t.title))
+        });
+        let mut new_aisle = None;
         let Some(task) = self.store.tasks.iter_mut().find(|t| t.id == id) else {
             return;
         };
 
         let body = |ui: &mut egui::Ui| {
+                if let Some(aisle) = aisle {
+                    let done = shopping_ui::details(ui, task, aisle, &lists, narrow);
+                    (changed, close, toggle_done, delete, new_aisle) = (done.changed, done.close, done.toggle_done, done.delete, done.aisle);
+                    return;
+                }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if narrow {
@@ -7136,6 +7447,9 @@ impl TodoApp {
         if toggle_done {
             self.apply(Action::ToggleDone(id), now);
         }
+        if let Some(aisle) = new_aisle {
+            self.apply(Action::MoveAisle(id, aisle), now);
+        }
         if ask_name {
             self.name_prompt = Some((String::new(), None));
         }
@@ -7311,6 +7625,7 @@ impl TodoApp {
         let mut day = self.store.settings.chore_day;
         let mut ahead = self.store.settings.chores_ahead;
         let mut pick: Option<Option<String>> = None;
+        let mut who_does_what = false;
         ui.horizontal_wrapped(|ui| {
             if ui.selectable_label(self.chores_filter.is_none(), tr("Everyone")).clicked() {
                 pick = Some(None);
@@ -7350,6 +7665,11 @@ impl TodoApp {
                         ui.selectable_value(&mut ahead, choice, show_before_label(choice));
                     }
                 });
+                ui.separator();
+                if ui.button(tr("⚖  Who does what, and who's away")).clicked() {
+                    who_does_what = true;
+                    ui.close_menu();
+                }
             })
             .response
             .on_hover_text(tr("Which chores to show"));
@@ -7366,15 +7686,33 @@ impl TodoApp {
             self.store.settings.chore_day = day;
             self.dirty = true;
         }
-        if !tally.is_empty() {
-            let parts: Vec<String> = tally
+        // This week's count, and who's away: a tap shows more, and sets it.
+        let mut parts: Vec<String> = Vec::new();
+        if !tally.is_empty() && self.store.settings.show_done_count {
+            let counts: Vec<String> = tally
                 .iter()
                 .map(|(name, n)| {
                     let name = if name.eq_ignore_ascii_case(&me) { tr("You").to_string() } else { name.clone() };
                     format!("{name} {n}")
                 })
                 .collect();
-            ui.label(RichText::new(trf("🏆 Done this week: {tally}", &[("tally", &parts.join("  ·  "))])).weak());
+            parts.push(trf("✔ Done this week: {tally}", &[("tally", &counts.join("  ·  "))]));
+        }
+        let away: Vec<String> = people
+            .iter()
+            .filter_map(|p| self.store.away_until(p, today).map(|d| trf("{name} until {date}", &[("name", p), ("date", &i18n::date_short(d, false))])))
+            .collect();
+        if !away.is_empty() {
+            parts.push(trf("Away: {names}", &[("names", &away.join(", "))]));
+        }
+        if !parts.is_empty() {
+            let text = RichText::new(parts.join("\n")).weak();
+            if ui.add(egui::Label::new(text).wrap().sense(Sense::click())).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tr("Who does what, and who's away")).clicked() {
+                who_does_what = true;
+            }
+        }
+        if who_does_what {
+            self.fair_dialog = Some(fair::Dialog::new(list, &me, today));
         }
     }
 
@@ -7383,9 +7721,23 @@ impl TodoApp {
         if let Some(l) = self.store.lists.iter_mut().find(|l| l.id == list) {
             if l.chores != on {
                 l.chores = on;
+                l.shopping = false;
                 self.dirty = true;
                 self.notify(if on { tr("Chores list: give each chore to someone in its details.") } else { tr("It's an ordinary list again.") });
             }
+        }
+        self.chores_filter = None;
+    }
+
+    /// Turns a list into a shopping list (or back).
+    fn set_shopping(&mut self, list: Uuid, on: bool) {
+        if let Some(l) = self.store.lists.iter_mut().find(|l| l.id == list) {
+            l.shopping = on;
+            if on {
+                l.chores = false;
+            }
+            self.dirty = true;
+            self.notify(if on { tr("Shopping list: type how much with it, like “Milk 2”.") } else { tr("It's an ordinary list again.") });
         }
         self.chores_filter = None;
     }
@@ -7555,6 +7907,7 @@ impl TodoApp {
             match self.toast.take().and_then(|t| t.undo) {
                 Some(UndoOp::Deleted(idx, task)) => {
                     let id = task.id;
+                    self.store.keep_count(&task, true, Local::now().date_naive());
                     self.store.restore_task(idx, *task);
                     if !is_touch_ctx(ctx) {
                         self.selected = Some(id);
@@ -7570,6 +7923,10 @@ impl TodoApp {
                         }
                     }
                     self.store.set_done(id, false, Local::now().naive_local());
+                    self.dirty = true;
+                }
+                Some(UndoOp::Cleared(c)) => {
+                    self.store.undo_clear(c);
                     self.dirty = true;
                 }
                 Some(UndoOp::Archived(id)) => notes_ui::lock(&self.notes).archive(id, false),
@@ -7628,6 +7985,13 @@ impl eframe::App for TodoApp {
         // already shown as notifications), so it isn't shown or done twice.
         self.pinned_tick(ctx, now);
         // Android: a reminder was just set; ask to notify if RustDo may not yet.
+        #[cfg(target_os = "android")]
+        if !self.nudges_asked && nudge::worth_looking(&self.store) {
+            self.nudges_asked = true;
+            if !platform::android_notifications_allowed() {
+                platform::android_ask_notifications(false);
+            }
+        }
         if ctx.data_mut(|d| d.remove_temp::<bool>(Id::new("reminder_set"))).is_some() {
             #[cfg(target_os = "android")]
             if self.store.settings.notifications && !platform::android_notifications_allowed() {
@@ -7657,6 +8021,9 @@ impl eframe::App for TodoApp {
         ctx.request_repaint_after(StdDuration::from_secs(5));
 
         self.maybe_check_updates(ctx, now);
+        self.focused = ctx.input(|i| i.focused);
+        self.morning_tick(now);
+        self.live_tick(ctx);
         self.sync_tick(ctx);
         self.account_tick(ctx);
         self.poll_updates(ctx);
@@ -7796,6 +8163,14 @@ impl eframe::App for TodoApp {
         self.alert_windows(ctx, now);
         self.delete_list_dialog(ctx);
         self.templates_dialog(ctx);
+        if let Some(mut d) = self.fair_dialog.take() {
+            let out = d.show(ctx, &mut self.store, now.date(), self.insets);
+            self.dirty |= out.changed;
+            if let Some(text) = out.say {
+                self.notify(text);
+            }
+            self.fair_dialog = (!out.close).then_some(d);
+        }
         self.name_dialog(ctx);
         self.share_dialog(ctx);
         self.note_share_dialog(ctx);
@@ -8164,7 +8539,7 @@ fn field_with_paste(ui: &mut egui::Ui, value: &mut String, hint: &str, target: &
 
 /// Phones: "‹ Back" as a clear, thumb-sized button. The chevron is drawn (the built-in
 /// fonts have no good arrow), in a rounded pill so it reads as something to tap.
-fn back_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
+pub(crate) fn back_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let touch = is_touch(ui);
     let height = if touch { 48.0 } else { 36.0 };
     let font = egui::FontId::proportional(if touch { 19.0 } else { 16.0 });
@@ -8200,7 +8575,7 @@ fn back_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
 /// A dialog that fits the screen. Wide screens: centred. Phones: near the top (below the
 /// status bar), so the on-screen keyboard doesn't cover its text fields. Long content
 /// (import summaries, pasted backups) scrolls inside the dialog's own ScrollArea.
-fn dialog_window<'a>(ctx: &egui::Context, title: impl Into<String>, insets: [f32; 4]) -> egui::Window<'a> {
+pub(crate) fn dialog_window<'a>(ctx: &egui::Context, title: impl Into<String>, insets: [f32; 4]) -> egui::Window<'a> {
     // A window is never narrower than its title (it doesn't wrap): on a phone a long one
     // would push the dialog off both sides of the screen, so it gets a smaller font.
     let title: String = title.into();
@@ -8230,7 +8605,7 @@ fn dialog_window<'a>(ctx: &egui::Context, title: impl Into<String>, insets: [f32
 
 /// A dialog's content width: what it would like, or less on a narrow screen (leaving
 /// room for the window's own margins and a gap to the screen edges).
-fn dialog_width(ui: &egui::Ui, preferred: f32) -> f32 {
+pub(crate) fn dialog_width(ui: &egui::Ui, preferred: f32) -> f32 {
     preferred.min(ui.ctx().screen_rect().width() - 48.0).max(160.0)
 }
 
@@ -8341,7 +8716,7 @@ fn nav_row(ui: &mut egui::Ui, selected: bool, icon: &str, name: &str, count: usi
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-fn paint_check(painter: &egui::Painter, center: Pos2, radius: f32, done: bool, hovered: bool, vis: &egui::Visuals) {
+pub(crate) fn paint_check(painter: &egui::Painter, center: Pos2, radius: f32, done: bool, hovered: bool, vis: &egui::Visuals) {
     let check = |color: Color32| {
         let s = radius / 9.0;
         let a = center + Vec2::new(-4.0, 0.0) * s;
@@ -8363,7 +8738,7 @@ fn paint_check(painter: &egui::Painter, center: Pos2, radius: f32, done: bool, h
     }
 }
 
-fn check_button(ui: &mut egui::Ui, done: bool, size: f32) -> egui::Response {
+pub(crate) fn check_button(ui: &mut egui::Ui, done: bool, size: f32) -> egui::Response {
     // In touch mode the tap area grows to 44pt; the circle grows a little.
     let (hit, radius) = if is_touch(ui) { (size.max(44.0), size * 0.5) } else { (size, size * 0.42) };
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(hit), Sense::click());
@@ -8408,7 +8783,7 @@ impl Tip for egui::Response {
     }
 }
 
-fn small_btn(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) -> egui::Response {
+pub(crate) fn small_btn(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) -> egui::Response {
     if is_touch(ui) {
         ui.button(text)
     } else {
@@ -8417,11 +8792,11 @@ fn small_btn(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) -> egui::Resp
 }
 
 /// Minimum height for text boxes: comfortable to tap in touch mode.
-fn field_height(ui: &egui::Ui) -> Vec2 {
+pub(crate) fn field_height(ui: &egui::Ui) -> Vec2 {
     Vec2::new(0.0, if is_touch(ui) { 44.0 } else { 0.0 })
 }
 
-fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+pub(crate) fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::group(ui.style())
         .fill(ui.visuals().faint_bg_color)
         .show(ui, |ui| {
@@ -8467,18 +8842,70 @@ fn note_hit_row(ui: &mut egui::Ui, hit: &NoteHit) -> egui::Response {
     r.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tr("Open on the Sticky notes page"))
 }
 
-fn section_header(ui: &mut egui::Ui, title: &str, count: usize) {
+pub(crate) fn section_header(ui: &mut egui::Ui, title: &str, count: usize) {
     ui.add_space(6.0);
     ui.label(RichText::new(format!("{title}   {count}")).strong().color(accent()));
 }
 
-fn empty_state(ui: &mut egui::Ui, icon: &str, msg: &str) {
+pub(crate) fn empty_state(ui: &mut egui::Ui, icon: &str, msg: &str) {
     ui.add_space(60.0);
     ui.vertical_centered(|ui| {
         ui.label(RichText::new(icon).size(48.0).color(accent().gamma_multiply(0.6)));
         ui.add_space(8.0);
         ui.label(RichText::new(msg).weak());
     });
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Swipe {
+    Right,
+    Left,
+}
+
+/// Touch: a row swiped right (tick it off) or left (delete). Only a clearly sideways move
+/// counts, and not one starting on one of the row's own buttons.
+pub(crate) fn swipe(ui: &egui::Ui, rect: Rect, id: Uuid, on_controls: impl Fn(Pos2) -> bool) -> Option<Swipe> {
+    if !is_touch(ui) {
+        return None;
+    }
+    let swipe_id = Id::new(("task_swipe", id));
+    let (down, origin, pos) = ui.input(|i| (i.pointer.primary_down(), i.pointer.press_origin(), i.pointer.interact_pos()));
+    let started_here = origin.is_some_and(|o| rect.contains(o) && !on_controls(o));
+    let threshold = (rect.width() * 0.35).max(90.0);
+    if down && started_here {
+        if let (Some(o), Some(p)) = (origin, pos) {
+            let d = p - o;
+            if d.x.abs() > 24.0 && d.x.abs() > d.y.abs() * 1.5 {
+                ui.ctx().data_mut(|m| m.insert_temp(swipe_id, d.x));
+            }
+        }
+    }
+    let dx: f32 = ui.ctx().data(|m| m.get_temp(swipe_id))?;
+    if down {
+        // What the swipe will do, growing from the side it moves away from.
+        let w = dx.abs().min(rect.width());
+        let ready = dx.abs() >= threshold;
+        let (strip, color, icon) = if dx > 0.0 {
+            (Rect::from_min_size(rect.min, Vec2::new(w, rect.height())), Color32::from_rgb(0x2E, 0x9E, 0x5B), "✔")
+        } else {
+            (Rect::from_min_max(Pos2::new(rect.right() - w, rect.top()), rect.max), danger(), "🗑")
+        };
+        let color = if ready { color } else { color.gamma_multiply(0.6) };
+        ui.painter().rect_filled(strip, 6.0, color);
+        if w > 40.0 {
+            ui.painter().text(strip.center(), Align2::CENTER_CENTER, icon, FontId::proportional(22.0), Color32::WHITE);
+        }
+        ui.ctx().request_repaint();
+        return None;
+    }
+    ui.ctx().data_mut(|m| m.remove::<f32>(swipe_id));
+    if dx >= threshold {
+        Some(Swipe::Right)
+    } else if dx <= -threshold {
+        Some(Swipe::Left)
+    } else {
+        None
+    }
 }
 
 /// Chores lists' icon: 🧹 where the device's own emojis draw it (egui's font doesn't have it).
@@ -8526,7 +8953,9 @@ fn task_row(
             if !who.is_empty() {
                 let mine = !me.is_empty() && t.is_for(me);
                 let turns = if t.take_turns { "  🔄" } else { "" };
-                meta.push((format!("👤 {}{turns}", names_text(&who)), if mine { accent() } else { weak }));
+                let away = store.lists.iter().find(|l| l.id == t.list_id).is_some_and(|l| who.iter().any(|w| l.is_away(w, today.max(t.due.unwrap_or(today)))));
+                let away = if away { format!("  ({})", tr("away")) } else { String::new() };
+                meta.push((format!("👤 {}{away}{turns}", names_text(&who)), if mine { accent() } else { weak }));
             } else if t.take_turns {
                 meta.push(("🔄".into(), weak));
             }
@@ -8549,7 +8978,8 @@ fn task_row(
         let n = t.steps.iter().filter(|s| s.done).count();
         meta.push((trf("{n} of {total} subtasks", &[("n", &n), ("total", &t.steps.len())]), weak));
     }
-    if let Some(due) = t.due {
+    // (The week view has it under its day.)
+    if let Some(due) = t.due.filter(|_| view != View::Week || t.is_overdue(today)) {
         let color = if t.is_overdue(today) {
             danger()
         } else if due == today && !t.done {
@@ -8586,7 +9016,8 @@ fn task_row(
     let height = if meta.is_empty() { h_one } else { h_two };
     // Desktop: open tasks can be dragged to arrange them ("My order"); on touch, dragging
     // scrolls, and the task's menu has Move up / down instead.
-    let sense = if order.is_some() && !touch { Sense::click_and_drag() } else { Sense::click() };
+    let drags = order.is_some() || (view == View::Week && !t.done);
+    let sense = if drags && !touch { Sense::click_and_drag() } else { Sense::click() };
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), sense);
     let bg = if selected {
         vis.selection.bg_fill.gamma_multiply(0.35)
@@ -8622,7 +9053,7 @@ fn task_row(
     paint_check(ui.painter(), check_rect.center(), radius, t.done, check.hovered(), &vis);
     paint_star(ui, star_rect.center(), t.important, star.hovered());
     // What screen readers say for the row and its parts (they're drawn by RustDo, not egui).
-    let spoken: String = std::iter::once(t.title.clone()).chain(meta.iter().map(|(m, _)| m.clone())).collect::<Vec<_>>().join(", ");
+    let spoken: String = std::iter::once(t.label()).chain(meta.iter().map(|(m, _)| m.clone())).collect::<Vec<_>>().join(", ");
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &spoken));
     check.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, t.done, trf("Done: {title}", &[("title", &t.title)])));
     star.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, t.important, tr("Important")));
@@ -8633,7 +9064,7 @@ fn task_row(
     let text_left = rect.left() + text_gap;
     // Touch: a ≡ handle to drag the task up or down (dragging anywhere else on the row
     // scrolls the list, as usual on a phone). Moving a task switches to "My order".
-    let handle = (touch && order.is_some()).then(|| {
+    let handle = (touch && drags).then(|| {
         let left = expand.as_ref().map_or(star_rect.left(), |e| e.rect.left());
         let r = Rect::from_center_size(Pos2::new(left - hit * 0.4 - 2.0, rect.center().y), Vec2::new(hit * 0.8, hit));
         let resp = ui.interact(r, Id::new(("task_handle", t.id)), Sense::drag());
@@ -8655,7 +9086,7 @@ fn task_row(
     let text_width = (right_edge - 8.0 - text_left).max(10.0);
 
     let mut title_job = LayoutJob::single_section(
-        t.title.clone(),
+        t.label(),
         TextFormat {
             font_id: FontId::proportional(title_size),
             color: if t.done { weak } else { vis.text_color() },
@@ -8686,50 +9117,14 @@ fn task_row(
         ui.painter().galley(Pos2::new(text_left, top + title_h + 3.0), meta_galley, weak);
     }
 
-    // Touch: swipe the row right to tick it off, left to delete (both with Undo). Only a
-    // clearly sideways move counts, and not one starting on the circle, star or handle.
-    if touch {
-        let swipe_id = Id::new(("task_swipe", t.id));
-        let (down, origin, pos) = ui.input(|i| (i.pointer.primary_down(), i.pointer.press_origin(), i.pointer.interact_pos()));
-        let on_controls = |p: Pos2| {
-            check_rect.contains(p) || star_rect.contains(p) || handle.as_ref().is_some_and(|h| h.rect.contains(p)) || expand.as_ref().is_some_and(|e| e.rect.contains(p))
-        };
-        let started_here = origin.is_some_and(|o| rect.contains(o) && !on_controls(o));
-        let threshold = (rect.width() * 0.35).max(90.0);
-        if down && started_here {
-            if let (Some(o), Some(p)) = (origin, pos) {
-                let d = p - o;
-                if d.x.abs() > 24.0 && d.x.abs() > d.y.abs() * 1.5 {
-                    ui.ctx().data_mut(|m| m.insert_temp(swipe_id, d.x));
-                }
-            }
-        }
-        let dx: Option<f32> = ui.ctx().data(|m| m.get_temp(swipe_id));
-        if let Some(dx) = dx {
-            if down {
-                // What the swipe will do, growing from the side it moves away from.
-                let w = dx.abs().min(rect.width());
-                let ready = dx.abs() >= threshold;
-                let (strip, color, icon) = if dx > 0.0 {
-                    (Rect::from_min_size(rect.min, Vec2::new(w, rect.height())), Color32::from_rgb(0x2E, 0x9E, 0x5B), "✔")
-                } else {
-                    (Rect::from_min_max(Pos2::new(rect.right() - w, rect.top()), rect.max), danger(), "🗑")
-                };
-                let color = if ready { color } else { color.gamma_multiply(0.6) };
-                ui.painter().rect_filled(strip, 6.0, color);
-                if w > 40.0 {
-                    ui.painter().text(strip.center(), Align2::CENTER_CENTER, icon, FontId::proportional(22.0), Color32::WHITE);
-                }
-                ui.ctx().request_repaint();
-            } else {
-                ui.ctx().data_mut(|m| m.remove::<f32>(swipe_id));
-                if dx >= threshold && !t.done {
-                    actions.push(Action::SwipeDone(t.id));
-                } else if dx <= -threshold {
-                    actions.push(Action::Delete(t.id));
-                }
-            }
-        }
+    // Touch: swipe the row right to tick it off, left to delete (both with Undo).
+    let on_controls = |p: Pos2| {
+        check_rect.contains(p) || star_rect.contains(p) || handle.as_ref().is_some_and(|h| h.rect.contains(p)) || expand.as_ref().is_some_and(|e| e.rect.contains(p))
+    };
+    match swipe(ui, rect, t.id, on_controls) {
+        Some(Swipe::Right) if !t.done => actions.push(Action::SwipeDone(t.id)),
+        Some(Swipe::Left) => actions.push(Action::Delete(t.id)),
+        _ => {}
     }
 
     let expand_clicked = expand.is_some_and(|e| {
@@ -8750,6 +9145,9 @@ fn task_row(
         if ui.button(my_day).clicked() {
             actions.push(Action::ToggleMyDay(t.id));
             ui.close_menu();
+        }
+        if view == View::Week {
+            week::move_menu(ui, t, today, actions);
         }
         let imp = if t.important { tr("☆  Remove importance") } else { tr("★  Mark as important") };
         if ui.button(imp).clicked() {
@@ -8882,7 +9280,7 @@ fn hold_back_pointer_gone(events: &mut Vec<egui::Event>, held: &mut bool) -> boo
 /// A task's subtasks under its row in the list: tick them off, or add more.
 /// A chore subtask's 👤 Who menu: anyone, or one of the people in the list.
 /// "Alex", "Alex & Sam", "Alex, Sam & Jo".
-fn names_text(names: &[&str]) -> String {
+pub(crate) fn names_text(names: &[&str]) -> String {
     match names {
         [] => String::new(),
         [one] => one.to_string(),

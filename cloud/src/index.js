@@ -36,6 +36,15 @@ async function readJson(request) {
   return JSON.parse(text);
 }
 
+/** Per address (Cloudflare's rate limiter, see wrangler.toml): a family's devices stay well
+ *  below; someone making lists or guessing codes by the thousand doesn't. */
+async function tooMany(request, env, path) {
+  if (!env.BY_ADDRESS) return false;
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const { success } = await env.BY_ADDRESS.limit({ key: `${path}:${ip}` });
+  return !success;
+}
+
 const STATUS_PAGE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>RustDo sharing</title>
 <body style="font-family:system-ui,sans-serif;max-width:36rem;margin:3rem auto;padding:0 1rem;line-height:1.5">
@@ -55,16 +64,20 @@ export default {
     if (request.method === "GET" && path === "/api/hello") {
       return json(200, { app: "rustdo-hub", version: VERSION, protocol: PROTOCOL, accounts: true, e2e: true, service: true });
     }
+    // Instant sync (RustDo 0.8): a device with RustDo open listens here and hears that
+    // something changed, never what. It then syncs as always.
+    if (request.method === "GET" && path === "/api/listen") {
+      if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return error(426, "this address takes WebSocket connections");
+      if (await tooMany(request, env, path)) return error(429, "too many requests: try again in a minute");
+      const key = url.searchParams.get("key");
+      const id = normalizeCode(key ?? url.searchParams.get("code"));
+      if (!isListId(id)) return error(404, "not found");
+      return env.LISTS.get(env.LISTS.idFromName(key !== null ? `account:${id}` : id)).fetch(request);
+    }
     if (request.method !== "POST") return error(404, "not found");
     const routes = ["/api/share", "/api/sync", "/api/account/new", "/api/account/sync", "/api/share/close", "/api/account/close"];
     if (!routes.includes(path)) return error(404, "not found");
-    // Per address (Cloudflare's rate limiter, see wrangler.toml): a family's devices stay
-    // well below; someone making lists or guessing codes by the thousand doesn't.
-    if (env.BY_ADDRESS) {
-      const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-      const { success } = await env.BY_ADDRESS.limit({ key: `${path}:${ip}` });
-      if (!success) return error(429, "too many requests: try again in a minute");
-    }
+    if (await tooMany(request, env, path)) return error(429, "too many requests: try again in a minute");
 
     let body;
     try {
@@ -121,6 +134,43 @@ export class SharedList extends DurableObject {
     this.setup();
     // Requests in the current minute (kept in memory: a rough guard is enough).
     this.window = { start: 0, count: 0 };
+    // Listeners check the line now and then; answered without waking this object.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+
+  /** A device starts listening (the only request that comes straight through here). The
+   *  sockets sleep with this object, so a quiet list costs nothing. */
+  async fetch() {
+    if (this.meta("store") === null && this.meta("list_id") === null) return error(404, "not found");
+    if (this.throttled() || this.ctx.getWebSockets().length >= LIMITS.listeners) return error(429, BUSY.error);
+    const { 0: client, 1: server } = new WebSocketPair();
+    this.ctx.acceptWebSocket(server);
+    // Where things stand, for what changed while it wasn't listening.
+    server.send(JSON.stringify({ rev: Number(this.meta("rev") || 0) }));
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** Listeners have nothing to say. */
+  webSocketMessage() {}
+
+  webSocketClose(ws) {
+    try {
+      ws.close();
+    } catch {
+      // Gone already.
+    }
+  }
+
+  /** Tells every listener the newest revision. */
+  announce(rev) {
+    const message = JSON.stringify({ rev });
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.send(message);
+      } catch {
+        // It went away; it gets the revision when it listens again.
+      }
+    }
   }
 
   /** The tables (again after everything was deleted: this object may answer more requests). */
@@ -192,6 +242,7 @@ export class SharedList extends DurableObject {
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
     this.setup();
+    for (const ws of this.ctx.getWebSockets()) ws.close(4404, "gone");
     return existed;
   }
 
@@ -231,6 +282,7 @@ export class SharedList extends DurableObject {
     if (this.throttled()) return BUSY;
     if (changes.length > LIMITS.changes) return { ok: false, status: 413, error: "too many changes at once" };
     let rev = Number(this.meta("rev") || 0);
+    const before = rev;
     // A device that's ahead (it was removed and made again) gets everything.
     if (since > rev) since = 0;
 
@@ -285,7 +337,10 @@ export class SharedList extends DurableObject {
         key, item.kind, item.id, item.modified, item.deleted ? 1 : 0, stored, rev, size, parts,
       );
     }
-    this.setMeta("rev", rev);
+    if (rev !== before) {
+      this.setMeta("rev", rev);
+      this.announce(rev);
+    }
     await this.used();
 
     const out = [];
