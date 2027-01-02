@@ -10,6 +10,21 @@ Translations live in `changelog/de.md`, `changelog/es.md` and `changelog/fr.md`,
 format with translated section names; the app shows "What's new" in the user's language.
 Each release needs its entry in all three (a test checks the current version).
 
+## 0.8.0 - 2027-01-02
+
+### New
+- Shopping lists: turn any list into one from its menu. Items sort by aisle, take a quantity ("Milk 2"), go in the basket with a tap, and come back from Buy again.
+- Week: the next seven days at a glance, for all lists or one. Drag a task to another day, or move it from its menu.
+- Who does what: how many chores each person did this week, last week or in a month. Tap the "Done this week" line.
+- Away: set someone as away until a day. Take turns skips them, and you can hand their chores over.
+- RustDo tells you when someone gives you a chore or it's your turn, also while it's closed (Android checks about every 15 minutes). Turn it off in Settings, under Notifications.
+- Morning summary: a message with what's due today, at a time you choose in Settings, under Notifications.
+
+### Improved
+- Shared lists and Sync my devices update within a second or two while RustDo is open, instead of up to 30 seconds. With your own RustDo Hub it stays at 30 seconds.
+- The Android widget and Home Assistant show shopping lists with quantities, and skip people who are away when a chore moves on.
+- Update all your devices: versions before 0.7.16 can lose the new list settings.
+
 ## 0.7.16 - 2026-12-31
 
 ### New

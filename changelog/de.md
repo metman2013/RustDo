@@ -3,6 +3,21 @@
 Übersetzung von CHANGELOG.md für das Fenster „Neuigkeiten“. Gleiches Format, Abschnitte
 übersetzt. Versionen, die hier fehlen, erscheinen auf Englisch.
 
+## 0.8.0 - 2027-01-02
+
+### Neu
+- Einkaufslisten: Mach aus jeder Liste über ihr Menü eine. Artikel sortieren sich nach Regal, haben eine Menge („Milch 2“), kommen mit einem Tipp in den Korb und über Wieder kaufen zurück.
+- Woche: die nächsten sieben Tage auf einen Blick, für alle Listen oder eine. Ziehe eine Aufgabe auf einen anderen Tag oder verschiebe sie über ihr Menü.
+- Wer macht was: wie viele Aufgaben jede Person diese Woche, letzte Woche oder in einem Monat erledigt hat. Tippe auf die Zeile „Diese Woche erledigt“.
+- Abwesend: Trage ein, bis wann jemand weg ist. Abwechseln überspringt diese Person, und du kannst ihre Aufgaben abgeben.
+- RustDo sagt dir Bescheid, wenn dir jemand eine Aufgabe gibt oder du dran bist, auch wenn es geschlossen ist (Android sieht etwa alle 15 Minuten nach). Ausschalten kannst du das in den Einstellungen unter Benachrichtigungen.
+- Morgenübersicht: eine Nachricht mit allem, was heute fällig ist, zu einer Uhrzeit deiner Wahl in den Einstellungen unter Benachrichtigungen.
+
+### Verbessert
+- Geteilte Listen und Meine Geräte synchronisieren sind nach ein, zwei Sekunden aktuell, solange RustDo geöffnet ist, statt nach bis zu 30. Mit eigenem RustDo Hub bleibt es bei 30 Sekunden.
+- Das Android-Widget und Home Assistant zeigen Einkaufslisten mit Mengen und überspringen Abwesende, wenn eine Aufgabe weitergeht.
+- Aktualisiere alle deine Geräte: Versionen vor 0.7.16 können die neuen Listeneinstellungen verlieren.
+
 ## 0.7.16 - 2026-12-31
 
 ### Neu
