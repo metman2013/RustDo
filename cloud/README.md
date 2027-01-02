@@ -18,7 +18,7 @@ npx wrangler dev --port 8787
 npm test            # in another terminal
 ```
 
-Deploys happen from GitHub Actions (`.github/workflows/cloud.yml`) when `cloud/` changes,
+Deploys happen from GitHub Actions (`.github/workflows/cloud.yml`) when `cloud/` changes on main (at a release),
 with the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 
 Limits (in `src/lib.js`): 2 MB per request, 2,000 changes per request, 64 KB per item,
