@@ -10,6 +10,7 @@ Escribe en «Añadir una tarea», arriba de una lista, y pulsa Intro. Toca o haz
 - Mi día es tu lista para hoy. Añade una tarea desde su menú o sus detalles. Se vacía sola cada mañana, y las tareas siguen en sus listas.
 - Importante reúne todas las tareas con estrella. Toca la ☆ de una tarea para marcarla.
 - Planeado muestra las tareas con fecha, agrupadas en Antes, Hoy, Mañana, Próximos 7 días y Más adelante.
+- Semana muestra los próximos siete días, de todas las listas o de una. Arrastra una tarea a otro día o elige 📅 Mover a un día en su menú.
 - Todas muestra todo, y Completadas lo que ya está hecho.
 
 ## Fechas, recordatorios y repeticiones
@@ -33,11 +34,21 @@ Convierte cualquier lista en tareas de casa: haz clic derecho (mantén pulsado e
 - Los botones bajo el nombre de la lista muestran las tareas de todos, solo las tuyas o las de una persona. «Hechas esta semana» cuenta las de cada persona.
 - ¿Demasiado de golpe? Toca 📅 y elige Hoy, Mañana, un día de la semana, los próximos 7 días o Sin fecha para ver solo esas tareas. Hoy incluye las vencidas. Solo cambia lo que muestra este dispositivo.
 - Las tareas repetidas pueden quedar ocultas hasta que se acerquen: toca 📅 y, en 🔁, elige cuántos días antes de vencer aparecen (solo en este dispositivo). Si una necesita más antelación, usa «Mostrar en la lista» en sus detalles; eso vale para todos. Una línea bajo la lista dice cuántas esperan.
+- Quién hace qué: toca la línea «Hechas esta semana», o 📅 y luego ⚖, para ver cuántas tareas hizo cada persona esta semana, la pasada o en un mes.
+- Fuera: en el mismo sitio, marca hasta qué día está fuera alguien. Los turnos saltan a esa persona y puedes dar sus tareas a otra.
+- RustDo te avisa cuando alguien te da una tarea o cuando te toca. En Configuración, en Notificaciones, puedes desactivarlo o añadir un resumen de la mañana con lo que vence.
+
+## Listas de la compra
+Convierte cualquier lista en una lista de la compra: haz clic derecho (o mantén pulsado en el teléfono) y elige «Usar como lista de la compra». O empieza con la plantilla de compra ya hecha.
+- Escribe lo que necesitas, con la cantidad si quieres: «Leche 2» o «500 g harina». Si añades algo que ya está, cambia su cantidad.
+- Todo se ordena por pasillo. ¿En el equivocado? Cambia el pasillo en los detalles (⋯); RustDo lo recuerda para la próxima vez.
+- Toca un artículo para ponerlo en la cesta. ¿Terminaste? «Vaciar» los quita de la lista.
+- «Comprar otra vez» sugiere lo que ya has comprado.
 
 ## Compartir y sincronizar
 - Compartir una lista: haz clic derecho en la lista (mantén pulsado en el móvil) y elige Compartir lista. Envía el código o el enlace a las personas con las que compartes. Abren el enlace, o eligen «Unirse a una lista compartida» en Configuración, en Compartir en familia.
 - Hogar: comparte varias listas con las personas con las que vives, y las listas nuevas les aparecen solas. En Configuración, en Compartir en familia, elige «Crear un hogar» y envíales el código. Eligen «Unirse a un hogar…» en el mismo sitio. Si está en tu propio RustDo Hub, también necesitan su dirección, que aparece bajo el código. Marca las listas que quieras compartir, o elige «Compartir con el hogar» en el menú de una lista.
-- Una lista compartida muestra 👥 y se actualiza para todos en unos 30 segundos. Mi día y los recordatorios siguen siendo tuyos.
+- Una lista compartida muestra 👥 y se actualiza para todos en uno o dos segundos mientras RustDo está abierto (unos 30 segundos con tu propio hub). Mi día y los recordatorios siguen siendo tuyos.
 - Sincronizar mis dispositivos: mantiene iguales todas tus listas, tareas y notas en el móvil, el ordenador y la app web. Actívalo en Configuración, en Sincronizar mis dispositivos.
 - Todo se cifra en tus dispositivos antes de enviarse. También puedes usar tu propio RustDo Hub en casa.
 [[sharing-guide]]
@@ -52,6 +63,7 @@ Abre Notas rápidas en el panel lateral para un tablero de notas. Arrastra una n
 Añade el widget de RustDo desde la lista de widgets de tu pantalla de inicio y elige qué muestra: Mi día, Importante o una lista.
 - Marca tareas como hechas en el propio widget. Toca el título para abrir esa lista en RustDo, o + para añadir una tarea.
 - ‹ y › junto al título pasan por Mi día, Importante y tus listas.
+- Una lista de la compra se ordena por pasillo en el widget; marca lo que vas poniendo en la cesta.
 
 ## Copias de seguridad
 RustDo hace una copia cada día por sí solo (Configuración, Copias de seguridad).

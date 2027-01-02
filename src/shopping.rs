@@ -655,6 +655,38 @@ impl Store {
     }
 }
 
+/// Android: the widget's order of a shopping list (TasksWidgetService.java): its items' ids
+/// and aisles, as JSON. RustDo's window may never have been open in this process.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_io_github_metman2013_rustdo_TasksWidgetService_byAisle<'a>(
+    mut env: jni::JNIEnv<'a>,
+    _class: jni::objects::JClass<'a>,
+    tasks: jni::objects::JString<'a>,
+    list: jni::objects::JString<'a>,
+    locale: jni::objects::JString<'a>,
+) -> jni::sys::jstring {
+    let mut text = |s: &jni::objects::JString| env.get_string(s).map(String::from).unwrap_or_default();
+    let (tasks, list, locale) = (text(&tasks), text(&list), text(&locale));
+    let rows = std::panic::catch_unwind(|| {
+        let store = crate::storage::parse_backup(&std::fs::read(tasks).ok()?).ok()?;
+        crate::i18n::set_with(store.settings.language, Some(&locale));
+        Some(store.by_aisle(list.parse().ok()?))
+    });
+    let json = serde_json::to_string(&rows.ok().flatten().unwrap_or_default()).unwrap_or_else(|_| "[]".into());
+    env.new_string(json).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+impl Store {
+    /// A shopping list's open items in order, each with its aisle's name.
+    pub fn by_aisle(&self, list: Uuid) -> Vec<(Uuid, String)> {
+        let Some(l) = self.lists.iter().find(|l| l.id == list) else { return Vec::new() };
+        let mut items: Vec<&Task> = self.tasks.iter().filter(|t| t.list_id == list && !t.done).collect();
+        self.sort_for(View::List(list), &mut items);
+        items.iter().map(|t| (t.id, l.aisle_of(&t.title).label().to_string())).collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -828,5 +860,21 @@ mod tests {
         // Encrypted it's a third longer; sharing takes 64 KB.
         let size = serde_json::to_string(&l.shared_data()).unwrap().len();
         assert!(size * 4 / 3 + 200 < 64 * 1024, "{size}");
+    }
+
+    #[test]
+    fn the_widget_gets_open_items_by_aisle() {
+        let mut s = Store::new();
+        let list = s.add_list("Food").unwrap();
+        s.lists.iter_mut().find(|l| l.id == list).unwrap().shopping = true;
+        for name in ["Milk", "Apples", "Bread"] {
+            s.add_task(name, View::List(list), "2027-01-04T09:00:00".parse().unwrap()).unwrap();
+        }
+        let done = s.add_task("Carrots", View::List(list), "2027-01-04T09:00:00".parse().unwrap()).unwrap();
+        s.task_mut(done).unwrap().done = true;
+        let rows = s.by_aisle(list);
+        let titles: Vec<&str> = rows.iter().map(|(id, _)| s.task(*id).unwrap().title.as_str()).collect();
+        assert_eq!(titles, ["Apples", "Bread", "Milk"]);
+        assert_eq!(rows[0].1, Aisle::Produce.label());
     }
 }

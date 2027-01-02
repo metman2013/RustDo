@@ -120,11 +120,53 @@ public class TasksWidgetService extends RemoteViewsService {
             }
         }
         tasks.sort((a, b) -> b.optString("created").compareTo(a.optString("created")));
+        if (isShopping(store, view)) {
+            shopping(c, view.substring("list:".length()), tasks, out);
+            return out;
+        }
         for (JSONObject t : tasks) {
             String due = t.isNull("due") ? null : t.optString("due", null);
-            out.add(new Row(t.optString("id"), t.optString("title"), due == null ? null : dueText(c, due, today), due != null && due.compareTo(today) < 0));
+            out.add(new Row(t.optString("id"), label(t), due == null ? null : dueText(c, due, today), due != null && due.compareTo(today) < 0));
         }
         return out;
+    }
+
+    /** Task::label: its title, with the quantity of something to buy. */
+    private static String label(JSONObject t) {
+        String quantity = t.isNull("quantity") ? "" : t.optString("quantity").trim();
+        return quantity.isEmpty() ? t.optString("title") : t.optString("title") + " (" + quantity + ")";
+    }
+
+    private static boolean isShopping(JSONObject store, String view) {
+        JSONArray lists = store == null ? null : store.optJSONArray("lists");
+        for (int i = 0; lists != null && i < lists.length(); i++) {
+            JSONObject l = lists.optJSONObject(i);
+            if (l != null && view.equals("list:" + l.optString("id"))) return l.optBoolean("shopping");
+        }
+        return false;
+    }
+
+    /** src/shopping.rs: a list's open items by aisle, as JSON ([[id, aisle]]). */
+    private static native String byAisle(String tasks, String list, String locale);
+
+    /** A shopping list's rows: by aisle as in RustDo, each with its aisle's name. */
+    private static void shopping(Context c, String list, List<JSONObject> tasks, List<Row> out) {
+        List<JSONObject> left = new ArrayList<>(tasks);
+        try {
+            System.loadLibrary("rustdo");
+            JSONArray order = new JSONArray(byAisle(TaskStore.file(c).getPath(), list, Locale.getDefault().toLanguageTag()));
+            for (int i = 0; i < order.length(); i++) {
+                JSONArray item = order.getJSONArray(i);
+                for (JSONObject t : tasks) {
+                    if (!t.optString("id").equals(item.getString(0))) continue;
+                    out.add(new Row(t.optString("id"), label(t), item.getString(1), false));
+                    left.remove(t);
+                }
+            }
+        } catch (org.json.JSONException | UnsatisfiedLinkError e) {
+            android.util.Log.w(MainActivity.TAG, "widget: no aisles", e);
+        }
+        for (JSONObject t : left) out.add(new Row(t.optString("id"), label(t), null, false));
     }
 
     /** "Today", "Tomorrow", or a short date. */

@@ -22,8 +22,18 @@ Deploys happen from GitHub Actions (`.github/workflows/cloud.yml`) when `cloud/`
 with the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 
 Limits (in `src/lib.js`): 2 MB per request, 2,000 changes per request, 64 KB per item,
-5,000 items and 16 MB per list, 240 requests a minute per list, 300 a minute per address.
+5,000 items and 16 MB per list, 50 listening devices per list, 240 requests a minute per
+list, 300 a minute per address.
 A list nobody syncs for 400 days is removed; every device keeps its own copy.
+
+## Instant sync
+
+While RustDo is open it listens for each of its lists: a WebSocket to
+`GET /api/listen?code=<id>` (or `?key=<id>` for Sync my devices). The service only ever sends
+`{"rev": 12}` there, the list's newest change number: once on connecting and after each
+change. The device then syncs as usual. The list's Durable Object sleeps in between
+(Cloudflare's WebSocket hibernation), so listening costs next to nothing. Without a connection
+RustDo asks every 30 seconds, as it does with a self-hosted hub.
 
 ## How busy it is
 

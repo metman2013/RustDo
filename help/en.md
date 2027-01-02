@@ -10,6 +10,7 @@ Type in "Add a task" at the top of a list and press Enter. Tap or click a task t
 - My Day is your list for today. Add a task to it from the task's menu or details. It empties itself each morning, and the tasks stay in their own lists.
 - Important collects every starred task. Tap the ☆ on a task to star it.
 - Planned shows tasks with a due date, grouped by Earlier, Today, Tomorrow, Next 7 days and Later.
+- Week shows the next seven days, for all lists or one. Drag a task to another day, or choose 📅 Move to day in its menu.
 - All shows everything, and Completed shows what's done.
 
 ## Due dates, reminders and repeats
@@ -33,11 +34,21 @@ Turn any list into a chores list: right-click it (long-press on a phone) and cho
 - The buttons under the list name show everyone's chores, just yours, or one person's. "Done this week" counts each person's chores.
 - Too much at once? Tap 📅 and choose Today, Tomorrow, a weekday, the next 7 days or No date to see just those chores. Today includes overdue ones. It only changes what this device shows.
 - Repeating chores can stay hidden until they're close: tap 📅 and, under 🔁, choose how many days before they're due they show up (only on this device). For a chore that needs more notice, set "Show in the list" in its details; that counts for everyone. A line under the list says how many are waiting.
+- Who does what: tap the "Done this week" line, or 📅 and then ⚖, to see how many chores each person did this week, last week or in a month.
+- Away: in the same place, set someone as away until a day. Take turns skips them, and you can hand their chores to someone else.
+- RustDo tells you when someone gives you a chore, or when it's your turn. In Settings, under Notifications, you can turn that off or add a morning summary of what's due.
+
+## Shopping lists
+Turn any list into a shopping list: right-click it (long-press on a phone) and choose "Use as shopping list". Or start from the ready-made Shopping template.
+- Type what you need, with how much if you like: "Milk 2" or "500 g flour". Adding something that's already there changes its quantity.
+- Items sort themselves by aisle. In the wrong one? Change Aisle in its details (⋯); RustDo remembers it for next time.
+- Tap an item to put it in the basket. Done shopping? "Clear" takes those off the list.
+- "Buy again" suggests what you bought before.
 
 ## Sharing and syncing
 - Share a list: right-click the list (long-press on a phone) and choose Share list. Send the code or link to the people you're sharing with. They open the link, or choose "Join a shared list" in Settings, under Family sharing.
 - Household: share several lists with the people you live with, and new lists show up for them by themselves. In Settings, under Family sharing, choose "Start a household" and send them the code. They choose "Join a household…" in the same place. If it's on your own RustDo Hub, they also need the hub's address, shown under the code. Tick the lists to share, or choose "Share with household" in a list's menu.
-- A shared list shows 👥 and updates for everyone within about 30 seconds. My Day and reminders stay your own.
+- A shared list shows 👥 and updates for everyone within a second or two while RustDo is open (about 30 seconds with your own hub). My Day and reminders stay your own.
 - Sync my devices: keeps all your lists, tasks and sticky notes the same on your phone, computer and the web app. Turn it on in Settings, under Sync my devices.
 - Everything is encrypted on your devices before it's sent. You can also run your own RustDo Hub at home instead.
 [[sharing-guide]]
@@ -52,6 +63,7 @@ Open Sticky notes in the sidebar for a wall of notes. Drag a note by its top bar
 Add the RustDo widget from your home screen's widget list, then choose what it shows: My Day, Important or one list.
 - Tick tasks off right on the widget. Tap the title to open that list in RustDo, or + to add a task.
 - ‹ and › next to the title flip through My Day, Important and your lists.
+- A shopping list on the widget is sorted by aisle; tick items off as you put them in the basket.
 
 ## Backups
 RustDo makes a backup every day by itself (Settings, Backups).
