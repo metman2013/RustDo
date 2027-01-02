@@ -17,8 +17,8 @@ Each release needs its entry in all three (a test checks the current version).
 - Week: the next seven days at a glance, for all lists or one. Drag a task to another day, or move it from its menu.
 - Who does what: how many chores each person did this week, last week or in a month. Tap the "Done this week" line.
 - Away: set someone as away until a day. Take turns skips them, and you can hand their chores over.
-- RustDo tells you when someone gives you a chore or it's your turn, also while it's closed (Android checks about every 15 minutes). Turn it off in Settings, under Notifications.
-- Morning summary: a message with what's due today, at a time you choose in Settings, under Notifications.
+- RustDo tells you when someone gives you a chore or it's your turn, also while it's closed (Android checks about every 15 minutes). Turn it off in Settings, under Reminders.
+- Morning summary: a message with what's due today, at a time you choose in Settings, under Reminders.
 
 ### Improved
 - Shared lists and Sync my devices update within a second or two while RustDo is open, instead of up to 30 seconds. With your own RustDo Hub it stays at 30 seconds.

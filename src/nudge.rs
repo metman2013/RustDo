@@ -140,14 +140,21 @@ fn together(list: Vec<Nudge>, tasks: &Store) -> Vec<Nudge> {
 #[derive(Debug, Default)]
 pub struct Seen {
     keys: Vec<String>,
-    /// Where they're kept (none: only while RustDo runs).
+    /// Where they're kept (the web app has its own storage).
+    #[cfg(not(target_arch = "wasm32"))]
     place: Option<std::path::PathBuf>,
 }
 
 impl Seen {
     /// Read from next to the tasks file.
     pub fn load(tasks: &std::path::Path) -> Self {
-        let mut me = Self { keys: Vec::new(), place: Some(tasks.with_file_name("nudged.json")) };
+        #[cfg(target_arch = "wasm32")]
+        let _ = tasks;
+        let mut me = Self {
+            #[cfg(not(target_arch = "wasm32"))]
+            place: Some(tasks.with_file_name("nudged.json")),
+            ..Self::default()
+        };
         me.read();
         me
     }

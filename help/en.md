@@ -36,7 +36,7 @@ Turn any list into a chores list: right-click it (long-press on a phone) and cho
 - Repeating chores can stay hidden until they're close: tap 📅 and, under 🔁, choose how many days before they're due they show up (only on this device). For a chore that needs more notice, set "Show in the list" in its details; that counts for everyone. A line under the list says how many are waiting.
 - Who does what: tap the "Done this week" line, or 📅 and then ⚖, to see how many chores each person did this week, last week or in a month.
 - Away: in the same place, set someone as away until a day. Take turns skips them, and you can hand their chores to someone else.
-- RustDo tells you when someone gives you a chore, or when it's your turn. In Settings, under Notifications, you can turn that off or add a morning summary of what's due.
+- RustDo tells you when someone gives you a chore, or when it's your turn. In Settings, under Reminders, you can turn that off or add a morning summary of what's due.
 
 ## Shopping lists
 Turn any list into a shopping list: right-click it (long-press on a phone) and choose "Use as shopping list". Or start from the ready-made Shopping template.

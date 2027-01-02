@@ -1346,7 +1346,7 @@ impl Store {
         }
         let passed_on = next.assignees() != task.assignees() || next.steps.iter().zip(&task.steps).any(|(n, t)| n.assignees() != t.assignees());
         next.given = (passed_on || !next.assignees().is_empty() || next.steps.iter().any(|s| s.assignee.is_some()))
-            .then(|| Given { by: me, at: now, turn: passed_on, again: !passed_on });
+            .then_some(Given { by: me, at: now, turn: passed_on, again: !passed_on });
         let next_id = next.id;
         self.tasks.insert(idx, next);
         Some(next_id)

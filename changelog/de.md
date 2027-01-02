@@ -10,8 +10,8 @@
 - Woche: die nächsten sieben Tage auf einen Blick, für alle Listen oder eine. Ziehe eine Aufgabe auf einen anderen Tag oder verschiebe sie über ihr Menü.
 - Wer macht was: wie viele Aufgaben jede Person diese Woche, letzte Woche oder in einem Monat erledigt hat. Tippe auf die Zeile „Diese Woche erledigt“.
 - Abwesend: Trage ein, bis wann jemand weg ist. Abwechseln überspringt diese Person, und du kannst ihre Aufgaben abgeben.
-- RustDo sagt dir Bescheid, wenn dir jemand eine Aufgabe gibt oder du dran bist, auch wenn es geschlossen ist (Android sieht etwa alle 15 Minuten nach). Ausschalten kannst du das in den Einstellungen unter Benachrichtigungen.
-- Morgenübersicht: eine Nachricht mit allem, was heute fällig ist, zu einer Uhrzeit deiner Wahl in den Einstellungen unter Benachrichtigungen.
+- RustDo sagt dir Bescheid, wenn dir jemand eine Aufgabe gibt oder du dran bist, auch wenn es geschlossen ist (Android sieht etwa alle 15 Minuten nach). Ausschalten kannst du das in den Einstellungen unter Erinnerungen.
+- Morgenübersicht: eine Nachricht mit allem, was heute fällig ist, zu einer Uhrzeit deiner Wahl in den Einstellungen unter Erinnerungen.
 
 ### Verbessert
 - Geteilte Listen und Meine Geräte synchronisieren sind nach ein, zwei Sekunden aktuell, solange RustDo geöffnet ist, statt nach bis zu 30. Mit eigenem RustDo Hub bleibt es bei 30 Sekunden.

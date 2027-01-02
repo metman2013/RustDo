@@ -56,6 +56,18 @@ Both steps, with tips, are on **[rustdo.app/play.html](https://rustdo.app/play.h
 **Community:** join the RustDo Discord at **https://discord.gg/HtEFHsP4TK** for questions, ideas
 and bug reports. In the app, it's under **⚙ → Join the RustDo Discord**.
 
+## For the household
+
+Share several lists at once with the people you live with (**⚙ › Sync & sharing › Start a
+household**), and:
+
+- **Chores lists**: who does it, several people on one chore, **Take turns**, who did how many
+  (**Who does what**), and who's **away**.
+- **Shopping lists**: sorted by aisle, with quantities, a basket and **Buy again**.
+- **Week**: the next seven days for all lists or one; drag a task to another day.
+- RustDo tells you when someone gives you a chore, and can send a summary each morning
+  (**⚙ › Reminders**).
+
 ## Notifications
 
 Give a task a reminder (🔔 **Remind me** in its details) and RustDo notifies you at that

@@ -10,8 +10,8 @@ traducidas. Las versiones que falten aquí aparecen en inglés.
 - Semana: los próximos siete días de un vistazo, de todas las listas o de una. Arrastra una tarea a otro día o muévela desde su menú.
 - Quién hace qué: cuántas tareas hizo cada persona esta semana, la pasada o en un mes. Toca la línea «Hechas esta semana».
 - Fuera: marca hasta qué día está fuera alguien. Los turnos saltan a esa persona y puedes pasar sus tareas a otra.
-- RustDo te avisa cuando alguien te da una tarea o cuando te toca, también cerrado (Android lo comprueba cada 15 minutos más o menos). Puedes desactivarlo en Configuración, en Notificaciones.
-- Resumen de la mañana: un mensaje con lo que vence hoy, a la hora que elijas en Configuración, en Notificaciones.
+- RustDo te avisa cuando alguien te da una tarea o cuando te toca, también cerrado (Android lo comprueba cada 15 minutos más o menos). Puedes desactivarlo en Configuración, en Recordatorios.
+- Resumen de la mañana: un mensaje con lo que vence hoy, a la hora que elijas en Configuración, en Recordatorios.
 
 ### Mejoras
 - Las listas compartidas y Sincronizar mis dispositivos se actualizan en uno o dos segundos mientras RustDo está abierto, en vez de hasta 30. Con tu propio RustDo Hub siguen siendo 30 segundos.

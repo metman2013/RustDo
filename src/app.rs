@@ -399,6 +399,9 @@ pub struct TodoApp {
     people: nudge::People,
     focused: bool,
     nudged: nudge::Seen,
+    /// Android: asked (once each start) to allow notifications for nudges.
+    #[cfg(target_os = "android")]
+    nudges_asked: bool,
     sync_error: Option<String>,
     share_dialog: Option<ShareDialog>,
     note_share: Option<NoteShareDialog>,
@@ -620,6 +623,8 @@ impl TodoApp {
             people,
             focused: true,
             nudged: nudge::Seen::load(&storage::data_path()),
+            #[cfg(target_os = "android")]
+            nudges_asked: false,
             sync_error: None,
             share_dialog: None,
             note_share: None,
@@ -2789,6 +2794,13 @@ impl TodoApp {
     fn live_tick(&mut self, ctx: &egui::Context) {
         if self.live_looked.is_some_and(|t| t.elapsed() < StdDuration::from_secs(1)) {
             return;
+        }
+        // RustDo was asleep (a phone in a pocket): the connections may be dead without knowing
+        // it yet. Start over, and ask for everything now.
+        if self.live_looked.is_some_and(|t| t.elapsed() > StdDuration::from_secs(45)) {
+            self.live = Default::default();
+            self.last_sync_at = None;
+            self.account_last = None;
         }
         self.live_looked = Some(Instant::now());
         let mut at = std::collections::HashMap::new();
@@ -5642,7 +5654,10 @@ impl TodoApp {
                         self.show_nav = false;
                     }
                     let _ = touch;
-                    ui.label(RichText::new(tr("✔ RustDo")).size(20.0).strong().color(accent()));
+                    // Very big text on a phone: the buttons need the room.
+                    if ui.available_width() >= 220.0 {
+                        ui.label(RichText::new(tr("✔ RustDo")).size(20.0).strong().color(accent()));
+                    }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let theme = self.store.settings.theme;
                         let (icon, next, tip) = match theme {
@@ -6186,9 +6201,13 @@ impl TodoApp {
                     self.show_nav = true;
                 }
                 let size = if narrow { 20.0 } else { 24.0 };
+                // With very big text on a phone there's no room for 📄 and 📌: the list's menu
+                // has both.
+                let roomy = !narrow || ui.max_rect().width() >= 290.0;
                 // Long list names are shortened (…) so the buttons beside them always fit
                 // without running into each other.
                 let buttons = match (narrow, touch) {
+                    (true, _) if !roomy => 56.0,
                     (true, true) => 170.0,
                     (true, false) => 140.0,
                     (false, _) => 280.0,
@@ -6204,7 +6223,7 @@ impl TodoApp {
                 } else {
                     ui.add_sized(Vec2::new(title_w, size * 1.4), label);
                 }
-                if !searching && self.view != View::Completed {
+                if !searching && roomy && self.view != View::Completed {
                     // Phones: just the icon (the header is narrow); wider screens: say what it does.
                     let show = if narrow {
                         egui::Button::new(RichText::new("📄").size(20.0)).min_size(Vec2::splat(if touch { 44.0 } else { 32.0 }))
@@ -6217,7 +6236,7 @@ impl TodoApp {
                 }
                 // 📌 Pin: the list as a card on the sticky notes wall (and from there, if you
                 // like, on the desktop).
-                if let (View::List(list), false, true) = (self.view, searching, notes::AVAILABLE) {
+                if let (View::List(list), false, true) = (self.view, searching, notes::AVAILABLE && roomy) {
                     let pinned = self.list_card_showing(list);
                     let pin = egui::Button::new(RichText::new("📌").size(if narrow { 20.0 } else { 16.0 }))
                         .selected(pinned)
@@ -7966,6 +7985,13 @@ impl eframe::App for TodoApp {
         // already shown as notifications), so it isn't shown or done twice.
         self.pinned_tick(ctx, now);
         // Android: a reminder was just set; ask to notify if RustDo may not yet.
+        #[cfg(target_os = "android")]
+        if !self.nudges_asked && nudge::worth_looking(&self.store) {
+            self.nudges_asked = true;
+            if !platform::android_notifications_allowed() {
+                platform::android_ask_notifications(false);
+            }
+        }
         if ctx.data_mut(|d| d.remove_temp::<bool>(Id::new("reminder_set"))).is_some() {
             #[cfg(target_os = "android")]
             if self.store.settings.notifications && !platform::android_notifications_allowed() {

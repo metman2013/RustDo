@@ -84,7 +84,7 @@ pub(crate) fn suggestions(ui: &mut egui::Ui, store: &Store, list: Uuid, typed: &
     }
     let quantity = crate::shopping::split_typed(typed).1;
     ui.add_space(4.0);
-    ui.horizontal_wrapped(|ui| found.iter().take(5).fold(false, |hit, b| suggestion(ui, list, &b.name, quantity.as_deref(), actions) || hit)).inner
+    ui.horizontal_wrapped(|ui| found.iter().take(5).filter(|b| suggestion(ui, list, &b.name, quantity.as_deref(), actions)).count() > 0).inner
 }
 
 fn suggestion(ui: &mut egui::Ui, list: Uuid, name: &str, quantity: Option<&str>, actions: &mut Vec<Action>) -> bool {

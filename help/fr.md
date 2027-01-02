@@ -36,7 +36,7 @@ Transformez n'importe quelle liste en tâches ménagères : clic droit (appui lo
 - Les tâches répétées peuvent rester masquées jusqu'à ce qu'elles approchent : touchez 📅 et, sous 🔁, choisissez combien de jours avant l'échéance elles apparaissent (sur cet appareil uniquement). S'il faut plus de marge pour l'une d'elles, réglez « Montrer dans la liste » dans ses détails ; cela vaut pour tous. Une ligne sous la liste indique combien attendent.
 - Qui fait quoi : touchez la ligne « Faites cette semaine », ou 📅 puis ⚖, pour voir combien de tâches chacun a faites cette semaine, la semaine dernière ou en un mois.
 - Absences : au même endroit, indiquez jusqu'à quel jour quelqu'un est absent. Le tour de rôle saute cette personne, et vous pouvez confier ses tâches à quelqu'un d'autre.
-- RustDo vous prévient quand quelqu'un vous confie une tâche ou quand c'est votre tour. Dans les Paramètres, sous Notifications, vous pouvez désactiver cela ou ajouter un résumé du matin de ce qui est prévu.
+- RustDo vous prévient quand quelqu'un vous confie une tâche ou quand c'est votre tour. Dans les Paramètres, sous Rappels, vous pouvez désactiver cela ou ajouter un résumé du matin de ce qui est prévu.
 
 ## Listes de courses
 Transformez n'importe quelle liste en liste de courses : clic droit (appui long sur téléphone), puis « Utiliser comme liste de courses ». Ou partez du modèle de courses déjà prêt.

@@ -36,7 +36,7 @@ Convierte cualquier lista en tareas de casa: haz clic derecho (mantén pulsado e
 - Las tareas repetidas pueden quedar ocultas hasta que se acerquen: toca 📅 y, en 🔁, elige cuántos días antes de vencer aparecen (solo en este dispositivo). Si una necesita más antelación, usa «Mostrar en la lista» en sus detalles; eso vale para todos. Una línea bajo la lista dice cuántas esperan.
 - Quién hace qué: toca la línea «Hechas esta semana», o 📅 y luego ⚖, para ver cuántas tareas hizo cada persona esta semana, la pasada o en un mes.
 - Fuera: en el mismo sitio, marca hasta qué día está fuera alguien. Los turnos saltan a esa persona y puedes dar sus tareas a otra.
-- RustDo te avisa cuando alguien te da una tarea o cuando te toca. En Configuración, en Notificaciones, puedes desactivarlo o añadir un resumen de la mañana con lo que vence.
+- RustDo te avisa cuando alguien te da una tarea o cuando te toca. En Configuración, en Recordatorios, puedes desactivarlo o añadir un resumen de la mañana con lo que vence.
 
 ## Listas de la compra
 Convierte cualquier lista en una lista de la compra: haz clic derecho (o mantén pulsado en el teléfono) y elige «Usar como lista de la compra». O empieza con la plantilla de compra ya hecha.

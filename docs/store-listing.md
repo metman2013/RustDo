@@ -88,6 +88,11 @@ Make lists for home, work, groceries or a project. Set repeating tasks (daily, w
 weekly, monthly or yearly), add notes, and find anything with search. Move a task to
 another list by dragging it onto the list.
 
+**Run a home together**
+Chores lists show whose turn it is, count who did what, and skip anyone who's away. Shopping
+lists sort themselves by aisle and remember what you buy. The week view shows the next seven
+days, and RustDo tells you when someone gives you a chore.
+
 **The same on all your devices**
 Turn on Sync my devices and your lists, tasks, sticky notes and settings stay the same on
 your PC, phone, tablet and the web app. There's nothing to set up and no account to create:

@@ -36,7 +36,7 @@ Mache jede Liste zur Haushaltsliste: Rechtsklick (auf dem Handy lange drücken) 
 - Wiederkehrende Aufgaben können ausgeblendet bleiben, bis sie bald fällig sind: Tippe auf 📅 und wähle unter 🔁, wie viele Tage vorher sie erscheinen (nur auf diesem Gerät). Braucht eine Aufgabe mehr Vorlauf, stelle in ihren Details „In der Liste zeigen“ ein; das gilt für alle. Eine Zeile unter der Liste sagt, wie viele noch warten.
 - Wer macht was: Tippe auf die Zeile „Diese Woche erledigt“ oder auf 📅 und dann ⚖, um zu sehen, wie viele Aufgaben jede Person diese Woche, letzte Woche oder in einem Monat erledigt hat.
 - Abwesend: An derselben Stelle trägst du ein, bis wann jemand weg ist. Abwechseln überspringt diese Person, und du kannst ihre Aufgaben jemand anderem geben.
-- RustDo sagt dir Bescheid, wenn dir jemand eine Aufgabe gibt oder du dran bist. In den Einstellungen unter Benachrichtigungen kannst du das ausschalten oder eine Morgenübersicht über das Fällige einschalten.
+- RustDo sagt dir Bescheid, wenn dir jemand eine Aufgabe gibt oder du dran bist. In den Einstellungen unter Erinnerungen kannst du das ausschalten oder eine Morgenübersicht über das Fällige einschalten.
 
 ## Einkaufslisten
 Mach aus jeder Liste eine Einkaufsliste: Rechtsklick (auf dem Handy lange drücken) und „Als Einkaufsliste nutzen“ wählen. Oder beginne mit der fertigen Einkaufsvorlage.
