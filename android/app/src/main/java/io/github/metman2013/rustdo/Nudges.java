@@ -39,6 +39,15 @@ public class Nudges extends JobService {
 
     /** Sets or clears the job and the alarm, to match RustDo's settings. */
     static synchronized void schedule(Context c) {
+        try {
+            set(c);
+        } catch (RuntimeException e) {
+            // Android said no: RustDo works without its background check.
+            Log.w(MainActivity.TAG, "nudges: couldn't schedule", e);
+        }
+    }
+
+    private static void set(Context c) {
         JSONObject store = TaskStore.load(c);
         JSONObject settings = store == null ? null : store.optJSONObject("settings");
         JobScheduler jobs = c.getSystemService(JobScheduler.class);

@@ -33,6 +33,7 @@ Share and sync links open the app only if the app's signing certificate is liste
 | Permission | Why |
 | --- | --- |
 | `INTERNET` | Sharing lists and Sync my devices (RustDo sharing, or the person's own RustDo Hub). The Play build makes no update check. |
+| `ACCESS_NETWORK_STATE` | The background check for nudges only runs with a network (Android 14 requires this permission for that). |
 | `POST_NOTIFICATIONS` | Reminder notifications. Asked once, when the first reminder is set. |
 | `SCHEDULE_EXACT_ALARM` | Reminders on time. Optional: users can allow it in *Alarms & reminders*; without it reminders may be a few minutes late. Not `USE_EXACT_ALARM` (Play reserves that for alarm and calendar apps). |
 | `RECEIVE_BOOT_COMPLETED` | Setting reminders again after the phone restarts. |

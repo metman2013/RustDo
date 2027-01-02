@@ -3301,7 +3301,7 @@ dependencies = [
 
 [[package]]
 name = "rustdo"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "android_logger",
  "arboard",
@@ -3346,7 +3346,7 @@ dependencies = [
 
 [[package]]
 name = "rustdo-android"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "rustdo",
 ]
