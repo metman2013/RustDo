@@ -5,6 +5,7 @@ use crate::backgrounds::{self, Background};
 use crate::mstodo;
 use crate::shopping::Aisle;
 use crate::week;
+use crate::fair;
 use crate::shopping_ui;
 use crate::showlist;
 use crate::i18n::{self, plural, tr, trf};
@@ -52,6 +53,8 @@ const NOTES_SECTION_H: f32 = 62.0;
 const SIDEBAR_FOOTER_H: f32 = 74.0;
 /// Icons for a user's list and for "All" (☰ is the menu button).
 const LIST_ICON: &str = "📋";
+/// With instant sync, a full round is only a safety net.
+const LIVE_CHECK: StdDuration = StdDuration::from_secs(300);
 const ALL_ICON: &str = "📚";
 /// Discord's own colour, for the "Join the Discord" button.
 const DISCORD_BLUE: Color32 = Color32::from_rgb(0x58, 0x65, 0xF2);
@@ -358,6 +361,8 @@ pub struct TodoApp {
     confirm_delete_list: Option<Uuid>,
     /// The templates dialog, with the one about to be deleted.
     templates_dialog: Option<Option<Uuid>>,
+    /// Chores: who did how many, and who's away.
+    fair_dialog: Option<fair::Dialog>,
     /// "Your name in chores lists" being typed; `Some(list)` turns that list into a
     /// chores list once a name is saved.
     name_prompt: Option<(String, Option<Uuid>)>,
@@ -382,6 +387,13 @@ pub struct TodoApp {
     last_sync_at: Option<Instant>,
     /// Something changed: sync shortly instead of waiting for the regular round.
     sync_soon: bool,
+    /// When the lists without instant sync were last asked for, and when all of them were.
+    polled_at: Option<Instant>,
+    polled_all_at: Option<Instant>,
+    /// Instant sync: the connections, and the address of each list (the account under nil).
+    live: crate::live::Live,
+    live_at: std::collections::HashMap<Uuid, String>,
+    live_looked: Option<Instant>,
     sync_error: Option<String>,
     share_dialog: Option<ShareDialog>,
     note_share: Option<NoteShareDialog>,
@@ -577,6 +589,7 @@ impl TodoApp {
             rename_focus: false,
             confirm_delete_list: None,
             templates_dialog: None,
+            fair_dialog: None,
             name_prompt: None,
             chores_filter: None,
             week: Default::default(),
@@ -593,6 +606,11 @@ impl TodoApp {
             sync_jobs: Vec::new(),
             last_sync_at: None,
             sync_soon: false,
+            polled_at: None,
+            polled_all_at: None,
+            live: Default::default(),
+            live_at: Default::default(),
+            live_looked: None,
             sync_error: None,
             share_dialog: None,
             note_share: None,
@@ -1244,6 +1262,7 @@ impl TodoApp {
                 || self.pending_notes_restore.is_some()
                 || self.confirm_delete_list.is_some()
                 || self.templates_dialog.is_some()
+                || self.fair_dialog.is_some()
                 || self.name_prompt.is_some()
                 || self.share_dialog.is_some())
     }
@@ -2757,6 +2776,49 @@ impl TodoApp {
 
     /// Collects a finished sync round and starts the next: every 30 seconds, or a couple
     /// of seconds after a change here.
+    /// Listens for changes to everything that's synced with RustDo sharing.
+    fn live_tick(&mut self, ctx: &egui::Context) {
+        if self.live_looked.is_some_and(|t| t.elapsed() < StdDuration::from_secs(1)) {
+            return;
+        }
+        self.live_looked = Some(Instant::now());
+        let mut at = std::collections::HashMap::new();
+        let mut add = |id: Uuid, hub: &str, code: &str, account: bool| {
+            if !sync::is_service(hub) {
+                return;
+            }
+            let hub_id = if account { account::hub_key(code) } else { sync::hub_code(code) };
+            if let Some(a) = crate::live::address(hub, &hub_id, account) {
+                at.insert(id, a);
+            }
+        };
+        if let Some(a) = &self.store.account {
+            add(Uuid::nil(), &a.hub, &a.key, true);
+        }
+        if let Some(hh) = &self.store.household {
+            add(hh.share.list_id, &hh.share.hub, &hh.share.code, false);
+        }
+        for s in &self.store.shares {
+            add(s.list_id, &s.hub, &s.code, false);
+        }
+        for ns in &notes_ui::lock(&self.notes).notes.shares {
+            add(ns.share.list_id, &ns.share.hub, &ns.share.code, false);
+        }
+        self.live_at = at;
+        let mut wanted: Vec<String> = self.live_at.values().cloned().collect();
+        wanted.sort();
+        self.live.listen(&wanted, ctx);
+    }
+
+    /// Whether changes to this list are heard about at once.
+    fn is_live(&self, list: Uuid) -> bool {
+        self.live_at.get(&list).is_some_and(|a| self.live.on(a))
+    }
+
+    fn has_news(&self, list: Uuid, rev: u64) -> bool {
+        self.live_at.get(&list).is_some_and(|a| self.live.news(a, rev))
+    }
+
     fn account_tick(&mut self, ctx: &egui::Context) {
         if let Some(rx) = &self.account_rx {
             match rx.try_recv() {
@@ -2785,12 +2847,16 @@ impl TodoApp {
             }
         }
         let since = self.account_last.map(|t| t.elapsed());
-        let due = since.is_none_or(|e| e >= self.sync_every() || (self.account_soon && e >= StdDuration::from_secs(2)));
+        let (every, news) = (if self.is_live(Uuid::nil()) { LIVE_CHECK } else { self.sync_every() }, self.has_news(Uuid::nil(), acc.rev));
+        let due = since.is_none_or(|e| e >= every || (self.account_soon && e >= StdDuration::from_secs(2)) || (news && e >= StdDuration::from_secs(1)));
         if !due {
             return;
         }
         self.account_soon = false;
         self.account_last = Some(Instant::now());
+        if let Some(a) = self.live_at.get(&Uuid::nil()) {
+            self.live.handled(a);
+        }
         let now_ms = chrono::Utc::now().timestamp_millis();
         let out = if notes::AVAILABLE {
             let s = notes_ui::lock(&self.notes);
@@ -3199,31 +3265,67 @@ impl TodoApp {
             }
             !s.notes.shares.is_empty()
         };
-        let due = !self.sync_jobs.is_empty()
-            || ((!self.store.shares.is_empty() || note_shares || self.store.household.is_some())
-                && since.is_none_or(|e| e >= self.sync_every() || (self.sync_soon && e >= StdDuration::from_secs(2))));
-        if !due {
+        if self.sync_jobs.is_empty() && self.store.shares.is_empty() && !note_shares && self.store.household.is_none() {
             return;
         }
-        self.sync_soon = false;
-        self.last_sync_at = Some(Instant::now());
+        // Everything when asked to; else what changed (here, or somewhere else as instant
+        // sync says), and now and then whatever has no instant sync. With it, a look every
+        // few minutes is enough.
+        let passed = |t: Option<Instant>, d: StdDuration| t.is_none_or(|t| t.elapsed() >= d);
+        let all = since.is_none() || passed(self.polled_all_at, LIVE_CHECK);
+        let poll = passed(self.polled_at, self.sync_every());
+        let soon = self.sync_soon && passed(self.last_sync_at, StdDuration::from_secs(2));
+        let news = passed(self.last_sync_at, StdDuration::from_secs(1));
+        let mut lists: Vec<(Uuid, u64)> = self.store.shares.iter().map(|s| (s.list_id, s.rev)).collect();
+        lists.extend(self.store.household.iter().map(|hh| (hh.share.list_id, hh.share.rev)));
+        lists.extend(notes_ui::lock(&self.notes).notes.shares.iter().map(|ns| (ns.share.list_id, ns.share.rev)));
+        let asked: std::collections::HashSet<Uuid> =
+            lists.iter().filter(|(id, rev)| all || (poll && !self.is_live(*id)) || (news && self.has_news(*id, *rev))).map(|(id, _)| *id).collect();
+        if self.sync_jobs.is_empty() && asked.is_empty() && !soon {
+            return;
+        }
+        if soon || all {
+            self.sync_soon = false;
+        }
         let now_ms = chrono::Utc::now().timestamp_millis();
         let mut jobs = std::mem::take(&mut self.sync_jobs);
         for share in &self.store.shares {
-            jobs.push(Job::Sync { hub: share.hub.clone(), out: sync::outgoing(&self.store, share, now_ms) });
+            if asked.contains(&share.list_id) || (soon && sync::has_changes(&self.store, share)) {
+                jobs.push(Job::Sync { hub: share.hub.clone(), out: sync::outgoing(&self.store, share, now_ms) });
+            }
         }
+        let household = self.store.household.as_ref().is_some_and(|hh| asked.contains(&hh.share.list_id)) || (soon && sync::household_has_changes(&self.store));
         // Once each start, everything in the household again: finds lists the hub never kept.
-        if let Some(hh) = self.store.household.as_mut().filter(|_| !self.household_checked) {
+        if let Some(hh) = self.store.household.as_mut().filter(|_| household && !self.household_checked) {
             hh.share.rev = 0;
             self.household_checked = true;
         }
-        if let (Some(hh), Some(out)) = (&self.store.household, sync::household_outgoing(&self.store, now_ms)) {
+        if let (true, Some(hh), Some(out)) = (household, &self.store.household, sync::household_outgoing(&self.store, now_ms)) {
             jobs.push(Job::Sync { hub: hh.share.hub.clone(), out });
         }
         {
             let s = notes_ui::lock(&self.notes);
             for ns in &s.notes.shares {
-                jobs.push(Job::Sync { hub: ns.share.hub.clone(), out: sync::note_outgoing(&s.notes, ns, now_ms) });
+                if asked.contains(&ns.share.list_id) || (soon && sync::note_has_changes(&s.notes, ns)) {
+                    jobs.push(Job::Sync { hub: ns.share.hub.clone(), out: sync::note_outgoing(&s.notes, ns, now_ms) });
+                }
+            }
+        }
+        if poll || all {
+            self.polled_at = Some(Instant::now());
+        }
+        if all {
+            self.polled_all_at = Some(Instant::now());
+        }
+        if jobs.is_empty() {
+            return;
+        }
+        self.last_sync_at = Some(Instant::now());
+        for j in &jobs {
+            if let Job::Sync { out, .. } = j {
+                if let Some(a) = self.live_at.get(&out.list_id) {
+                    self.live.handled(a);
+                }
             }
         }
         self.sync_rx = Some(sync::run(jobs, ctx.clone()));
@@ -5177,6 +5279,7 @@ impl TodoApp {
                 self.selected = None;
             }
             self.alerts.retain(|a| *a != id);
+            self.store.keep_count(&task, false, Local::now().date_naive());
             self.toast = Some(Toast {
                 text: trf("Deleted “{title}”", &[("title", &task.title)]),
                 undo: Some(UndoOp::Deleted(idx, Box::new(task))),
@@ -5361,6 +5464,7 @@ impl TodoApp {
             || self.paste_restore.take().is_some()
             || self.confirm_delete_list.take().is_some()
             || self.templates_dialog.take().is_some()
+            || self.fair_dialog.take().is_some()
             || self.name_prompt.take().is_some()
             || self.renaming_list.take().is_some()
         {
@@ -7473,6 +7577,9 @@ impl TodoApp {
             })
             .response
             .on_hover_text(tr("Which chores to show"));
+            if ui.button("⚖").tip(tr("Who does what: how many each, and who's away")).clicked() {
+                self.fair_dialog = Some(fair::Dialog::new(list, &me, today));
+            }
         });
         if let Some(p) = pick {
             self.chores_filter = p;
@@ -7486,15 +7593,30 @@ impl TodoApp {
             self.store.settings.chore_day = day;
             self.dirty = true;
         }
-        if !tally.is_empty() {
-            let parts: Vec<String> = tally
+        // This week's count, and who's away: a tap shows more, and sets it.
+        let mut parts: Vec<String> = Vec::new();
+        if !tally.is_empty() && self.store.settings.show_done_count {
+            let counts: Vec<String> = tally
                 .iter()
                 .map(|(name, n)| {
                     let name = if name.eq_ignore_ascii_case(&me) { tr("You").to_string() } else { name.clone() };
                     format!("{name} {n}")
                 })
                 .collect();
-            ui.label(RichText::new(trf("🏆 Done this week: {tally}", &[("tally", &parts.join("  ·  "))])).weak());
+            parts.push(trf("✔ Done this week: {tally}", &[("tally", &counts.join("  ·  "))]));
+        }
+        let away: Vec<String> = people
+            .iter()
+            .filter_map(|p| self.store.away_until(p, today).map(|d| trf("{name} until {date}", &[("name", p), ("date", &i18n::date_short(d, false))])))
+            .collect();
+        if !away.is_empty() {
+            parts.push(trf("Away: {names}", &[("names", &away.join(", "))]));
+        }
+        if !parts.is_empty() {
+            let text = RichText::new(parts.join("\n")).weak();
+            if ui.add(egui::Label::new(text).wrap().sense(Sense::click())).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tr("Who does what")).clicked() {
+                self.fair_dialog = Some(fair::Dialog::new(list, &me, today));
+            }
         }
     }
 
@@ -7689,6 +7811,7 @@ impl TodoApp {
             match self.toast.take().and_then(|t| t.undo) {
                 Some(UndoOp::Deleted(idx, task)) => {
                     let id = task.id;
+                    self.store.keep_count(&task, true, Local::now().date_naive());
                     self.store.restore_task(idx, *task);
                     if !is_touch_ctx(ctx) {
                         self.selected = Some(id);
@@ -7795,6 +7918,7 @@ impl eframe::App for TodoApp {
         ctx.request_repaint_after(StdDuration::from_secs(5));
 
         self.maybe_check_updates(ctx, now);
+        self.live_tick(ctx);
         self.sync_tick(ctx);
         self.account_tick(ctx);
         self.poll_updates(ctx);
@@ -7934,6 +8058,14 @@ impl eframe::App for TodoApp {
         self.alert_windows(ctx, now);
         self.delete_list_dialog(ctx);
         self.templates_dialog(ctx);
+        if let Some(mut d) = self.fair_dialog.take() {
+            let out = d.show(ctx, &mut self.store, now.date(), self.insets);
+            self.dirty |= out.changed;
+            if let Some(text) = out.say {
+                self.notify(text);
+            }
+            self.fair_dialog = (!out.close).then_some(d);
+        }
         self.name_dialog(ctx);
         self.share_dialog(ctx);
         self.note_share_dialog(ctx);
@@ -8338,7 +8470,7 @@ pub(crate) fn back_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
 /// A dialog that fits the screen. Wide screens: centred. Phones: near the top (below the
 /// status bar), so the on-screen keyboard doesn't cover its text fields. Long content
 /// (import summaries, pasted backups) scrolls inside the dialog's own ScrollArea.
-fn dialog_window<'a>(ctx: &egui::Context, title: impl Into<String>, insets: [f32; 4]) -> egui::Window<'a> {
+pub(crate) fn dialog_window<'a>(ctx: &egui::Context, title: impl Into<String>, insets: [f32; 4]) -> egui::Window<'a> {
     // A window is never narrower than its title (it doesn't wrap): on a phone a long one
     // would push the dialog off both sides of the screen, so it gets a smaller font.
     let title: String = title.into();
@@ -8368,7 +8500,7 @@ fn dialog_window<'a>(ctx: &egui::Context, title: impl Into<String>, insets: [f32
 
 /// A dialog's content width: what it would like, or less on a narrow screen (leaving
 /// room for the window's own margins and a gap to the screen edges).
-fn dialog_width(ui: &egui::Ui, preferred: f32) -> f32 {
+pub(crate) fn dialog_width(ui: &egui::Ui, preferred: f32) -> f32 {
     preferred.min(ui.ctx().screen_rect().width() - 48.0).max(160.0)
 }
 
@@ -8546,7 +8678,7 @@ impl Tip for egui::Response {
     }
 }
 
-fn small_btn(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) -> egui::Response {
+pub(crate) fn small_btn(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) -> egui::Response {
     if is_touch(ui) {
         ui.button(text)
     } else {
@@ -8716,7 +8848,9 @@ fn task_row(
             if !who.is_empty() {
                 let mine = !me.is_empty() && t.is_for(me);
                 let turns = if t.take_turns { "  🔄" } else { "" };
-                meta.push((format!("👤 {}{turns}", names_text(&who)), if mine { accent() } else { weak }));
+                let away = store.lists.iter().find(|l| l.id == t.list_id).is_some_and(|l| who.iter().any(|w| l.is_away(w, today.max(t.due.unwrap_or(today)))));
+                let away = if away { format!("  ({})", tr("away")) } else { String::new() };
+                meta.push((format!("👤 {}{away}{turns}", names_text(&who)), if mine { accent() } else { weak }));
             } else if t.take_turns {
                 meta.push(("🔄".into(), weak));
             }

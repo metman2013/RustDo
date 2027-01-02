@@ -104,6 +104,9 @@ impl Store {
         fields.remove("name");
         // A shopping list's memory of what was bought stays with that list.
         fields.remove("bought");
+        // So does who was away when.
+        fields.remove("away");
+        fields.remove("kept");
         let name = l.name.clone();
         let mut tasks: Vec<&Task> = self.tasks.iter().filter(|t| t.list_id == list).collect();
         self.sort_for(crate::model::View::List(list), &mut tasks);

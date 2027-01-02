@@ -511,6 +511,18 @@ pub fn merge_field(field: &str, ours: &Value, theirs: &Value) -> Option<Value> {
             }
             serde_json::to_value(all).ok()
         }
+        // Who's away from everyone's phone; and the counts of deleted chores (the larger one,
+        // as both usually started from the same).
+        "away" => {
+            let read = |v: &Value| serde_json::from_value::<BTreeMap<String, NaiveDate>>(v.clone()).ok();
+            let (ours, mut all) = (read(ours)?, read(theirs)?);
+            all.extend(ours);
+            serde_json::to_value(all).ok()
+        }
+        "kept" => {
+            let read = |v: &Value| serde_json::from_value::<crate::fair::Kept>(v.clone()).ok();
+            serde_json::to_value(crate::fair::merge_kept(read(ours)?, read(theirs)?)).ok()
+        }
         _ => None,
     }
 }

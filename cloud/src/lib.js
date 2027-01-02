@@ -9,6 +9,7 @@ export const LIMITS = {
   body: 8 * 1024 * 1024, // bytes in one request
   changes: 2000, // items in one request
   perMinute: 240, // requests a minute for one list or account
+  listeners: 50, // devices listening to one list or account at once (others check every 30 s)
 };
 
 // What each kind of store takes: a shared list, or one person's account ("Sync my devices",
