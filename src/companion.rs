@@ -462,6 +462,7 @@ mod process {
                 reminders: None,
                 _lock: lock,
             };
+            std::thread::spawn(crate::nudge::helper_loop);
             me.sync_parts();
             me
         }

@@ -15,6 +15,7 @@ pub mod import;
 pub mod keep;
 pub mod keyboard;
 pub mod live;
+pub mod nudge;
 pub mod model;
 pub mod msnotes;
 pub mod mstodo;

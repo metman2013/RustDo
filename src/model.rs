@@ -209,6 +209,12 @@ pub struct Settings {
     /// Above a chores list: how many chores each person did this week.
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub show_done_count: bool,
+    /// Tell you when someone gives you something in a shared list.
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub nudges: bool,
+    /// When the morning summary comes (`None`: it doesn't). This device's own choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub morning: Option<chrono::NaiveTime>,
     /// The newest version whose "What's new" the user has seen (shown once after updates).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_seen_version: Option<String>,
@@ -372,6 +378,8 @@ impl Default for Settings {
             read_aloud: false,
             clock_24h: false,
             show_done_count: true,
+            nudges: true,
+            morning: None,
             last_seen_version: None,
             update_attempt: None,
             companion: true,
@@ -569,6 +577,20 @@ impl TaskList {
     }
 }
 
+/// A task changed hands.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Given {
+    /// Your name, on the device where it happened ("" without one).
+    pub by: String,
+    pub at: NaiveDateTime,
+    /// Take turns passed it on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub turn: bool,
+    /// The next time of a repeat that stays with the same people.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub again: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Task {
     pub id: Uuid,
@@ -628,6 +650,9 @@ pub struct Task {
     /// Chores: once done, the next time goes to the next person.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub take_turns: bool,
+    /// Who gave it to the people who have it now, and when (see nudge.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub given: Option<Given>,
     /// Repeats count from the day it was done, not from its due date.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub repeat_from_done: bool,
@@ -690,6 +715,7 @@ impl Task {
             done_by: None,
             done_also: Vec::new(),
             take_turns: false,
+            given: None,
             repeat_from_done: false,
             show_before: None,
             quantity: None,
@@ -1318,6 +1344,9 @@ impl Store {
                 }
             }
         }
+        let passed_on = next.assignees() != task.assignees() || next.steps.iter().zip(&task.steps).any(|(n, t)| n.assignees() != t.assignees());
+        next.given = (passed_on || !next.assignees().is_empty() || next.steps.iter().any(|s| s.assignee.is_some()))
+            .then(|| Given { by: me, at: now, turn: passed_on, again: !passed_on });
         let next_id = next.id;
         self.tasks.insert(idx, next);
         Some(next_id)

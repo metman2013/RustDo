@@ -196,6 +196,7 @@ public class MainActivity extends NativeActivity {
         TaskStore.clearPending();
         TasksWidget.refreshAll(this);
         Reminders.reschedule(this);
+        Nudges.schedule(this);
     }
 
     /** Whether Android lets RustDo show notifications (Android 13+ asks; anyone can turn them off). */

@@ -3,6 +3,7 @@
 use crate::account;
 use crate::backgrounds::{self, Background};
 use crate::mstodo;
+use crate::nudge;
 use crate::shopping::Aisle;
 use crate::week;
 use crate::fair;
@@ -394,6 +395,10 @@ pub struct TodoApp {
     live: crate::live::Live,
     live_at: std::collections::HashMap<Uuid, String>,
     live_looked: Option<Instant>,
+    /// Who has what (to note who gave it away) and which nudges were shown (nudge.rs).
+    people: nudge::People,
+    focused: bool,
+    nudged: nudge::Seen,
     sync_error: Option<String>,
     share_dialog: Option<ShareDialog>,
     note_share: Option<NoteShareDialog>,
@@ -509,6 +514,7 @@ impl TodoApp {
         // "What's new" after an update. A brand-new install (no tasks yet) just records
         // the version: there's nothing "new" to someone who has never used RustDo.
         let mut first_run_dirty = false;
+        let people = nudge::people(&loaded.store);
         let settings = &mut loaded.store.settings;
         let whats_new = if settings.last_seen_version.is_none() && loaded.store.tasks.is_empty() {
             settings.last_seen_version = Some(update::CURRENT_VERSION.to_string());
@@ -611,6 +617,9 @@ impl TodoApp {
             live: Default::default(),
             live_at: Default::default(),
             live_looked: None,
+            people,
+            focused: true,
+            nudged: nudge::Seen::load(&storage::data_path()),
             sync_error: None,
             share_dialog: None,
             note_share: None,
@@ -2904,6 +2913,7 @@ impl TodoApp {
                                 acc.pull_only = false;
                             }
                         }
+                        nudge::note_given(&mut self.store, &mut self.people, Local::now().naive_local());
                         let applied = if notes::AVAILABLE {
                             let mut s = notes_ui::lock(&self.notes);
                             let applied = account::apply(&mut self.store, Some(&mut s.notes), Some(&mut self.bg_images), &mut acc, &out, &resp);
@@ -2916,6 +2926,7 @@ impl TodoApp {
                         } else {
                             account::apply(&mut self.store, None, Some(&mut self.bg_images), &mut acc, &out, &resp)
                         };
+                        self.people = nudge::people(&self.store);
                         // Background pictures that came or went: keep the device's copies in step.
                         let folder = self.storage.folder();
                         for id in &applied.images_saved {
@@ -3348,7 +3359,13 @@ impl TodoApp {
                 // Taken out while applying: `apply` changes the store it lives in.
                 let mut share = self.store.shares.remove(idx);
                 let before = share.rev;
+                nudge::note_given(&mut self.store, &mut self.people, Local::now().naive_local());
                 sync::apply(&mut self.store, &mut share, &out, &resp);
+                let had = std::mem::replace(&mut self.people, nudge::people(&self.store));
+                if before > 0 {
+                    let found = nudge::new_for_me(&had, &self.store, Local::now().naive_local());
+                    self.show_nudges(found);
+                }
                 share.last_sync = Some(Local::now().naive_local());
                 let changed = share.rev != before || !out.sent.is_empty();
                 if share.list_ready {
@@ -4282,10 +4299,44 @@ impl TodoApp {
             tr("Shown while RustDo is running (minimized is fine).")
         };
         ui.label(RichText::new(note).weak().small());
+        ui.add_space(6.0);
+        if ui.checkbox(&mut self.store.settings.nudges, tr("Tell me when someone gives me a chore")).changed() {
+            self.dirty = true;
+        }
+        let id = Id::new("nudge_name");
+        if self.store.settings.nudges && (self.store.settings.my_name.trim().is_empty() || ui.memory(|m| m.has_focus(id))) {
+            // Without a name nothing can be yours.
+            ui.horizontal(|ui| {
+                let label = ui.label(tr("Your name in chores lists"));
+                let r = ui.add(egui::TextEdit::singleline(&mut self.store.settings.my_name).id(id).hint_text(tr("Your name")).desired_width(140.0));
+                if r.labelled_by(label.id).changed() {
+                    self.dirty = true;
+                }
+            });
+        }
+        ui.label(RichText::new(nudge::note()).weak().small());
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let label = ui.label(tr("Morning summary"));
+            let clock = self.store.settings.clock_24h;
+            let text = |t: Option<chrono::NaiveTime>| t.map_or_else(|| tr("Off").to_string(), |t| crate::model::format_time(t, clock));
+            let morning = &mut self.store.settings.morning;
+            let before = *morning;
+            egui::ComboBox::from_id_salt("morning").selected_text(text(before)).show_ui(ui, |ui| {
+                ui.selectable_value(morning, None, text(None));
+                for t in nudge::morning_times() {
+                    ui.selectable_value(morning, Some(t), text(Some(t)));
+                }
+            }).response.labelled_by(label.id);
+            if *morning != before {
+                self.dirty = true;
+            }
+        });
+        ui.label(RichText::new(tr("What's due today, for you or anyone. Nothing due, no message.")).weak().small());
         #[cfg(target_os = "android")]
-        if self.store.settings.notifications {
+        if self.store.settings.notifications || self.store.settings.nudges || self.store.settings.morning.is_some() {
             if !platform::android_notifications_allowed() {
-                ui.label(RichText::new(tr("Android isn't allowing RustDo's notifications, so reminders only show while RustDo is open.")).color(danger()).small());
+                ui.label(RichText::new(tr("Android isn't allowing RustDo's notifications, so they only show while RustDo is open.")).color(danger()).small());
                 if ui.button(tr("Allow notifications")).clicked() {
                     platform::android_ask_notifications(true);
                 }
@@ -4298,7 +4349,7 @@ impl TodoApp {
             // Coming back from Android's settings: show the new state.
             ui.ctx().request_repaint_after(StdDuration::from_secs(1));
         }
-        if cfg!(target_arch = "wasm32") && self.store.settings.notifications {
+        if cfg!(target_arch = "wasm32") && (self.store.settings.notifications || self.store.settings.nudges) {
             match notify::web_permission() {
                 "default" => {
                     if ui.button(tr("Allow notifications")).clicked() {
@@ -4528,6 +4579,25 @@ impl TodoApp {
         self.toast = Some(Toast { text: text.into(), undo: None, at: Instant::now() });
     }
 
+    /// Nudges: a message in the window while it's in use, else a notification.
+    fn show_nudges(&mut self, found: Vec<nudge::Nudge>) {
+        for n in self.nudged.fresh(&self.store, found) {
+            if cfg!(target_os = "android") || self.focused {
+                self.notify(nudge::line(&n));
+            } else {
+                notify::show(&n.title, &n.body);
+            }
+        }
+    }
+
+    /// The morning summary, while RustDo is open (on Android an alarm brings it).
+    fn morning_tick(&mut self, now: NaiveDateTime) {
+        if !cfg!(target_os = "android") && nudge::is_morning(&self.store, now) {
+            let found = nudge::morning(&self.store, now.date()).into_iter().collect();
+            self.show_nudges(found);
+        }
+    }
+
     fn persist(&mut self) {
         self.dirty = false;
         if !self.can_save {
@@ -4535,6 +4605,7 @@ impl TodoApp {
         }
         self.sync_soon = true;
         self.account_soon = true;
+        nudge::note_given(&mut self.store, &mut self.people, Local::now().naive_local());
         match self.storage.save(&self.store) {
             Ok(()) => {
                 self.backup_pending = true;
@@ -7535,6 +7606,7 @@ impl TodoApp {
         let mut day = self.store.settings.chore_day;
         let mut ahead = self.store.settings.chores_ahead;
         let mut pick: Option<Option<String>> = None;
+        let mut who_does_what = false;
         ui.horizontal_wrapped(|ui| {
             if ui.selectable_label(self.chores_filter.is_none(), tr("Everyone")).clicked() {
                 pick = Some(None);
@@ -7574,12 +7646,14 @@ impl TodoApp {
                         ui.selectable_value(&mut ahead, choice, show_before_label(choice));
                     }
                 });
+                ui.separator();
+                if ui.button(tr("⚖  Who does what, and who's away")).clicked() {
+                    who_does_what = true;
+                    ui.close_menu();
+                }
             })
             .response
             .on_hover_text(tr("Which chores to show"));
-            if ui.button("⚖").tip(tr("Who does what: how many each, and who's away")).clicked() {
-                self.fair_dialog = Some(fair::Dialog::new(list, &me, today));
-            }
         });
         if let Some(p) = pick {
             self.chores_filter = p;
@@ -7614,9 +7688,12 @@ impl TodoApp {
         }
         if !parts.is_empty() {
             let text = RichText::new(parts.join("\n")).weak();
-            if ui.add(egui::Label::new(text).wrap().sense(Sense::click())).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tr("Who does what")).clicked() {
-                self.fair_dialog = Some(fair::Dialog::new(list, &me, today));
+            if ui.add(egui::Label::new(text).wrap().sense(Sense::click())).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tr("Who does what, and who's away")).clicked() {
+                who_does_what = true;
             }
+        }
+        if who_does_what {
+            self.fair_dialog = Some(fair::Dialog::new(list, &me, today));
         }
     }
 
@@ -7918,6 +7995,8 @@ impl eframe::App for TodoApp {
         ctx.request_repaint_after(StdDuration::from_secs(5));
 
         self.maybe_check_updates(ctx, now);
+        self.focused = ctx.input(|i| i.focused);
+        self.morning_tick(now);
         self.live_tick(ctx);
         self.sync_tick(ctx);
         self.account_tick(ctx);

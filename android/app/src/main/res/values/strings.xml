@@ -20,4 +20,5 @@
     <string name="update_done_text">Tap to open it.</string>
     <string name="widget_prev">Previous list</string>
     <string name="widget_next">Next list</string>
+    <string name="nudges">Given to you</string>
 </resources>

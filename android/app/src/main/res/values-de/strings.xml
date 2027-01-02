@@ -19,4 +19,5 @@
     <string name="update_done_text">Tippe, um es zu öffnen.</string>
     <string name="widget_prev">Vorherige Liste</string>
     <string name="widget_next">Nächste Liste</string>
+    <string name="nudges">Für dich</string>
 </resources>
