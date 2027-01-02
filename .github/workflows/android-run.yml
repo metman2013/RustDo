@@ -1,0 +1,61 @@
+# Runs the Android app on an emulated phone: it must start and stay running, also with
+# shared lists, and do its background work (see tools/android-run.sh). Compiling can't show
+# a missing permission: that crashed 0.8.0 at every start on Android 14 and later.
+name: Android run
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: &paths ["android/**", "src/**", "Cargo.*", "vendor/**", "tools/android-run.sh", ".github/workflows/android-run.yml"]
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-linux-android
+      - run: cargo install cargo-ndk --locked
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: "8.14.3"
+      - name: Build for the emulator, with a throwaway key
+        working-directory: android
+        env:
+          RUSTDO_ABI: x86_64
+          RUSTDO_KEYSTORE: ${{ runner.temp }}/test.jks
+          RUSTDO_KEYSTORE_PASSWORD: throwaway
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          keytool -genkeypair -keystore "$RUSTDO_KEYSTORE" -storepass throwaway -keypass throwaway \
+            -alias rustdo -keyalg RSA -keysize 2048 -validity 100 -dname "CN=test" -noprompt
+          cargo ndk -t x86_64 --platform 24 -o app/src/main/jniLibs build --release
+          gradle --no-daemon assemblePlayRelease
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash tools/android-run.sh android/app/build/outputs/apk/play/release/app-play-release.apk
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: android-run
+          path: android-run/
